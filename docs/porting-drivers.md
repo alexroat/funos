@@ -6,6 +6,55 @@ current crate exports. Nothing here is copied from Linux; this is a mapping
 guide for clean-room ports from public specifications, permissively licensed
 sources, or hardware datasheets.
 
+## Using Linux as a reference without copying it
+
+Linux is the most mature open driver collection and is an important reference
+for **what a driver must handle**, not for how funos should structure its
+driver model. Use it primarily for:
+
+- feature negotiation and queue/ring edge cases (VirtIO, MSI-X, multi-queue,
+  interrupt moderation, checksum/segmentation offload, queue recovery);
+- reset, error-recovery, link-state and removal ordering;
+- silicon quirks, timing requirements, FIFO sizing, cache/DMA coherency and
+  barrier rules;
+- power-management/clock/reset dependencies and runtime resume behavior;
+- device-tree bindings and hardware description requirements;
+- a checklist of test cases and real-hardware regressions.
+
+Primary sources are the normative specifications and vendor documentation:
+for the first driver family, the OASIS VirtIO specification and PCI-SIG
+material; for boards, the SoC TRM/reference manual and upstream device-tree
+sources. Use the specification to implement the protocol. QEMU is the reference
+*test environment*; its device models are GPLv2 implementations and must not be
+copied into funos.
+
+Clean-room and licensing rules:
+
+1. Linux kernel code, comments, macros, data structures, register-helper
+   layouts, and direct translations are GPLv2 and must not enter the funos
+   kernel, native services, native APIs, or drivers.
+2. Reading Linux to understand behavior is allowed, but the driver must be
+   written from specifications/notes and must not be a line-by-line port. Keep
+   a short reference note per driver in `docs/provenance.md`: sources
+   consulted, license, what (if anything) was reused, and hardware/QEMU tests.
+3. Do not copy Linux internal APIs, `struct device`, `kobject`/sysfs patterns,
+   `file_operations`, or ioctl/UAPI headers. The funos resource graph,
+   capability bundle and typed service API are the driver boundary.
+4. Adapting a permissively licensed (BSD/MIT/Apache) driver is allowed with
+   attribution, license notices, a provenance entry, and an ADR when it is a
+   substantial import. Preserve copyright notices and record local changes.
+5. If a strict clean-room process is required for a particular driver, separate
+   the behavior/specification note from the implementation work and do not
+   copy code or identifiers. A driver's tests, datasheet page references and
+   known-erratum list are part of its acceptance evidence.
+
+Linux's in-kernel driver model is monolithic by design: direct calls, shared
+address space, kernel-managed resources, and a large device/driver core. funos
+replaces that with capability-granted resources, explicit IRQ/DMA ownership,
+typed class interfaces and restartable user-space tasks. The driver's
+*responsibilities* stay similar; the *mechanism* and the code must not be a
+Linux port.
+
 ## Model in one minute
 
 - A device is a node in a **resource graph** built by the device manager from
