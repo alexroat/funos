@@ -15,7 +15,8 @@ scheduler and feature-gated timer preemption on all four targets. There is
 still **no general init/ELF loader, user-task scheduler integration,
 capability/IPC layer, filesystem, networking, or framebuffer yet**. See
 [docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
-exact verified state and next increments.
+exact verified state and next increments. **Reference target: arm64 QEMU
+virt**; validation order is arm64 → x86_64 → arm32 → x86_32 (ADR-0014).
 
 ## Try it
 
@@ -128,8 +129,12 @@ network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
   and scheduler-driven user-task termination are next. See
   [ADR-0005](docs/adr/0005-performance-and-security.md),
   [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md),
-  [ADR-0011](docs/adr/0011-user-address-space.md), and
-  [ADR-0012](docs/adr/0012-threads-scheduler-timer.md).
+  [ADR-0011](docs/adr/0011-user-address-space.md),
+  [ADR-0012](docs/adr/0012-threads-scheduler-timer.md), and the proposed
+  [ADR-0013](docs/adr/0013-thread-identity-and-handles.md) for M3 handle and
+  capability constraints, and
+  [ADR-0014](docs/adr/0014-reference-target-and-validation-order.md) for the
+  arm64 reference target and validation order.
 - **Device abstraction** is capability-native, not a Linux clone: a resource
   graph plus per-driver capability bundles and async user-space driver
   lifecycle, with a small arch/platform seam for future boards. See
@@ -138,6 +143,11 @@ network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
   libc, LLVM C/C++ runtime and toolchain files to recompile open-source
   projects; native Rust stays primary. See
   [ADR-0007](docs/adr/0007-source-compatibility.md).
+- **Reference target and portability:** arm64 QEMU virt is the M3/M4a reference
+  target; x86_64 is the second target for PCI/APIC/ACPI, arm32 is the first
+  board track, and x86_32 is last. All four targets continue to compile and
+  boot-smoke in CI, and feature skips are explicit and visible. See
+  [ADR-0014](docs/adr/0014-reference-target-and-validation-order.md).
 - **User-space modules and the first visible shell:** device code and typed class
   interfaces are separate (`Block`, `Display`, `Input`, `Terminal`, `Net`, `Fs`);
   drivers and class services may be co-located. The first text shell lands with

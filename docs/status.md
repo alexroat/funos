@@ -12,10 +12,13 @@ M2.3 has working **user-mode slices on all four targets** under the feature-gate
 ring 3/EL0/USR, `write`/`exit` syscalls, and a handled write-protection fault.
 M2.4 has kernel threads, a host-tested scheduler, and feature-gated timer
 preemption on all four targets. User-task scheduling, fault-to-task-exit, and
-per-CPU scheduler replication remain. There is still no general init/ELF
-loader, capability, IPC, general interrupt framework, driver, filesystem,
-network, framebuffer, or POSIX layer. The local `make ci` gate is green; GitHub
-Actions is still blocked by the account billing lock and does not start.
+per-CPU scheduler replication remain. **The reference target for M3/M4a is
+arm64 QEMU virt** (ADR-0014); validation order is arm64 → x86_64 → arm32 →
+x86_32, while all four targets keep booting in CI. There is still no general
+init/ELF loader, capability, IPC, general interrupt framework, driver,
+filesystem, network, framebuffer, or POSIX layer. The local `make ci` gate is
+green; GitHub Actions is still blocked by the account billing lock and does not
+start.
 
 ## M2.4: kernel threads, scheduler, and timer (complete 2026-12-16)
 
@@ -153,7 +156,10 @@ M0 (repository/tooling) and M1 (serial boot on all four targets) are implemented
 and pass the local CI gate. Planning decisions accepted on 2026-12-16: ADR-0008
 (user-space module layering and the visual-first stack), ADR-0009 (SMP-ready
 design and the M3.5 SMP gate), ADR-0010 (kernel W^X and direct-map policy),
-and ADR-0011/ADR-0012 for the M2.3/M2.4 boundaries.
+and ADR-0011/ADR-0012 for the M2.3/M2.4 boundaries. ADR-0013 is proposed for
+M3 thread-handle/capability identity; it records constraints only and does not
+change the M2.4 scheduler. ADR-0014 makes arm64 QEMU virt the reference target
+and sets the validation order arm64 → x86_64 → arm32 → x86_32.
 
 ### Implemented
 
@@ -188,7 +194,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 75 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 28 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, and `sched-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 75 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, and `sched-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -248,7 +254,10 @@ Observed boot-info evidence per target:
   regions) as supervisor RW/NX, so MMIO cacheability must be revisited before
   kernel or driver use. x86_32 maps below 3 GiB and ARM maps usable RAM below
   3 GiB plus explicit UART/GIC Device mappings; ARM leaves caches off and
-  future timer/device accesses need explicit mappings.
+  future timer/device accesses need explicit mappings. The x86_64 direct map
+  also aliases MMIO addresses with write-back cacheability; moving MMIO to
+  explicit Device mappings and choosing the kernel VA/KPTI layout is an M3
+  precondition (see ADR-0013 and the next-step notes).
 - The x86_32 target requires PAE and NX; the local QEMU runner now uses
   `qemu64` for it. This excludes CPUs without those features by design.
 - The M1 entry path still uses a temporary bootstrap mapping/MMU-off window
@@ -285,6 +294,16 @@ Observed boot-info evidence per target:
   configuration is QEMU-direct-boot-specific and must become platform data.
 
 ## Next step
+
+Before M3 starts, ADR-0013 must be accepted: do not expose the scheduler's
+internal `ThreadId` as a handle; thread objects, stacks, capability slots,
+generation/rights, object refcounts, reply ordering, and the error taxonomy
+need their representation fixed first. Also decide the kernel virtual layout
+(high-half vs low identity, KPTI position) and make MMIO mappings explicit
+Device mappings rather than x86 write-back direct-map aliases. The first M3
+vertical slice and M4a use arm64 QEMU virt as the reference target (ADR-0014);
+x86_64 is second, arm32 third, x86_32 last. All four targets remain bootable
+and tested, and feature skips stay explicit.
 
 M2 increment D (kernel threads, scheduler, and timer) is complete on all four
 targets. Increment E must now make the scheduler own the user test: syscall
@@ -328,6 +347,11 @@ the M3.5 SMP gate must pass before M4 device services.
   IRQ-safe locks and console, 100 Hz PIT/PIC timer, idle/exit paths, and
   `make sched-smoke` markers. Clean-tree `make ci` passed in 73 s with 28 host
   tests.
+- 2026-12-16: BootInfo fail-closed hardening: memory-map/module truncation is
+  flagged and boot aborts with a marker; ABI host tests cover the flags.
+  Proposed ADR-0013 records M3 thread-handle/capability constraints. ADR-0014
+  sets arm64 QEMU virt as the M3/M4a reference target and fixes the validation
+  order arm64 -> x86_64 -> arm32 -> x86_32; all four targets keep boot smoke.
 - 2026-12-16: M2.4 arm64/arm32 scheduler slices: ARM64 trap frame with
   ELR/SPSR/SP_EL0 and FP/SIMD preservation, GICv2 Group-0 PPI 30, generic
   physical timer; ARM32 SVC context on thread stacks, transient IRQ stack,

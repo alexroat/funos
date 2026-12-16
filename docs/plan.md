@@ -8,7 +8,9 @@ Security and measured performance are gating priorities from M2 onward
 source-compatible open-source porting track is ADR-0007. User-space module
 layering/visual-first ordering is ADR-0008; the multicore design and the M3.5
 SMP gate are ADR-0009; kernel W^X and direct-map policy are ADR-0010; the user
-virtual layout, guard pages, and first syscall ABI are ADR-0011.
+virtual layout, guard pages, and first syscall ABI are ADR-0011. ADR-0012 is
+the M2.4 scheduler/timer model; ADR-0014 makes arm64 QEMU virt the reference
+target for M3/M4a, with validation order arm64 → x86_64 → arm32 → x86_32.
 
 ## Working rules
 
@@ -128,7 +130,8 @@ normal address-space model, and no UP-only global design blocks the M3.5 gate.
 
 ### M3 - capabilities, IPC, init, first text shell
 
-Capabilities, endpoints, notifications, shared memory, async executor, init
+Develop the first vertical slice on the **arm64 QEMU virt reference target**
+(ADR-0014). Capabilities, endpoints, notifications, shared memory, async executor, init
 server, spawn/exec from initrd, IPC tests and benchmarks, and server
 crash/restart. As the first user-visible slice, add a minimal manifest-driven
 (single-device) console service and a native text shell over it; no POSIX and no
@@ -151,7 +154,8 @@ kernel lock. This gate is mandatory before M4 device-service work.
 
 #### M4a - visual stack (first priority)
 
-Device manager/resource graph, VirtIO transport, `virtio-gpu` 2D,
+First validate on arm64 QEMU virt with virtio-mmio device-tree discovery
+(ADR-0014), then port to x86_64. Device manager/resource graph, VirtIO transport, `virtio-gpu` 2D,
 `virtio-input`, display service, input service, terminal service, and a native
 shell in a full-screen terminal (ADR-0008). Software 8x16/bitmap glyphs only;
 one full-screen surface; keyboard only. No compositor, window manager, FreeType,

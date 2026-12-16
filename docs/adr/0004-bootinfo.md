@@ -32,8 +32,11 @@ duplicate parsers.
 
 - Kernel core and user-space servers are independent of Multiboot/PVH/FDT
   formats.
-- BootInfo is intentionally fixed-capacity. Exceeding a capacity drops entries
-  instead of allocating; current QEMU maps fit comfortably.
+- BootInfo is intentionally fixed-capacity. Exceeding a capacity sets the
+  corresponding truncation flag; the boot path aborts with a marker rather
+  than silently dropping a memory region or module. The parser sets the flag
+  when it deliberately caps an over-capacity bootloader count. Current QEMU
+  maps fit comfortably.
 - A framebuffer description exists in BootInfo but is not provided by the M1
   QEMU direct handoffs. The framebuffer service will use a real driver (e.g.
   virtio-gpu) or a boot protocol that supplies a linear framebuffer.

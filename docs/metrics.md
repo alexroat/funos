@@ -88,7 +88,7 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M2.4 scheduler/timer smoke evidence (all four targets, 2026-12-16)
 
 The scheduler smoke images are feature-gated; normal images and their boot
-baselines are unchanged. The scheduler policy has 17 host tests (28 host tests
+baselines are unchanged. The scheduler policy has 17 host tests (30 host tests
 total including the ABI crate). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer

@@ -362,6 +362,15 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - QEMU is the first execution environment, but architecture code must not depend
   on QEMU-only devices for the kernel boundary. QEMU-specific boot paths are
   explicitly labelled as test handoffs.
+- **M3 preconditions.** Thread handles, capability slots, revocation, and the
+  error taxonomy are constrained by proposed ADR-0013; no M3 endpoint code
+  should expose the scheduler's internal thread id. Before M3 heap/init/TLS
+  work, the kernel virtual layout (low identity vs high half), the KPTI
+  position, and MMIO direct-map policy must be decided; M2's identity kernel
+  and x86 write-back direct map are known limitations, not a final layout. The
+  first M3 vertical slice and M4a use arm64 QEMU virt as the reference target
+  (ADR-0014); x86_64 is second, arm32 third, and x86_32 last. All targets must
+  stay bootable; feature skips are explicit.
 - The MVP scheduler is UP. Data structures use per-CPU shaped state where it is
   cheap, but no SMP guarantees are claimed.
 - The kernel image address and early identity map are architecture-specific
@@ -392,3 +401,7 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0011: user address-space layout, guard pages, and the first syscall ABI.
 - ADR-0012: thread objects, priority/round-robin scheduler, timer preemption,
   and IRQ-safe locking.
+- ADR-0013 (proposed): scheduler-private thread ids, capability handles with
+  generation/rights, object refcounts, and the M3 error/Capability model.
+- ADR-0014: arm64 QEMU virt reference target and arm64 → x86_64 → arm32 →
+  x86_32 validation order.

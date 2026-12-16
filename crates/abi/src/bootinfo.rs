@@ -231,8 +231,10 @@ pub struct BootInfo {
     pub protocol: BootProtocol,
     pub memory_map: [MemoryRegion; MAX_MEMORY_REGIONS],
     pub memory_map_len: usize,
+    pub memory_map_truncated: bool,
     pub modules: [BootModule; MAX_BOOT_MODULES],
     pub modules_len: usize,
+    pub modules_truncated: bool,
     pub dtb: Option<DtbInfo>,
     pub framebuffer: Option<FramebufferInfo>,
     pub command_line: CommandLine,
@@ -245,8 +247,10 @@ impl BootInfo {
             protocol,
             memory_map: [MemoryRegion::EMPTY; MAX_MEMORY_REGIONS],
             memory_map_len: 0,
+            memory_map_truncated: false,
             modules: [BootModule::EMPTY; MAX_BOOT_MODULES],
             modules_len: 0,
+            modules_truncated: false,
             dtb: None,
             framebuffer: None,
             command_line: CommandLine::empty(),
@@ -255,6 +259,7 @@ impl BootInfo {
 
     pub fn push_memory(&mut self, region: MemoryRegion) -> bool {
         if self.memory_map_len == MAX_MEMORY_REGIONS {
+            self.memory_map_truncated = true;
             return false;
         }
         self.memory_map[self.memory_map_len] = region;
@@ -264,11 +269,28 @@ impl BootInfo {
 
     pub fn push_module(&mut self, module: BootModule) -> bool {
         if self.modules_len == MAX_BOOT_MODULES {
+            self.modules_truncated = true;
             return false;
         }
         self.modules[self.modules_len] = module;
         self.modules_len += 1;
         true
+    }
+
+    /// Mark memory-map truncation when a parser deliberately stops before
+    /// BootInfo's fixed capacity (for example, an over-capacity PVH count).
+    pub fn note_memory_truncation(&mut self) {
+        self.memory_map_truncated = true;
+    }
+
+    /// Mark module truncation when a parser deliberately stops before the
+    /// module table capacity.
+    pub fn note_module_truncation(&mut self) {
+        self.modules_truncated = true;
+    }
+
+    pub fn truncated(&self) -> bool {
+        self.memory_map_truncated || self.modules_truncated
     }
 
     pub fn memory(&self) -> &[MemoryRegion] {
@@ -308,6 +330,9 @@ mod tests {
         assert_eq!(info.modules().len(), 0);
         assert!(info.command_line.is_empty());
         assert_eq!(info.dtb, None);
+        assert!(!info.memory_map_truncated);
+        assert!(!info.modules_truncated);
+        assert!(!info.truncated());
     }
 
     #[test]
@@ -327,6 +352,30 @@ mod tests {
             info.memory()[MAX_MEMORY_REGIONS - 1].base,
             ((MAX_MEMORY_REGIONS - 1) as u64) << 32
         );
+        assert!(info.memory_map_truncated);
+        assert!(info.truncated());
+    }
+
+    #[test]
+    fn module_table_truncation_is_signalled() {
+        let mut info = BootInfo::new(Arch::X86_64, BootProtocol::Multiboot2);
+        for index in 0..MAX_BOOT_MODULES {
+            assert!(info.push_module(BootModule::new((index as u64) << 20, 0x1000)));
+        }
+        assert!(!info.modules_truncated);
+        assert!(!info.push_module(BootModule::new(0xffff, 0x1000)));
+        assert!(info.modules_truncated);
+        assert!(info.truncated());
+    }
+
+    #[test]
+    fn parser_can_mark_pre_capacity_truncation() {
+        let mut info = BootInfo::new(Arch::X86_64, BootProtocol::Pvh);
+        info.note_memory_truncation();
+        info.note_module_truncation();
+        assert!(info.memory_map_truncated);
+        assert!(info.modules_truncated);
+        assert!(info.truncated());
     }
 
     #[test]

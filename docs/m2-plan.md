@@ -55,7 +55,10 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   and fault-to-task-exit move to E.
 - **E. Fault delivery and hardening:** controlled fault/exception reporting,
   capability-minimal syscall validation, TLB-shootdown interface, stress tests,
-  metrics, final M2 evidence.
+  metrics, final M2 evidence. BootInfo truncation is now fail-closed, and the
+  M3 thread-handle/capability constraints are recorded in proposed ADR-0013;
+  the reference target is now arm64 QEMU virt (ADR-0014); kernel VA/KPTI/MMIO
+  layout remains an M3 precondition.
 
 Exact ordering between C and D can change if measurements or bring-up order
 require it; the acceptance above does not.
@@ -147,5 +150,6 @@ require it; the acceptance above does not.
   EL1 physical timer with a full ELR/SPSR/SP_EL0/FP trap frame; ARM32 GICv2 and
   ARMv7 physical timer with per-thread SVC frames and a transient IRQ stack.
   All four targets pass scheduler preemption and idle markers; clean-tree
-  `make ci` passed in 75 s with 28 host tests. Increment D is complete; E is
+  `make ci` passed in 75 s with 30 host tests. Increment D is complete; E is
   next.
+- 2026-12-16: M2 hardening follow-up: BootInfo memory-map/module truncation is now signalled and boot aborts with a marker instead of silently dropping entries; host tests cover the flags. Proposed ADR-0013 records M3 constraints for thread identity, capability handles, object refcounts, and errors. No scheduler refactor was started.

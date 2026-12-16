@@ -64,6 +64,9 @@ pub unsafe fn parse(info_addr: u64, arch: Arch) -> BootInfo {
         let count = unsafe { read_u32(info_addr + INFO_MODS_COUNT) };
         // SAFETY: bootloader-provided module count/table.
         let table = unsafe { read_u32(info_addr + INFO_MODS_ADDR) } as u64;
+        if count > funos_abi::MAX_BOOT_MODULES as u32 {
+            info.note_module_truncation();
+        }
         let count = if count > funos_abi::MAX_BOOT_MODULES as u32 {
             funos_abi::MAX_BOOT_MODULES as u32
         } else {

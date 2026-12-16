@@ -106,6 +106,14 @@ fn kernel_main(info: BootInfo) -> ! {
         ));
     }
 
+    if info.truncated() {
+        console::print(format_args!(
+            "funos: boot-info truncated memory_map={} modules={}\n",
+            info.memory_map_truncated, info.modules_truncated
+        ));
+        panic!("funos: boot information was truncated");
+    }
+
     memory::init(&info);
 
     #[cfg(any(
