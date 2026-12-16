@@ -94,6 +94,22 @@ used for the 32-bit physical direct map.
     making the fault terminate only the offending task and continuing other
     tasks is the M2.4/M2.5 (increments D/E) gate, not an M2.3 claim.
 
+## Verification note (M2.5)
+
+All four targets now have feature-gated tests for the two pointer/guard
+invariants:
+
+- `task-guard-smoke` reads the top stack guard page (the start of the absent
+  page at `USER_STACK_TOP`) from user mode. The kernel reports the guard-page
+  fault, terminates only that task, and continues with idle.
+- `task-badptr-smoke` passes the guard-page address to `write`. The active
+  address-space walk rejects the copy, returns `SYSCALL_ERROR`, and the user
+  task exits with code 7; the kernel does not fault.
+
+The guard page remains an architectural invariant. These tests cover one active
+user address space per task and do not yet claim per-thread switching of
+multiple user address spaces or TLB shootdown.
+
 ## Consequences
 
 - The user virtual layout is fixed and non-relocatable and has no ASLR in M2.

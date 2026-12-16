@@ -13,9 +13,10 @@ ring 3/EL0/USR, `write`/`exit` syscalls, and a handled write-protection fault.
 M2.4 has kernel threads, a host-tested scheduler, and feature-gated timer
 preemption on all four targets. M2.5/E is in progress: on all four targets a
 scheduled user task now exits or faults without halting the kernel, and the
-idle kernel thread continues. Guard-page/invalid-pointer tests, TLB-shootdown
-interfaces, per-CPU scheduler replication, arm32 user-mode timer preemption, and
-per-thread address spaces for multiple user tasks remain. **The reference target
+idle kernel thread continues. Real guard-page faults and invalid user-pointer
+syscall validation are covered on all four targets. TLB-shootdown interfaces,
+per-CPU scheduler replication, arm32 user-mode timer preemption, and per-thread
+address spaces for multiple user tasks remain. **The reference target
 for M3/M4a is arm64 QEMU virt** (ADR-0014); validation order is arm64 → x86_64 →
 arm32 → x86_32, while all four targets keep booting in CI. There is still no
 general init/ELF loader, capability, IPC, general interrupt framework, driver,
@@ -37,6 +38,11 @@ start.
   and `funos: task idle`; `make task-fault-smoke` verifies the data-abort path
   and `funos: task fault terminated` followed by idle. Both run on all four
   targets.
+- `make task-guard-smoke` reads the absent top stack guard page from user mode
+  on all four targets; the kernel reports `funos: user guard-page fault`, kills
+  only the task, and continues with idle. `make task-badptr-smoke` calls `write`
+  with a pointer to the guard page, observes `SYSCALL_ERROR`, and exits with
+  code 7; the kernel does not fault. Both tests run on all four targets.
 - The slice uses one active user address space: TTBR0/CR3 is switched once
   before starting the task and the idle thread runs under that root. Per-thread
   TSS RSP0/ESP0 is updated on x86_64/x86_32 activations. Per-thread
@@ -118,9 +124,10 @@ start.
   scheduler/fault-delivery increments.
 - `make user-smoke` and `make user-fault-smoke` build and run feature images for
   all four targets. The normal four-target boot images are unchanged.
-- Follow-up hardening (scheduled with increment E): invalid-user-pointer tests
-  and an actual guard-page fault (the guard absence check and read-only fault are
-  already exercised).
+- Follow-up hardening from increment E now covers invalid-user-pointer rejection
+  on `write` (`task-badptr-smoke`) and a real top-guard-page fault
+  (`task-guard-smoke`), in addition to the guard-absence check and read-only code
+  write fault.
 
 ## M2.2: kernel MMU and W^X (complete 2026-12-16)
 
@@ -224,7 +231,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 84 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, and `task-fault-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 90 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, and `task-badptr-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -234,6 +241,8 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 | `make sched-smoke` | all four feature images print `sched worker=2`, `sched preempt ok`, and `sched idle ticks=N` with N>0; the idle thread runs only after both workers exit |
 | `make task-smoke` | all four feature images print `task starting`, user hello, `task exit code=42`, and `task idle ticks=N`; the kernel continues after the user task dies |
 | `make task-fault-smoke` | all four feature images fault, print `user write-protection fault`, `task fault terminated`, and `task idle ticks=N`; the kernel continues after the user fault |
+| `make task-guard-smoke` | all four feature images read the top stack guard page, print `user guard-page fault`, terminate only the task, and continue with idle |
+| `make task-badptr-smoke` | all four feature images call `write` with a guard-page pointer, receive `SYSCALL_ERROR`, exit with code 7, and continue with idle |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -281,8 +290,9 @@ Observed boot-info evidence per target:
   preemption on arm32 is not yet implemented. Multiple user address spaces are
   not switched per thread yet, and task stacks/pages are not reclaimed. There is
   no KPTI or multi-process isolation test yet. The 32-bit direct-map restriction
-  and frame reservation from ADR-0011 are implemented. Invalid user pointers and
-  an actual guard-page fault test remain for increment E.
+  and frame reservation from ADR-0011 are implemented. Guard-page fault delivery
+  and invalid-user-pointer syscall validation are covered by dedicated
+  feature-gated tests; TLB shootdown and multiple simultaneous user roots remain.
 - Direct-map caveats: x86_64 maps all 4 GiB identity (including non-RAM
   regions) as supervisor RW/NX, so MMIO cacheability must be revisited before
   kernel or driver use. x86_32 maps below 3 GiB and ARM maps usable RAM below
@@ -296,9 +306,10 @@ Observed boot-info evidence per target:
 - The M1 entry path still uses a temporary bootstrap mapping/MMU-off window
   before the M2.2 switch. It is not the normal address-space model, but it is
   still a small piece of boot code to reduce later.
-- All four slices verify guard-page absence structurally and a read-only write
-  fault. Invalid user pointers and actual guard-page fault delivery remain
-  pending.
+- All four slices verify guard-page absence structurally, a read-only write fault,
+  a real top-guard-page fault, and invalid-user-pointer rejection on `write`;
+  multi-task address-space switching, TLB shootdown, and arm32 user-mode timer
+  preemption remain pending.
 - The QEMU direct paths are not Multiboot2: x86_32 uses the Multiboot1 companion
   header and x86_64 uses PVH. Multiboot2 headers/parsers exist and share the
   boot path but are not boot-tested by the local QEMU harness.
@@ -340,13 +351,13 @@ and tested, and feature skips stay explicit.
 
 M2 increment D (kernel threads, scheduler, and timer) is complete on all four
 targets. Increment E has user-task termination on all four targets: `exit` and
-user faults terminate the task and continue with idle. Next add per-thread
-address-space switching for multiple user tasks and arm32 user-mode timer
-preemption. The remaining E work is invalid-user-pointer and guard-page fault
-tests, capability-minimal syscall validation, TLB-shootdown interfaces, stress
-tests, and final M2 evidence. The M2 acceptance gate is security first
-(ADR-0005); no new service work should outrun it. After M3 (including the first text shell),
-the M3.5 SMP gate must pass before M4 device services.
+user faults terminate the task and continue with idle. Real guard-page faults and
+invalid user-pointer syscall validation are covered on all four targets. Next
+add per-thread address-space switching for multiple user tasks and arm32
+user-mode timer preemption. The remaining E work is TLB-shootdown interfaces,
+stress tests, and final M2 evidence. The M2 acceptance gate is security first
+(ADR-0005); no new service work should outrun it. After M3 (including the first
+text shell), the M3.5 SMP gate must pass before M4 device services.
 
 ## Evidence log
 
@@ -395,3 +406,4 @@ the M3.5 SMP gate must pass before M4 device services.
 - 2026-12-16: M2.5 arm64 slice: scheduled EL0 user task, full sync trap frame, `exit`/data-abort termination, immediate handoff to idle, and task-smoke/task-fault-smoke markers. Clean-tree `make ci` passed in 79 s with 30 host tests.
 - 2026-12-16: M2.5 x86_64 slice: scheduled ring-3 user task, per-thread TSS RSP0 activation, `int 0x80` exit/fault termination, and idle continuation. Task smokes now cover x86_64 and arm64; clean-tree `make ci` passed in 81 s with 30 host tests.
 - 2026-12-16: M2.5 arm32 slice: SVC trampoline to USR with masked user interrupts, task exit/data-abort termination, immediate handoff to idle, and task-smoke/task-fault-smoke markers. x86_32 slice: 14-word ring-3 frame, per-thread TSS ESP0, exit/fault termination. Clean-tree `make ci` passed in 84 s with 30 host tests; `task-smoke` and `task-fault-smoke` now cover all four targets.
+- 2026-12-16: M2.5 guard-page and invalid-pointer tests on all four targets: real top-stack guard-page read faults with an explicit guard marker and task termination; `write` with a guard-page pointer returns `SYSCALL_ERROR` and the user task exits with code 7. Clean-tree `make ci` passed in 90 s with 30 host tests.

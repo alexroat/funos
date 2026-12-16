@@ -20,10 +20,13 @@ funos-kernel-core = { path = "../kernel-core" }
 panic-smoke = []
 # Test-only M2.3 path: enter one embedded user-mode test process after boot.
 user-smoke = []
-# Test-only variant of user-smoke whose payload touches a guard page.
+# Test-only variant of user-smoke whose payload writes to its read-only code page.
 user-fault-smoke = ["user-smoke"]
 # Test-only M2.4 scheduler/timer preemption path.
 sched-smoke = ["user-smoke"]
 # Test-only M2.5 user-task scheduler and fault-to-task-exit path.
 task-smoke = ["sched-smoke"]
 task-fault-smoke = ["task-smoke", "user-fault-smoke"]
+# Test-only M2.5 variants: real guard-page fault and invalid user-pointer syscall.
+task-guard-smoke = ["task-smoke"]
+task-badptr-smoke = ["task-smoke"]

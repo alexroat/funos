@@ -365,3 +365,54 @@ funos_user_fault_write:
     jmp funos_user_fault_continue
 .global funos_user_fault_end
 funos_user_fault_end:
+
+.section .rodata.user_guard, "a"
+.global funos_user_guard_start
+funos_user_guard_start:
+    call funos_user_guard_write
+    .ascii "funos-user: about to guard fault\n"
+funos_user_guard_continue:
+    mov eax, dword ptr [esp]
+funos_user_guard_loop:
+    jmp funos_user_guard_loop
+funos_user_guard_write:
+    pop ecx
+    mov edx, 33
+    mov ebx, 1
+    mov eax, 1
+    int 0x80
+    jmp funos_user_guard_continue
+.global funos_user_guard_end
+funos_user_guard_end:
+
+.section .rodata.user_badptr, "a"
+.global funos_user_badptr_start
+funos_user_badptr_start:
+    call funos_user_badptr_write
+    .ascii "funos-user: about to bad pointer\n"
+funos_user_badptr_continue:
+    mov ecx, esp
+    mov edx, 8
+    mov ebx, 1
+    mov eax, 1
+    int 0x80
+    cmp eax, -1
+    je 1f
+    mov ebx, 1
+    jmp 2f
+1:
+    mov ebx, 7
+2:
+    mov eax, 2
+    int 0x80
+3:
+    jmp 3b
+funos_user_badptr_write:
+    pop ecx
+    mov edx, 33
+    mov ebx, 1
+    mov eax, 1
+    int 0x80
+    jmp funos_user_badptr_continue
+.global funos_user_badptr_end
+funos_user_badptr_end:

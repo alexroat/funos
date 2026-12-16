@@ -129,6 +129,19 @@ Observed markers (QEMU/TCG, one vCPU):
   address space; per-thread address-space switching for multiple user tasks is
   not yet claimed.
 
+## M2.5 guard-page and invalid-pointer evidence (all four targets, 2026-12-16)
+
+- `make task-guard-smoke` reads the absent top stack guard page from user mode.
+  Fault addresses observed: `cr2=0xfffff000` (x86_32), `cr2=0x1003ffff000`
+  (x86_64), `dfar=0xfffff000` (arm32), `far=0x1003ffff000` (arm64). All four
+  report `user guard-page fault`, terminate the task, and continue with idle.
+- `make task-badptr-smoke` calls `write` with the top-guard pointer and length
+  8. The syscall returns `SYSCALL_ERROR`; the payload exits with code 7 only if
+  the result is the error encoding. All four print `task exit code=7` and
+  continue with idle, with no user exception.
+- These tests add no new image sizes beyond the existing task images. QEMU TCG
+  runtimes are correctness evidence, not performance baselines.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

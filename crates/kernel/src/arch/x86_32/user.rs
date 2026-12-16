@@ -81,14 +81,38 @@ extern "C" {
     fn x86_32_isr_unhandled();
     fn x86_32_enter_user(root: u32, entry: u32, stack_top: u32);
     fn x86_32_load_gdt(pointer: *const TablePointer);
-    #[cfg(not(feature = "user-fault-smoke"))]
+    #[cfg(all(
+        not(feature = "user-fault-smoke"),
+        not(feature = "task-guard-smoke"),
+        not(feature = "task-badptr-smoke")
+    ))]
     static funos_user_smoke_start: u8;
-    #[cfg(not(feature = "user-fault-smoke"))]
+    #[cfg(all(
+        not(feature = "user-fault-smoke"),
+        not(feature = "task-guard-smoke"),
+        not(feature = "task-badptr-smoke")
+    ))]
     static funos_user_smoke_end: u8;
-    #[cfg(feature = "user-fault-smoke")]
+    #[cfg(all(
+        feature = "user-fault-smoke",
+        not(feature = "task-guard-smoke"),
+        not(feature = "task-badptr-smoke")
+    ))]
     static funos_user_fault_start: u8;
-    #[cfg(feature = "user-fault-smoke")]
+    #[cfg(all(
+        feature = "user-fault-smoke",
+        not(feature = "task-guard-smoke"),
+        not(feature = "task-badptr-smoke")
+    ))]
     static funos_user_fault_end: u8;
+    #[cfg(feature = "task-guard-smoke")]
+    static funos_user_guard_start: u8;
+    #[cfg(feature = "task-guard-smoke")]
+    static funos_user_guard_end: u8;
+    #[cfg(feature = "task-badptr-smoke")]
+    static funos_user_badptr_start: u8;
+    #[cfg(feature = "task-badptr-smoke")]
+    static funos_user_badptr_end: u8;
 }
 
 #[repr(C)]
@@ -272,12 +296,14 @@ fn read_cr2() -> u32 {
 
 fn report_user_exception(frame: &InterruptFrame) {
     if frame.vector == 14 {
+        let cr2 = read_cr2();
         crate::console::print(format_args!(
             "funos: user exception vector=14 error={:#x} eip={:#x} cr2={:#x}\n",
-            frame.error,
-            frame.eip,
-            read_cr2(),
+            frame.error, frame.eip, cr2,
         ));
+        if cr2 == USER_STACK_TOP_32 as u32 {
+            crate::console::print(format_args!("funos: user guard-page fault\n"));
+        }
         if frame.error & 0x3 == 0x3 {
             crate::console::print(format_args!("funos: user write-protection fault\n"));
         }
@@ -363,7 +389,11 @@ pub extern "C" fn x86_32_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
     crate::arch::halt_forever()
 }
 
-#[cfg(not(feature = "user-fault-smoke"))]
+#[cfg(all(
+    not(feature = "user-fault-smoke"),
+    not(feature = "task-guard-smoke"),
+    not(feature = "task-badptr-smoke")
+))]
 fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled hello payload within .rodata.
     unsafe {
@@ -374,13 +404,39 @@ fn payload_bounds() -> (usize, usize) {
     }
 }
 
-#[cfg(feature = "user-fault-smoke")]
+#[cfg(all(
+    feature = "user-fault-smoke",
+    not(feature = "task-guard-smoke"),
+    not(feature = "task-badptr-smoke")
+))]
 fn payload_bounds() -> (usize, usize) {
-    // SAFETY: both labels bound the assembled fault payload within .rodata.
+    // SAFETY: both labels bound the assembled read-only code fault payload.
     unsafe {
         (
             core::ptr::addr_of!(funos_user_fault_start) as usize,
             core::ptr::addr_of!(funos_user_fault_end) as usize,
+        )
+    }
+}
+
+#[cfg(feature = "task-guard-smoke")]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled guard-page fault payload.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_guard_start) as usize,
+            core::ptr::addr_of!(funos_user_guard_end) as usize,
+        )
+    }
+}
+
+#[cfg(all(feature = "task-badptr-smoke", not(feature = "task-guard-smoke")))]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled invalid-pointer payload.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_badptr_start) as usize,
+            core::ptr::addr_of!(funos_user_badptr_end) as usize,
         )
     }
 }

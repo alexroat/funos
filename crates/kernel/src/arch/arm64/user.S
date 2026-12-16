@@ -283,3 +283,48 @@ funos_user_fault_msg:
     .ascii "funos-user: about to fault\n"
 .global funos_user_fault_end
 funos_user_fault_end:
+
+.section .rodata.user_guard, "a"
+.global funos_user_guard_start
+funos_user_guard_start:
+    adr x1, funos_user_guard_msg
+    mov w2, #33
+    mov w0, #1
+    mov x8, #1
+    svc #0
+    ldr x0, [sp]
+1:
+    b 1b
+funos_user_guard_msg:
+    .ascii "funos-user: about to guard fault\n"
+.global funos_user_guard_end
+funos_user_guard_end:
+
+.section .rodata.user_badptr, "a"
+.global funos_user_badptr_start
+funos_user_badptr_start:
+    adr x1, funos_user_badptr_msg
+    mov w2, #33
+    mov w0, #1
+    mov x8, #1
+    svc #0
+    mov x1, sp
+    mov x2, #8
+    mov x0, #1
+    mov x8, #1
+    svc #0
+    cmn x0, #1
+    b.eq 1f
+    mov x0, #1
+    b 2f
+1:
+    mov x0, #7
+2:
+    mov x8, #2
+    svc #0
+3:
+    b 3b
+funos_user_badptr_msg:
+    .ascii "funos-user: about to bad pointer\n"
+.global funos_user_badptr_end
+funos_user_badptr_end:
