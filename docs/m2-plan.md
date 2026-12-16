@@ -1,9 +1,10 @@
 # M2 implementation plan
 
 Status: in progress (started 2026-12-16); increments A, B, C, and D are
-complete on all four targets. Increment E (fault delivery and hardening) is
-next. This is the working plan for the kernel core and security-boundary
-milestone. M0/M1 are complete; M2 is not.
+complete on all four targets. Increment E (fault delivery and hardening) is in
+progress with an arm64 user-task termination slice. This is the working plan
+for the kernel core and security-boundary milestone. M0/M1 are complete; M2 is
+not.
 
 ## Objective
 
@@ -53,12 +54,15 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   is complete and host-tested; x86 uses PIT/PIC and ARM uses GICv2 plus the
   generic physical timer. Kernel threads are smoke-tested; user-task scheduling
   and fault-to-task-exit move to E.
-- **E. Fault delivery and hardening:** controlled fault/exception reporting,
-  capability-minimal syscall validation, TLB-shootdown interface, stress tests,
-  metrics, final M2 evidence. BootInfo truncation is now fail-closed, and the
-  M3 thread-handle/capability constraints are recorded in proposed ADR-0013;
-  the reference target is now arm64 QEMU virt (ADR-0014); kernel VA/KPTI/MMIO
-  layout remains an M3 precondition.
+- **E. Fault delivery and hardening (in progress):** controlled fault/exception
+  reporting, user-task termination, capability-minimal syscall validation,
+  TLB-shootdown interface, stress tests, metrics, final M2 evidence. The arm64
+  slice now terminates an exiting or faulting EL0 task and continues with idle;
+  x86_32/x86_64/arm32 task termination, multiple user-task address-space
+  switching, guard-page/invalid-pointer tests, and TLB shootdown remain.
+  BootInfo truncation is fail-closed; proposed ADR-0013 records M3
+  thread-handle/capability constraints, and ADR-0014 sets arm64 as reference
+  target. Kernel VA/KPTI/MMIO layout remains an M3 precondition.
 
 Exact ordering between C and D can change if measurements or bring-up order
 require it; the acceptance above does not.
@@ -95,9 +99,11 @@ require it; the acceptance above does not.
 - Host: allocator/range tests, lock mutual exclusion, page-table builder logic
   where portable.
 - QEMU: existing four smoke tests, plus W^X self-check, user-mode hello/exit,
-  user write-to-readonly fault containment, and scheduler/timer preemption
-  tests. All-target hello/exit, read-only write-fault, timer preemption, and
-  idle markers pass; task termination and multi-task fault containment remain.
+  user write-to-readonly fault containment, scheduler/timer preemption, and
+  user-task termination tests. All-target hello/exit, read-only write-fault,
+  timer preemption, and idle markers pass; arm64 task exit/fault termination
+  passes; multi-task address-space switching and x86/arm32 task termination
+  remain.
 - Advisory metrics: physical memory reserved/free at boot, page-table memory,
   syscall/context-switch counts once syscalls exist. QEMU/TCG timings are not
   performance baselines.
@@ -153,3 +159,4 @@ require it; the acceptance above does not.
   `make ci` passed in 75 s with 30 host tests. Increment D is complete; E is
   next.
 - 2026-12-16: M2 hardening follow-up: BootInfo memory-map/module truncation is now signalled and boot aborts with a marker instead of silently dropping entries; host tests cover the flags. Proposed ADR-0013 records M3 constraints for thread identity, capability handles, object refcounts, and errors. No scheduler refactor was started.
+- 2026-12-16: M2.5 arm64 slice: user EL0 task scheduling with full sync trap frame, `exit`/fault termination, and immediate handoff to idle. Clean-tree `make ci` passed in 79 s with 30 host tests. Other targets still halt on user exit/fault.

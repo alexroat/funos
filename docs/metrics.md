@@ -108,6 +108,22 @@ Observed markers (QEMU/TCG, one vCPU):
 - User-task scheduling, blocking/wakeup, and fault-to-task-exit remain. No
   context-switch or timer-latency benchmark is claimed yet.
 
+## M2.5 user-task termination evidence (arm64, 2026-12-16)
+
+- `make task-smoke`: `funos: task starting`, `funos-user: hello`,
+  `funos: task exit code=42`, and `funos: task idle ticks=0`. The exit path
+  immediately marks the user task dead and selects the idle kernel thread; no
+  timer tick is required. The task smoke image is 111,088 bytes.
+- `make task-fault-smoke`: the user payload writes to its read-only code page;
+  the kernel reports the data abort and write-protection fault, then
+  `funos: task fault terminated` and `funos: task idle ticks=0`. The kernel
+  continues after the fault; the image is 111,088 bytes.
+- `task-smoke` does not claim timer preemption: its payload can exit or fault
+  before the first 100 Hz tick. Timer preemption remains covered by
+  `sched-smoke` (all four targets). The arm64 task slice uses one active user
+  address space; per-thread address-space switching for multiple user tasks is
+  not yet claimed.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

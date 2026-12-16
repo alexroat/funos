@@ -24,3 +24,6 @@ user-smoke = []
 user-fault-smoke = ["user-smoke"]
 # Test-only M2.4 scheduler/timer preemption path.
 sched-smoke = ["user-smoke"]
+# Test-only M2.5 user-task scheduler and fault-to-task-exit path.
+task-smoke = ["sched-smoke"]
+task-fault-smoke = ["task-smoke", "user-fault-smoke"]

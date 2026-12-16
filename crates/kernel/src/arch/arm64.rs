@@ -81,6 +81,12 @@ pub fn run_sched_smoke() {
     crate::sched::run_smoke();
 }
 
+/// M2.5 feature-gated user-task exit/fault smoke path.
+#[cfg(feature = "task-smoke")]
+pub fn run_task_smoke() {
+    user::run_task_smoke();
+}
+
 /// Save DAIF and mask all architectural interrupt classes.
 pub fn interrupts_disable() -> usize {
     let flags: u64;

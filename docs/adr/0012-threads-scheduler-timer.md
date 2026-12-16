@@ -87,6 +87,17 @@ correctness environment, not a performance baseline.
      handler, and switches IRQ/SVC modes to restore per-thread SP/LR and return
      state.
 
+## Implementation note (M2.5)
+
+arm64 now places user EL0 tasks in the same scheduler. A full 816-byte sync
+trap frame (x0-x30, FP/SIMD, ELR/SPSR/SP_EL0) is shared with kernel/IRQ frames.
+`exit` and user faults call `terminate_current`, mark the task dead, and
+reschedule immediately instead of halting. This first slice switches TTBR0
+once to the single user address space; per-thread address-space switching for
+multiple user tasks and stack/page reclamation remain. The standalone user
+smoke tests still use the halt path; `task-smoke` and `task-fault-smoke` are the
+first termination tests and are arm64-only until ported.
+
 ## Consequences
 
 - The first scheduler is intentionally small: 16 threads and no heap. A later

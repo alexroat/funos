@@ -98,19 +98,7 @@ fn syscall_write(frame: &mut [u64]) {
     frame[0] = length;
 }
 
-fn syscall_dispatch(frame: &mut [u64]) {
-    match frame[8] as u32 {
-        SYSCALL_WRITE => syscall_write(frame),
-        SYSCALL_EXIT => {
-            let code = frame[0];
-            crate::console::print(format_args!("funos: user exit code={}\n", code));
-            crate::arch::halt_forever();
-        }
-        _ => frame[0] = SYSCALL_ERROR,
-    }
-}
-
-fn user_exception(esr: u64, far: u64, elr: u64, write_protection: bool) -> ! {
+fn report_user_exception(esr: u64, far: u64, elr: u64, write_protection: bool) {
     crate::console::print(format_args!(
         "funos: user exception esr={:#x} far={:#x} elr={:#x}\n",
         esr, far, elr
@@ -119,32 +107,80 @@ fn user_exception(esr: u64, far: u64, elr: u64, write_protection: bool) -> ! {
         crate::console::print(format_args!("funos: user write-protection fault\n"));
     }
     crate::console::print(format_args!("funos: user fault handled\n"));
-    crate::arch::halt_forever()
 }
 
 /// Rust side of the lower-EL AArch64 synchronous exception vector. The
-/// assembly vector saves x0-x30 and FP/SIMD state, then passes the GPR frame.
+/// assembly saves a full trap frame and resumes the frame pointer returned.
 #[no_mangle]
-pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) {
+pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
     // SAFETY: the assembly vector passes a pointer to the saved x0-x30 frame;
     // the frame is valid for this callback.
-    let frame = unsafe { core::slice::from_raw_parts_mut(frame, 31) };
+    let frame_slice = unsafe { core::slice::from_raw_parts_mut(frame, 31) };
     let esr = read_esr();
     let ec = (esr >> 26) & 0x3f;
     match ec {
-        0x15 => syscall_dispatch(frame), // SVC from AArch64
+        0x15 => match frame_slice[8] as u32 {
+            SYSCALL_WRITE => {
+                syscall_write(frame_slice);
+                frame
+            }
+            SYSCALL_EXIT => {
+                let code = frame_slice[0];
+                #[cfg(feature = "task-smoke")]
+                {
+                    crate::console::print(format_args!("funos: task exit code={}\n", code));
+                    return crate::sched::terminate_current(frame as usize) as *mut u64;
+                }
+                #[cfg(not(feature = "task-smoke"))]
+                {
+                    crate::console::print(format_args!("funos: user exit code={}\n", code));
+                    crate::arch::halt_forever()
+                }
+            }
+            _ => {
+                frame_slice[0] = SYSCALL_ERROR;
+                frame
+            }
+        },
         0x24 => {
             // Data abort from a lower EL. ESR.ISS.WnR is bit 6.
-            user_exception(esr, read_far(), read_elr(), esr & (1 << 6) != 0)
+            report_user_exception(esr, read_far(), read_elr(), esr & (1 << 6) != 0);
+            #[cfg(feature = "task-smoke")]
+            {
+                crate::console::print(format_args!("funos: task fault terminated\n"));
+                return crate::sched::terminate_current(frame as usize) as *mut u64;
+            }
+            #[cfg(not(feature = "task-smoke"))]
+            {
+                crate::arch::halt_forever()
+            }
         }
-        0x20 => user_exception(esr, read_far(), read_elr(), false), // instruction abort
+        0x20 => {
+            report_user_exception(esr, read_far(), read_elr(), false);
+            #[cfg(feature = "task-smoke")]
+            {
+                crate::console::print(format_args!("funos: task fault terminated\n"));
+                return crate::sched::terminate_current(frame as usize) as *mut u64;
+            }
+            #[cfg(not(feature = "task-smoke"))]
+            {
+                crate::arch::halt_forever()
+            }
+        }
         _ => {
             crate::console::print(format_args!(
                 "funos: user exception esr={:#x} elr={:#x}\n",
                 esr,
                 read_elr()
             ));
-            crate::arch::halt_forever()
+            #[cfg(feature = "task-smoke")]
+            {
+                return crate::sched::terminate_current(frame as usize) as *mut u64;
+            }
+            #[cfg(not(feature = "task-smoke"))]
+            {
+                crate::arch::halt_forever()
+            }
         }
     }
 }
@@ -192,6 +228,14 @@ fn payload_bounds() -> (usize, usize) {
             core::ptr::addr_of!(funos_user_fault_end) as usize,
         )
     }
+}
+
+fn build_user_address_space() -> Option<mmu::UserAddressSpace> {
+    let mut aspace = mmu::UserAddressSpace::new()?;
+    if !build_user_image(&mut aspace) {
+        return None;
+    }
+    Some(aspace)
 }
 
 fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
@@ -244,15 +288,29 @@ pub(crate) fn install_vectors() {
     }
 }
 
+#[cfg(feature = "task-smoke")]
+fn switch_address_space(root: u64) {
+    // SAFETY: the root contains the shared supervisor kernel mappings plus the
+    // single user task's pages; the current kernel code/stack remain mapped.
+    unsafe {
+        asm!(
+            "msr ttbr0_el1, {0}",
+            "dsb ish",
+            "tlbi vmalle1",
+            "dsb sy",
+            "isb",
+            in(reg) root,
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
 /// Create the user address space and enter EL0. Halt if the test returns.
 pub fn run() {
-    let mut aspace = match mmu::UserAddressSpace::new() {
+    let aspace = match build_user_address_space() {
         Some(aspace) => aspace,
         None => panic!("arm64: failed to create user address space"),
     };
-    if !build_user_image(&mut aspace) {
-        panic!("arm64: failed to build user test image");
-    }
     install_vectors();
     crate::console::print(format_args!("funos: user guards=ok\n"));
     crate::console::print(format_args!("funos: entering user mode\n"));
@@ -267,4 +325,24 @@ pub fn run() {
         );
     }
     crate::arch::halt_forever()
+}
+
+/// M2.5 feature-gated user-task smoke: one scheduled EL0 task plus idle. The
+/// user task exits or faults and the scheduler continues with the idle kernel
+/// thread instead of halting the kernel.
+#[cfg(feature = "task-smoke")]
+pub fn run_task_smoke() {
+    let aspace = build_user_address_space().expect("arm64: failed to build user task image");
+    crate::arch::sched_prepare();
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("arm64: failed to create task idle thread");
+    }
+    if crate::sched::create_user_thread(1, aspace.root() as usize, USER_CODE_64, USER_STACK_TOP_64)
+        .is_none()
+    {
+        panic!("arm64: failed to create user task");
+    }
+    crate::console::print(format_args!("funos: task starting\n"));
+    switch_address_space(aspace.root());
+    crate::sched::start()
 }

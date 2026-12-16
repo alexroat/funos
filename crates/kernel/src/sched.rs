@@ -52,6 +52,91 @@ pub fn create_thread(kind: ThreadKind, priority: u8, entry: usize, arg: usize) -
     Some(id)
 }
 
+/// Create a user thread whose first trap frame returns to user mode. The
+/// address space root is stored in the thread record for the future multi-task
+/// switch implementation.
+#[cfg(feature = "task-smoke")]
+pub fn create_user_thread(
+    priority: u8,
+    address_space: usize,
+    user_entry: u64,
+    user_stack: u64,
+) -> Option<ThreadId> {
+    let id = {
+        let mut scheduler = SCHEDULER.lock();
+        scheduler.reserve(priority, ThreadKind::User)?
+    };
+    let stack = match crate::memory::alloc_zeroed_pages(THREAD_STACK_PAGES) {
+        Some(stack) => stack,
+        None => {
+            SCHEDULER.lock().mark_dead(id);
+            return None;
+        }
+    };
+    let stack_top = stack + (THREAD_STACK_PAGES * PAGE_SIZE) as u64;
+    let context = match crate::arch::sched_build_user_context(
+        id.index(),
+        user_entry,
+        user_stack,
+        stack_top,
+    ) {
+        Some(context) => context,
+        None => {
+            SCHEDULER.lock().mark_dead(id);
+            return None;
+        }
+    };
+    let mut scheduler = SCHEDULER.lock();
+    if !scheduler.publish(
+        id,
+        context,
+        stack_top,
+        user_entry as usize,
+        0,
+        address_space,
+    ) {
+        scheduler.mark_dead(id);
+        return None;
+    }
+    Some(id)
+}
+
+/// Create the low-priority idle thread used by the user-task smoke.
+#[cfg(feature = "task-smoke")]
+pub fn create_task_idle_thread() -> Option<ThreadId> {
+    create_thread(
+        ThreadKind::Idle,
+        PRIORITY_IDLE,
+        task_idle_thread as usize,
+        0,
+    )
+}
+
+#[cfg(feature = "task-smoke")]
+extern "C" fn task_idle_thread(_arg: usize) {
+    crate::console::print(format_args!("funos: task idle ticks={}\n", ticks()));
+    loop {
+        crate::arch::sched_wait_for_interrupt();
+    }
+}
+
+/// Terminate the current user thread while returning the next trap frame.
+/// Unlike `exit_current` (the kernel-thread exit path), this completes the
+/// switch in the current trap, so a user exit/fault does not wait for a tick.
+#[cfg(feature = "task-smoke")]
+pub fn terminate_current(context: usize) -> usize {
+    let mut scheduler = SCHEDULER.lock();
+    scheduler.exit_current();
+    let next = match scheduler.preempt(context) {
+        Some(id) => id,
+        None => crate::arch::halt_forever(),
+    };
+    match scheduler.context(next) {
+        Some(context) => context,
+        None => crate::arch::halt_forever(),
+    }
+}
+
 /// Rust entry called by the architecture's first-time thread trampoline.
 /// The architecture passes the thread id in its first argument register.
 #[no_mangle]

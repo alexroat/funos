@@ -16,6 +16,12 @@ USER_FAULT_SMOKE_RUN_TARGETS := $(addprefix user-fault-smoke-,$(USER_FAULT_SMOKE
 SCHED_SMOKE_TARGETS := x86_32 x86_64 arm32 arm64
 SCHED_SMOKE_BUILD_TARGETS := $(addprefix sched-smoke-build-,$(SCHED_SMOKE_TARGETS))
 SCHED_SMOKE_RUN_TARGETS := $(addprefix sched-smoke-,$(SCHED_SMOKE_TARGETS))
+TASK_SMOKE_TARGETS := arm64
+TASK_SMOKE_BUILD_TARGETS := $(addprefix task-smoke-build-,$(TASK_SMOKE_TARGETS))
+TASK_SMOKE_RUN_TARGETS := $(addprefix task-smoke-,$(TASK_SMOKE_TARGETS))
+TASK_FAULT_SMOKE_TARGETS := arm64
+TASK_FAULT_SMOKE_BUILD_TARGETS := $(addprefix task-fault-smoke-build-,$(TASK_FAULT_SMOKE_TARGETS))
+TASK_FAULT_SMOKE_RUN_TARGETS := $(addprefix task-fault-smoke-,$(TASK_FAULT_SMOKE_TARGETS))
 
 ROOT := $(CURDIR)
 PYTHON ?= python3
@@ -27,12 +33,14 @@ CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
-        smoke smoke-panic user-smoke user-fault-smoke sched-smoke run ci size-check metrics clean \
+        smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
         $(USER_FAULT_SMOKE_RUN_TARGETS) $(SCHED_SMOKE_BUILD_TARGETS) \
-        $(SCHED_SMOKE_RUN_TARGETS)
+        $(SCHED_SMOKE_RUN_TARGETS) $(TASK_SMOKE_BUILD_TARGETS) \
+        $(TASK_SMOKE_RUN_TARGETS) $(TASK_FAULT_SMOKE_BUILD_TARGETS) \
+        $(TASK_FAULT_SMOKE_RUN_TARGETS)
 
 all: build
 
@@ -139,6 +147,48 @@ $(SCHED_SMOKE_RUN_TARGETS): sched-smoke-%: sched-smoke-build-%
 	        --expect "funos: sched idle" \
 	        --require-regex 'funos: sched idle ticks=[1-9][0-9]*'
 
+task-smoke: $(TASK_SMOKE_RUN_TARGETS)
+
+$(TASK_SMOKE_BUILD_TARGETS): task-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features task-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-task; \
+	    cp target/build/$*-task/$*-funos/release/funos-kernel out/$*/funos-kernel-task-smoke
+
+$(TASK_SMOKE_RUN_TARGETS): task-smoke-%: task-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-smoke \
+	        --smoke --expect "funos: task starting" \
+	        --expect "funos-user: hello" --expect "funos: task exit code=42" \
+	        --expect "funos: task idle" \
+	        --require-regex 'funos: task idle ticks=[0-9]+'
+
+task-fault-smoke: $(TASK_FAULT_SMOKE_RUN_TARGETS)
+
+$(TASK_FAULT_SMOKE_BUILD_TARGETS): task-fault-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features task-fault-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-task-fault; \
+	    cp target/build/$*-task-fault/$*-funos/release/funos-kernel out/$*/funos-kernel-task-fault-smoke
+
+$(TASK_FAULT_SMOKE_RUN_TARGETS): task-fault-smoke-%: task-fault-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-fault-smoke \
+	        --smoke --expect "funos: task starting" \
+	        --expect "funos-user: about to fault" \
+	        --expect "funos: user write-protection fault" \
+	        --expect "funos: task fault terminated" \
+	        --expect "funos: task idle" \
+	        --require-regex 'funos: task idle ticks=[0-9]+'
+
 run: run-x86_64
 
 $(RUN_TARGETS): run-%: build-%
@@ -182,7 +232,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

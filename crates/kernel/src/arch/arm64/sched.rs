@@ -39,6 +39,19 @@ struct TrapFrame {
 }
 
 impl TrapFrame {
+    fn new_user(entry: u64, user_stack: u64) -> TrapFrame {
+        TrapFrame {
+            x: [0; 31],
+            fpcr: 0,
+            fpsr: 0,
+            elr: entry,
+            spsr: 0, // EL0t, DAIF unmasked
+            sp_el0: user_stack,
+            _pad: [0; 2],
+            q: [0; 64],
+        }
+    }
+
     fn new_thread(entry: u64) -> TrapFrame {
         TrapFrame {
             x: [0; 31],
@@ -161,6 +174,30 @@ pub fn sched_build_context(
     let frame = TrapFrame::new_thread(arm64_thread_trampoline as usize as u64);
     // SAFETY: the stack was just allocated; the top frame area is unused and
     // matches the assembly save/restore layout.
+    unsafe {
+        (context as *mut TrapFrame).write(frame);
+    }
+    Some(context as usize)
+}
+
+/// Build the initial EL0 task frame at the top of a new kernel stack.
+#[cfg(feature = "task-smoke")]
+pub fn sched_build_user_context(
+    _thread_id: usize,
+    user_entry: u64,
+    user_stack: u64,
+    stack_top: u64,
+) -> Option<usize> {
+    if core::mem::size_of::<TrapFrame>() as u64 != FRAME_SIZE
+        || stack_top < FRAME_SIZE
+        || stack_top & 0xf != 0
+    {
+        return None;
+    }
+    let context = stack_top - FRAME_SIZE;
+    let frame = TrapFrame::new_user(user_entry, user_stack);
+    // SAFETY: the kernel stack was just allocated; the top frame area is unused
+    // and matches the shared assembly save/restore layout.
     unsafe {
         (context as *mut TrapFrame).write(frame);
     }

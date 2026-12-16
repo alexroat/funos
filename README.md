@@ -11,9 +11,11 @@ pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
 with per-process page tables, guard pages, `write`/`exit` syscalls, and a
 handled write-protection fault. M2.4 has a host-tested priority + round-robin
-scheduler and feature-gated timer preemption on all four targets. There is
-still **no general init/ELF loader, user-task scheduler integration,
-capability/IPC layer, filesystem, networking, or framebuffer yet**. See
+scheduler and feature-gated timer preemption on all four targets. M2.5 has the
+first arm64 user-task termination slice: an exiting or faulting EL0 task dies
+and the kernel continues with idle. There is still **no general init/ELF loader,
+user-task termination on the other targets, capability/IPC layer, filesystem,
+networking, or framebuffer yet**. See
 [docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
 exact verified state and next increments. **Reference target: arm64 QEMU
 virt**; validation order is arm64 → x86_64 → arm32 → x86_32 (ADR-0014).
@@ -70,12 +72,14 @@ console is the way to observe a boot.
 
 | Command | What it does |
 | --- | --- |
-| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, all-target user/fault smoke tests, runner self-test, size check |
+| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, all-target user/fault/scheduler smoke tests, arm64 user-task termination smoke tests, runner self-test, size check |
 | `make smoke-panic` | builds test-only images that panic after the boot summary and checks the shared panic handler on all four targets |
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
 | `make user-smoke` | all four feature images enter user mode, print `funos-user: hello`, and exit with code 42 |
 | `make user-fault-smoke` | all four feature images write to their read-only code page; the kernel handles the resulting fault |
 | `make sched-smoke` | all four feature images preempt two equal-priority kernel threads with a periodic timer, run idle, and report a non-zero tick count |
+| `make task-smoke` | arm64 feature image exits a scheduled user task and continues with idle |
+| `make task-fault-smoke` | arm64 feature image faults in user mode, terminates only the task, and continues with idle |
 | `make test-host` | pure `funos-abi` and `funos-kernel-core` host tests |
 | `make fmt` / `make fmt-check` | format / verify formatting |
 | `make size-check` | enforce the 256 KiB stripped-kernel budget |
@@ -99,6 +103,10 @@ console is the way to observe a boot.
   are self-checked before the switch; every target prints `funos: mmu=wx`.
   ARM32's 16 KiB L1 table uses the new contiguous aligned allocation primitive.
   See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
+- M2.5 arm64 user-task termination slice: scheduled EL0 task, full user sync
+  trap frame, `exit`/data-abort termination, immediate handoff to idle, and
+  feature-gated `task-smoke`/`task-fault-smoke` targets. This is an arm64-first
+  slice; the other targets explicitly skip it until ported (ADR-0014).
 - M2.4 scheduler and timer on all four targets: fixed-capacity priority +
   round-robin policy in `funos-kernel-core` with 17 host tests, trap-frame
   context switching, IRQ-safe locks/console, PIT/PIC on x86, GICv2 plus generic
