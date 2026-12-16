@@ -216,3 +216,9 @@ pub fn interrupts_restore(flags: usize) {
 }
 
 pub use super::x86_serial::{halt_forever, serial_init, serial_putc};
+
+/// M2.5 feature-gated multi-task address-space isolation path.
+#[cfg(feature = "task-multi-smoke")]
+pub fn run_task_multi_smoke() {
+    user::run_task_multi_smoke();
+}

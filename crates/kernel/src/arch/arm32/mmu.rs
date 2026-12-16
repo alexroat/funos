@@ -642,6 +642,34 @@ fn current_root() -> u32 {
     root & 0xFFFF_C000
 }
 
+#[cfg(feature = "task-smoke")]
+pub(crate) fn kernel_root() -> u32 {
+    KERNEL_ROOT.load(Ordering::Acquire)
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn switch_root(root: u32) {
+    if current_root() == root {
+        return;
+    }
+    // SAFETY: the target root maps the shared supervisor kernel and the proc's
+    // user pages; the current kernel code/stack remain mapped.
+    unsafe {
+        asm!(
+            "mcr p15, 0, {0}, c2, c0, 0",
+            in(reg) root,
+            options(nostack, preserves_flags),
+        );
+        asm!(
+            "mcr p15, 0, {0}, c8, c7, 0",
+            in(reg) 0u32,
+            options(nostack, preserves_flags),
+        );
+        asm!("dsb", options(nostack));
+        asm!("isb", options(nostack));
+    }
+}
+
 #[cfg(feature = "user-smoke")]
 pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     if dst.is_empty() {

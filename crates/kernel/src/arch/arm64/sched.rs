@@ -6,6 +6,8 @@
 
 use core::arch::asm;
 
+#[cfg(feature = "task-smoke")]
+use super::mmu;
 use super::user;
 
 core::arch::global_asm!(include_str!("sched.S"));
@@ -184,7 +186,14 @@ pub fn sched_build_context(
 /// pointer is part of the restored frame and a single user address space is
 /// active in this slice, so no extra CPU state must be programmed.
 #[cfg(feature = "task-smoke")]
-pub fn sched_activate(_stack_top: u64) {}
+pub fn sched_activate(address_space: usize, _stack_top: u64) {
+    let root = if address_space == 0 {
+        mmu::kernel_root()
+    } else {
+        address_space as u64
+    };
+    mmu::switch_root(root);
+}
 
 /// Build the initial EL0 task frame at the top of a new kernel stack.
 #[cfg(feature = "task-smoke")]

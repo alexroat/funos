@@ -2,8 +2,9 @@
 
 Status: M0 and M1 are implemented and verified; M2 is in progress (increments
 A, B, C, and D done on all four targets; E in progress with user-task
-termination and guard-page/pointer tests on all four targets). Later milestones
-are directional and are refined only after the previous one is verified.
+termination, guard-page/pointer tests, and multi-task address-space isolation on
+all four targets). Later milestones are directional and are refined only after
+the previous one is verified.
 Security and measured performance are gating priorities from M2 onward
 (ADR-0005). The hardware abstraction/board direction is ADR-0006 and the
 source-compatible open-source porting track is ADR-0007. User-space module

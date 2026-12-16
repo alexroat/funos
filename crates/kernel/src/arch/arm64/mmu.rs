@@ -659,6 +659,31 @@ fn current_root() -> u64 {
     root & ADDRESS_MASK
 }
 
+#[cfg(feature = "task-smoke")]
+pub(crate) fn kernel_root() -> u64 {
+    KERNEL_ROOT.load(Ordering::Acquire)
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn switch_root(root: u64) {
+    if current_root() == root {
+        return;
+    }
+    // SAFETY: the target root maps the shared supervisor kernel and the proc's
+    // user pages; the current kernel code/stack remain mapped.
+    unsafe {
+        asm!(
+            "msr ttbr0_el1, {0}",
+            "dsb ish",
+            "tlbi vmalle1",
+            "dsb sy",
+            "isb",
+            in(reg) root,
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
 /// Copy a byte range from the current user address space after validating
 /// every page. The caller must be running with the user address space active.
 #[cfg(feature = "user-smoke")]

@@ -50,9 +50,9 @@ extern "C" {
         not(feature = "task-badptr-smoke")
     ))]
     static funos_user_fault_end: u8;
-    #[cfg(feature = "task-guard-smoke")]
+    #[cfg(any(feature = "task-guard-smoke", feature = "task-multi-smoke"))]
     static funos_user_guard_start: u8;
-    #[cfg(feature = "task-guard-smoke")]
+    #[cfg(any(feature = "task-guard-smoke", feature = "task-multi-smoke"))]
     static funos_user_guard_end: u8;
     #[cfg(feature = "task-badptr-smoke")]
     static funos_user_badptr_start: u8;
@@ -287,16 +287,20 @@ fn payload_bounds() -> (usize, usize) {
     }
 }
 
-fn build_user_address_space() -> Option<mmu::UserAddressSpace> {
+fn build_user_address_space_from(start: usize, end: usize) -> Option<mmu::UserAddressSpace> {
     let mut aspace = mmu::UserAddressSpace::new()?;
-    if !build_user_image(&mut aspace) {
+    if !build_user_image_from(&mut aspace, start, end) {
         return None;
     }
     Some(aspace)
 }
 
-fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
+fn build_user_address_space() -> Option<mmu::UserAddressSpace> {
     let (start, end) = payload_bounds();
+    build_user_address_space_from(start, end)
+}
+
+fn build_user_image_from(aspace: &mut mmu::UserAddressSpace, start: usize, end: usize) -> bool {
     if end <= start || end - start > USER_PAGE_SIZE as usize {
         return false;
     }
@@ -345,23 +349,6 @@ pub(crate) fn install_vectors() {
     }
 }
 
-#[cfg(feature = "task-smoke")]
-fn switch_address_space(root: u64) {
-    // SAFETY: the root contains the shared supervisor kernel mappings plus the
-    // single user task's pages; the current kernel code/stack remain mapped.
-    unsafe {
-        asm!(
-            "msr ttbr0_el1, {0}",
-            "dsb ish",
-            "tlbi vmalle1",
-            "dsb sy",
-            "isb",
-            in(reg) root,
-            options(nostack, preserves_flags),
-        );
-    }
-}
-
 /// Create the user address space and enter EL0. Halt if the test returns.
 pub fn run() {
     let aspace = match build_user_address_space() {
@@ -387,6 +374,50 @@ pub fn run() {
 /// M2.5 feature-gated user-task smoke: one scheduled EL0 task plus idle. The
 /// user task exits or faults and the scheduler continues with the idle kernel
 /// thread instead of halting the kernel.
+#[cfg(feature = "task-multi-smoke")]
+pub fn run_task_multi_smoke() {
+    let guard_aspace = unsafe {
+        build_user_address_space_from(
+            core::ptr::addr_of!(funos_user_guard_start) as usize,
+            core::ptr::addr_of!(funos_user_guard_end) as usize,
+        )
+    }
+    .expect("failed to build guard task address space");
+    let hello_aspace = unsafe {
+        build_user_address_space_from(
+            core::ptr::addr_of!(funos_user_smoke_start) as usize,
+            core::ptr::addr_of!(funos_user_smoke_end) as usize,
+        )
+    }
+    .expect("failed to build hello task address space");
+    crate::arch::sched_prepare();
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create task idle thread");
+    }
+    if crate::sched::create_user_thread(
+        1,
+        guard_aspace.root() as usize,
+        USER_CODE_64,
+        USER_STACK_TOP_64,
+    )
+    .is_none()
+    {
+        panic!("failed to create guard task");
+    }
+    if crate::sched::create_user_thread(
+        1,
+        hello_aspace.root() as usize,
+        USER_CODE_64,
+        USER_STACK_TOP_64,
+    )
+    .is_none()
+    {
+        panic!("failed to create hello task");
+    }
+    crate::console::print(format_args!("funos: task multi starting\n"));
+    crate::sched::start()
+}
+
 #[cfg(feature = "task-smoke")]
 pub fn run_task_smoke() {
     let aspace = build_user_address_space().expect("arm64: failed to build user task image");
@@ -400,6 +431,5 @@ pub fn run_task_smoke() {
         panic!("arm64: failed to create user task");
     }
     crate::console::print(format_args!("funos: task starting\n"));
-    switch_address_space(aspace.root());
     crate::sched::start()
 }

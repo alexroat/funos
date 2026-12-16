@@ -2,8 +2,9 @@
 
 Status: in progress (started 2026-12-16); increments A, B, C, and D are
 complete on all four targets. Increment E (fault delivery and hardening) is in
-progress with user-task termination slices on all four targets. This is the
-working plan for the kernel core and security-boundary milestone. M0/M1 are
+progress with user-task termination, pointer hardening, and multi-task
+address-space isolation on all four targets. This is the working plan for the
+kernel core and security-boundary milestone. M0/M1 are
 complete; M2 is not.
 
 ## Objective
@@ -58,9 +59,9 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   reporting, user-task termination, capability-minimal syscall validation,
   TLB-shootdown interface, stress tests, metrics, final M2 evidence. All four
   targets terminate exiting or faulting user tasks and continue with idle; real
-  guard-page faults and invalid-user-pointer rejection on `write` are covered.
-  Multiple user-task address-space switching, arm32 user-mode timer preemption,
-  TLB shootdown, and stress tests remain.
+  guard-page faults and invalid-user-pointer rejection on `write` are covered,
+  and two user tasks with distinct address spaces run together. arm32 user-mode
+  timer preemption, TLB shootdown, and stress tests remain.
   BootInfo truncation is fail-closed; proposed ADR-0013 records M3
   thread-handle/capability constraints, and ADR-0014 sets arm64 as reference
   target. Kernel VA/KPTI/MMIO layout remains an M3 precondition.
@@ -103,8 +104,8 @@ require it; the acceptance above does not.
   user write-to-readonly fault containment, scheduler/timer preemption, and
   user-task termination and guard-page/invalid-pointer validation tests.
   All-target hello/exit, read-only write-fault, timer preemption, idle, task
-  exit/fault, guard-page fault, and bad-pointer markers pass; multi-task
-  address-space switching, arm32 user-mode preemption, and TLB shootdown remain.
+  exit/fault, guard-page fault, bad-pointer, and two-root multi-task markers
+  pass; arm32 user-mode preemption and TLB shootdown remain.
 - Advisory metrics: physical memory reserved/free at boot, page-table memory,
   syscall/context-switch counts once syscalls exist. QEMU/TCG timings are not
   performance baselines.
@@ -164,3 +165,4 @@ require it; the acceptance above does not.
 - 2026-12-16: M2.5 x86_64 slice: scheduled ring-3 task, per-thread TSS RSP0, exit/fault termination, and idle continuation; task smokes now cover x86_64 and arm64. Clean-tree `make ci` in 81 s with 30 host tests.
 - 2026-12-16: M2.5 arm32/x86_32 slices: arm32 SVC→USR trampoline and x86_32 ring-3 frame/TSS ESP0, with exit/fault termination and idle continuation. `task-smoke`/`task-fault-smoke` now cover all four targets; clean-tree `make ci` passed in 84 s with 30 host tests.
 - 2026-12-16: M2.5 guard-page and invalid-pointer hardening: top-stack guard read faults with explicit guard marker and task termination; `write` with a guard-page pointer returns `SYSCALL_ERROR` and the user task exits with code 7. Both tests cover all four targets; clean-tree `make ci` passed in 90 s with 30 host tests.
+- 2026-12-16: M2.5 multi-task isolation: per-thread TTBR0/CR3 switching in the scheduler activation hook, kernel root for idle/kernel threads, same-root switch elision, and a two-process test where one guard-faults while the other exits 42. Clean-tree `make ci` passed in 95 s with 30 host tests.

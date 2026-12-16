@@ -142,6 +142,22 @@ Observed markers (QEMU/TCG, one vCPU):
 - These tests add no new image sizes beyond the existing task images. QEMU TCG
   runtimes are correctness evidence, not performance baselines.
 
+## M2.5 multi-task address-space isolation evidence (all four targets, 2026-12-16)
+
+- `make task-multi-smoke` creates two user tasks with separate address spaces.
+  Both map code at the same virtual address. One task runs the guard-fault
+  payload and one runs the hello/exit payload.
+- On x86_32/x86_64 the hello task exits 42 and the guard task faults; on
+  arm32/arm64 the guard task faults and the hello task exits 42. All four report
+  both outcomes and then idle, demonstrating that a fault in one user address
+  space does not stop the other task.
+- The scheduler activation hook switches TTBR0/CR3 to the selected thread's root
+  (or the kernel root for kernel/idle threads) and skips a switch when that root
+  is already active. This test proves two distinct roots run; it does not claim
+  a TLB-shootdown interface for modifying a live mapping.
+- Task image sizes remain 37,732/38,296/110,916/111,088 bytes
+  (x86_32/x86_64/arm32/arm64).
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

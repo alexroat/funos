@@ -6,6 +6,8 @@
 
 use core::arch::asm;
 
+#[cfg(feature = "task-smoke")]
+use super::mmu;
 use super::user;
 
 core::arch::global_asm!(include_str!("sched.S"));
@@ -214,7 +216,14 @@ pub fn sched_build_user_context(
 /// Activation is a no-op on arm32 for this slice; per-thread TSS-like state is
 /// not required because user tasks run with IRQ masked.
 #[cfg(feature = "task-smoke")]
-pub fn sched_activate(_stack_top: u64) {}
+pub fn sched_activate(address_space: usize, _stack_top: u64) {
+    let root = if address_space == 0 {
+        mmu::kernel_root()
+    } else {
+        address_space as u32
+    };
+    mmu::switch_root(root);
+}
 
 /// Abandon the current SVC context and resume a saved frame.
 #[cfg(feature = "task-smoke")]

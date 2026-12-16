@@ -468,6 +468,24 @@ fn current_root() -> u64 {
     root & !(USER_PAGE_SIZE - 1)
 }
 
+#[cfg(feature = "task-smoke")]
+pub(crate) fn kernel_root() -> u64 {
+    KERNEL_ROOT.load(Ordering::Acquire)
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn switch_root(root: u64) {
+    if current_root() == root {
+        return;
+    }
+    // SAFETY: the target root maps the shared supervisor kernel and the proc's
+    // user pages; the current kernel code/stack remain mapped. A CR3 write
+    // without PCID also invalidates the TLB.
+    unsafe {
+        asm!("mov cr3, {0}", in(reg) root, options(nostack, preserves_flags));
+    }
+}
+
 /// Copy a byte range from the current user address space after validating
 /// every page. The caller must be running with the user address space active.
 #[cfg(feature = "user-smoke")]

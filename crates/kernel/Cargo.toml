@@ -30,3 +30,5 @@ task-fault-smoke = ["task-smoke", "user-fault-smoke"]
 # Test-only M2.5 variants: real guard-page fault and invalid user-pointer syscall.
 task-guard-smoke = ["task-smoke"]
 task-badptr-smoke = ["task-smoke"]
+# Test-only: two user tasks with distinct address spaces; one faults, one exits.
+task-multi-smoke = ["task-smoke"]

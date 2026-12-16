@@ -14,9 +14,9 @@ M2.4 has kernel threads, a host-tested scheduler, and feature-gated timer
 preemption on all four targets. M2.5/E is in progress: on all four targets a
 scheduled user task now exits or faults without halting the kernel, and the
 idle kernel thread continues. Real guard-page faults and invalid user-pointer
-syscall validation are covered on all four targets. TLB-shootdown interfaces,
-per-CPU scheduler replication, arm32 user-mode timer preemption, and per-thread
-address spaces for multiple user tasks remain. **The reference target
+syscall validation are covered on all four targets, and two user tasks with
+distinct address spaces can run together. TLB-shootdown interfaces, per-CPU
+scheduler replication, and arm32 user-mode timer preemption remain. **The reference target
 for M3/M4a is arm64 QEMU virt** (ADR-0014); validation order is arm64 → x86_64 →
 arm32 → x86_32, while all four targets keep booting in CI. There is still no
 general init/ELF loader, capability, IPC, general interrupt framework, driver,
@@ -43,13 +43,17 @@ start.
   only the task, and continues with idle. `make task-badptr-smoke` calls `write`
   with a pointer to the guard page, observes `SYSCALL_ERROR`, and exits with
   code 7; the kernel does not fault. Both tests run on all four targets.
-- The slice uses one active user address space: TTBR0/CR3 is switched once
-  before starting the task and the idle thread runs under that root. Per-thread
-  TSS RSP0/ESP0 is updated on x86_64/x86_32 activations. Per-thread
-  address-space switching for multiple user tasks and stack/page reclamation
-  remain. arm32 user tasks have interrupts masked; user-mode timer preemption on
-  arm32 is not yet implemented (kernel thread preemption remains in
-  `sched-smoke`).
+- The scheduler activation hook now selects the address space for every thread:
+  user tasks switch TTBR0/CR3 to their own root, kernel/idle threads switch to
+  the kernel root, and a redundant switch to the already-active root skips the
+  TLB flush. x86 additionally updates the per-thread TSS RSP0/ESP0. Stacks and
+  pages are not reclaimed. arm32 user tasks have interrupts masked; user-mode
+  timer preemption on arm32 is not yet implemented (kernel thread preemption
+  remains in `sched-smoke`).
+- `make task-multi-smoke` builds two user tasks with separate address spaces.
+  Both map code at the same virtual address; one executes the guard-fault
+  payload, the other the hello/exit payload. The guard task dies and the hello
+  task still exits 42 before idle runs. This passes on all four targets.
 - Existing standalone `user-smoke`/`user-fault-smoke` paths remain as the
   halt-on-exit/fault isolation tests. `sched-smoke` remains the timer preemption
   test; `task-smoke` does not claim a timer tick because the payload may exit
@@ -231,7 +235,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 90 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, and `task-badptr-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 95 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, and `task-multi-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -243,6 +247,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 | `make task-fault-smoke` | all four feature images fault, print `user write-protection fault`, `task fault terminated`, and `task idle ticks=N`; the kernel continues after the user fault |
 | `make task-guard-smoke` | all four feature images read the top stack guard page, print `user guard-page fault`, terminate only the task, and continue with idle |
 | `make task-badptr-smoke` | all four feature images call `write` with a guard-page pointer, receive `SYSCALL_ERROR`, exit with code 7, and continue with idle |
+| `make task-multi-smoke` | all four feature images run two user tasks with distinct address spaces; one guard-faults, the other exits 42, then idle |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -287,12 +292,13 @@ Observed boot-info evidence per target:
 - Kernel threads and timer preemption exist in the feature-gated `sched-smoke`
   path on all four targets. All four now have scheduled user-task termination
   for exit/fault. arm32 user tasks run with interrupts masked; user-mode timer
-  preemption on arm32 is not yet implemented. Multiple user address spaces are
-  not switched per thread yet, and task stacks/pages are not reclaimed. There is
-  no KPTI or multi-process isolation test yet. The 32-bit direct-map restriction
-  and frame reservation from ADR-0011 are implemented. Guard-page fault delivery
-  and invalid-user-pointer syscall validation are covered by dedicated
-  feature-gated tests; TLB shootdown and multiple simultaneous user roots remain.
+  preemption on arm32 is not yet implemented. Per-thread address spaces switch
+  on activation, and the feature-gated multi-task test runs two distinct roots;
+  task stacks/pages are not reclaimed. There is no KPTI or general process
+  lifecycle/teardown yet. The 32-bit direct-map restriction and frame reservation
+  from ADR-0011 are implemented. Guard-page fault delivery and
+  invalid-user-pointer syscall validation are covered by dedicated feature-gated
+  tests; TLB shootdown remains.
 - Direct-map caveats: x86_64 maps all 4 GiB identity (including non-RAM
   regions) as supervisor RW/NX, so MMIO cacheability must be revisited before
   kernel or driver use. x86_32 maps below 3 GiB and ARM maps usable RAM below
@@ -351,11 +357,11 @@ and tested, and feature skips stay explicit.
 
 M2 increment D (kernel threads, scheduler, and timer) is complete on all four
 targets. Increment E has user-task termination on all four targets: `exit` and
-user faults terminate the task and continue with idle. Real guard-page faults and
-invalid user-pointer syscall validation are covered on all four targets. Next
-add per-thread address-space switching for multiple user tasks and arm32
-user-mode timer preemption. The remaining E work is TLB-shootdown interfaces,
-stress tests, and final M2 evidence. The M2 acceptance gate is security first
+user faults terminate the task and continue with idle. Real guard-page faults,
+invalid user-pointer syscall validation, and two distinct user address spaces
+are covered on all four targets. Next add arm32 user-mode timer preemption. The
+remaining E work is TLB-shootdown interfaces, stress tests, and final M2
+evidence. The M2 acceptance gate is security first
 (ADR-0005); no new service work should outrun it. After M3 (including the first
 text shell), the M3.5 SMP gate must pass before M4 device services.
 
@@ -407,3 +413,4 @@ text shell), the M3.5 SMP gate must pass before M4 device services.
 - 2026-12-16: M2.5 x86_64 slice: scheduled ring-3 user task, per-thread TSS RSP0 activation, `int 0x80` exit/fault termination, and idle continuation. Task smokes now cover x86_64 and arm64; clean-tree `make ci` passed in 81 s with 30 host tests.
 - 2026-12-16: M2.5 arm32 slice: SVC trampoline to USR with masked user interrupts, task exit/data-abort termination, immediate handoff to idle, and task-smoke/task-fault-smoke markers. x86_32 slice: 14-word ring-3 frame, per-thread TSS ESP0, exit/fault termination. Clean-tree `make ci` passed in 84 s with 30 host tests; `task-smoke` and `task-fault-smoke` now cover all four targets.
 - 2026-12-16: M2.5 guard-page and invalid-pointer tests on all four targets: real top-stack guard-page read faults with an explicit guard marker and task termination; `write` with a guard-page pointer returns `SYSCALL_ERROR` and the user task exits with code 7. Clean-tree `make ci` passed in 90 s with 30 host tests.
+- 2026-12-16: M2.5 multi-task address-space isolation: per-thread TTBR0/CR3 switching in the scheduler activation hook, kernel root for idle/kernel threads, same-root switch elision, and a two-process test where one guard-faults and the other exits 42. Covers all four targets; clean-tree `make ci` passed in 95 s with 30 host tests.

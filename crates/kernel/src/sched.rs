@@ -19,7 +19,8 @@ static SCHEDULER: IrqLock<Scheduler> = IrqLock::new(Scheduler::new());
 #[cfg(feature = "task-smoke")]
 fn activate(scheduler: &Scheduler, id: ThreadId) {
     if let Some(stack_top) = scheduler.stack_top(id) {
-        crate::arch::sched_activate(stack_top);
+        let address_space = scheduler.address_space(id).unwrap_or(0);
+        crate::arch::sched_activate(address_space, stack_top);
     }
 }
 static WORKER_ONE_STARTED: AtomicBool = AtomicBool::new(false);

@@ -6,6 +6,8 @@
 
 use core::arch::asm;
 
+#[cfg(feature = "task-smoke")]
+use super::mmu;
 use super::user;
 
 core::arch::global_asm!(include_str!("sched.S"));
@@ -164,8 +166,14 @@ pub fn sched_build_context(
 
 /// Program per-thread ring-3 entry state before the next frame is restored.
 #[cfg(feature = "task-smoke")]
-pub fn sched_activate(stack_top: u64) {
+pub fn sched_activate(address_space: usize, stack_top: u64) {
     user::set_tss_rsp0(stack_top);
+    let root = if address_space == 0 {
+        mmu::kernel_root()
+    } else {
+        address_space as u64
+    };
+    mmu::switch_root(root);
 }
 
 /// Build the initial ring-3 task frame at the top of a new kernel stack.

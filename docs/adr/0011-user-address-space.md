@@ -106,9 +106,11 @@ invariants:
   address-space walk rejects the copy, returns `SYSCALL_ERROR`, and the user
   task exits with code 7; the kernel does not fault.
 
-The guard page remains an architectural invariant. These tests cover one active
-user address space per task and do not yet claim per-thread switching of
-multiple user address spaces or TLB shootdown.
+The guard page remains an architectural invariant. `task-multi-smoke` also runs
+two user tasks with distinct address spaces at the same virtual addresses: one
+guard-faults and the other exits 42, so per-thread TTBR0/CR3 switching is
+exercised. A TLB-shootdown interface for modifying a live mapping remains
+pending.
 
 ## Consequences
 

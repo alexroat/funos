@@ -16,6 +16,8 @@ mod arm_serial;
 
 #[cfg(all(feature = "sched-smoke", target_arch = "arm"))]
 pub use arm32::run_sched_smoke;
+#[cfg(all(feature = "task-multi-smoke", target_arch = "arm"))]
+pub use arm32::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub use arm32::run_task_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "arm"))]
@@ -33,6 +35,8 @@ pub use arm32::{
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
 pub use arm64::run_sched_smoke;
+#[cfg(all(feature = "task-multi-smoke", target_arch = "aarch64"))]
+pub use arm64::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::run_task_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "aarch64"))]
@@ -52,6 +56,8 @@ pub use arm64::{
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
 pub use x86_32::run_sched_smoke;
+#[cfg(all(feature = "task-multi-smoke", target_arch = "x86"))]
+pub use x86_32::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub use x86_32::run_task_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86"))]
@@ -69,6 +75,8 @@ pub use x86_32::{
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_sched_smoke;
+#[cfg(all(feature = "task-multi-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_task_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86_64"))]
