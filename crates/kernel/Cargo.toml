@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 funos-abi = { path = "../abi" }
+funos-kernel-core = { path = "../kernel-core" }
 
 [features]
 # Test-only: deliberately panic after printing the boot summary so the panic

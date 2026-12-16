@@ -74,7 +74,7 @@ $(RUN_TARGETS): run-%: build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel --interactive
 
 test-host:
-	@CARGO_NET_OFFLINE=true cargo test --quiet --target-dir target/host -p funos-abi
+	@CARGO_NET_OFFLINE=true cargo test --quiet --target-dir target/host -p funos-abi -p funos-kernel-core
 
 # A missing marker must make the QEMU harness fail; this exercises the timeout
 # and failure path without touching the kernel images.
@@ -89,7 +89,7 @@ runner-self-test: build-x86_64
 
 clippy:
 	@CARGO_NET_OFFLINE=true cargo clippy --quiet --target-dir target/host \
-	    -p funos-abi --all-targets -- -D warnings
+	    -p funos-abi -p funos-kernel-core --all-targets -- -D warnings
 
 fmt:
 	@cargo fmt --all

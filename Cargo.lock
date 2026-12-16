@@ -11,4 +11,12 @@ name = "funos-kernel"
 version = "0.1.0"
 dependencies = [
  "funos-abi",
+ "funos-kernel-core",
+]
+
+[[package]]
+name = "funos-kernel-core"
+version = "0.1.0"
+dependencies = [
+ "funos-abi",
 ]

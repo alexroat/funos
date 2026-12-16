@@ -77,6 +77,17 @@ access rights, lengths, alignment, and user pointers. The syscall ABI is defined
 once in `crates/abi` and implemented per architecture. Close semantics are
 defined in M3; full revocation is deliberately deferred.
 
+## Physical memory (M2.1)
+
+A physical frame allocator in `crates/kernel-core` manages 4 KiB frames. The
+first version uses a fixed bitmap covering up to 4 GiB of physical address
+space (64-bit frame addresses, independent of `usize` width). BootInfo `Usable`
+regions are opened, then the first 1 MiB, the linked kernel image, the DTB and
+boot modules are reserved. The allocator is protected by an SMP-ready spinlock;
+callers must keep interrupts disabled until an IRQ-safe wrapper is introduced.
+Extending beyond the 4 GiB cap requires a scalable allocator change. The M1
+bootstrap identity/MMU-off mappings remain active until the W^X increment.
+
 ## Execution model
 
 Threads are scheduled by a simple O(1) priority scheduler with round-robin within

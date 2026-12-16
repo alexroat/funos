@@ -6,10 +6,30 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 ## Completed baseline: M0 and M1
 
 M0 (repository/tooling) and M1 (serial boot on all four targets) are implemented
-and pass the local CI gate. M2 has not started. Planning decisions accepted on
-2026-12-16 (not yet implemented): ADR-0008 (user-space module layering and the
-visual-first stack) and ADR-0009 (SMP-ready design and the M3.5 SMP gate), with
-the corresponding updates in `docs/plan.md` and `docs/architecture.md`.
+and pass the local CI gate. M2 is in progress: M2.1 foundations are complete
+(physical frame allocator and SMP-ready spinlock). Planning decisions accepted
+on 2026-12-16: ADR-0008 (user-space module layering and the visual-first stack)
+and ADR-0009 (SMP-ready design and the M3.5 SMP gate), with the corresponding
+updates in `docs/plan.md` and `docs/architecture.md`.
+
+## M2 in progress: M2.1 foundations (2026-12-16)
+
+- New `crates/kernel-core`: 4 KiB physical frame allocator with a fixed 4 GiB
+  bitmap cap and 64-bit frame addresses, plus an SMP-ready spinlock. Host tests
+  cover usable/reserved maps, cap clipping, reservation rounding, allocation and
+  free, double-free rejection, out-of-range memory, and cross-thread mutual
+  exclusion.
+- Kernel integration reserves the first 1 MiB, the linked kernel image, the DTB
+  and all boot modules, then reports `funos: frames free=N`. All four QEMU smoke
+  tests require a positive frame count.
+- Linker scripts now export `__kernel_start` and page-align text/rodata/data/BSS
+  to prepare for page-granular W^X mappings.
+- Verification: `make ci` exit 0 (14 host tests, four boots, panic smoke, runner
+  self-test, size check); frame counts x86_32=32434, x86_64=32428,
+  arm32=32465, arm64=32466 on the QEMU 128 MiB configurations.
+- Still absent: kernel/user MMU with W^X, per-process address spaces, guard
+  pages, thread/scheduler/timer, syscalls, user mode, and fault containment.
+  The M1 identity/MMU-off model is still active; M2 is far from complete.
 
 ### Implemented
 
@@ -43,11 +63,11 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 55 s from a clean tree (about 6 s incremental); fmt check, host clippy for `funos-abi`, 5 host tests, four kernel builds, four smoke tests, four panic-smoke tests, runner self-test, size check |
-| `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
+| `make ci` | exit 0; 57 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 14 host tests, four kernel builds, four smoke tests, four panic-smoke tests, runner self-test, size check |
+| `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
-| `make size-check` | 17,628 / 19,056 / 82,580 / 81,208 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
+| `make size-check` | 23,580 / 25,064 / 90,388 / 86,440 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
 | `make metrics` | five QEMU runs per target; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -56,8 +76,9 @@ Representative headless smoke output:
 funos: arch=x86_64 protocol=pvh
 funos: memory_regions=7 usable_bytes=133692416 modules=0
 ...
+funos: frames free=32428
 funos: boot OK
-funos-smoke: OK x86_64 in 109 ms (19056 bytes)
+funos-smoke: OK x86_64 in 113 ms (25064 bytes)
 ```
 
 Observed boot-info evidence per target:
@@ -72,10 +93,12 @@ Observed boot-info evidence per target:
 
 - No user mode, address spaces, MMU page-table policy, scheduler, threads,
   syscalls, capabilities, IPC, interrupts, drivers, filesystem, network,
-  framebuffer, or POSIX layer. M1 is a boot baseline only.
+  framebuffer, or POSIX layer. The current kernel is boot bring-up plus the
+  M2.1 frame allocator/synchronization foundation, not a usable OS.
 - Security debt is explicit: x86 uses identity mappings (x86_32 has paging off),
   ARM boots with the MMU off, and there is no W^X or isolation claim yet. M2
-  owns removing this bootstrap mapping from the normal design.
+  owns removing this bootstrap mapping from the normal design; M2.1 does not
+  reduce that debt yet.
 - The QEMU direct paths are not Multiboot2: x86_32 uses the Multiboot1 companion
   header and x86_64 uses PVH. Multiboot2 headers/parsers exist and share the
   boot path but are not boot-tested by the local QEMU harness.
@@ -93,28 +116,29 @@ Observed boot-info evidence per target:
   Linux source shims exist yet (ADR-0007). Binary Linux compatibility is parked.
   `docs/posix-profile.md` is a planning skeleton and explicitly not a declared
   profile; `docs/porting-drivers.md` is an M4 design skeleton.
-- CI is a skeleton: the local `make ci` gate passes, but the GitHub Actions
-  workflow has not been run in hosted CI from this environment. Cross-kernel
-  clippy is not wired; clippy currently covers the host `funos-abi` crate only.
-- Metric regression gating (>10%) is not automated yet; only the M1 baseline
-  is recorded.
-- No SMP or audio work has started.
+- CI GitHub Actions is blocked by GitHub's account billing lock; the job does
+  not start. The local `make ci` gate passes. Cross-kernel clippy is not wired;
+  clippy currently covers the host `funos-abi` and `funos-kernel-core` crates.
+- Metric regression gating (>10%) is not automated yet; the current boot
+  baseline is in `docs/metrics.md`.
+- Active SMP, audio, and all user-space/service work have not started.
 
 ### Next step
 
-M2: replace M1 bootstrap mappings with a real kernel/user address-space model,
-add W^X, guard pages, a physical frame allocator, threads, a minimal scheduler
-and timer, minimal syscalls, and a user-mode process, then run isolation and
-fault-containment tests on all four targets. M2 must also put the SMP-ready
-foundations in place (per-CPU-shaped state, locking/atomic rules, IPI and
-TLB-shootdown interfaces, capability refcounts) without yet starting secondary
-cores. The M2 acceptance gate is security first (ADR-0005); no new service work
-should outrun it. After M3 (including the first text shell), the M3.5 SMP gate
-must pass before M4 device services.
+M2 increment B (see `docs/m2-plan.md`): replace the M1 bootstrap mappings with
+kernel page tables using W^X and minimal supervisor permissions on all four
+targets, using the frame allocator for page-table storage, then move to
+per-process address spaces/user mode, threads/scheduler/timer, and syscalls.
+The M2 acceptance gate is security first (ADR-0005); no new service work should
+outrun it. After M3 (including the first text shell), the M3.5 SMP gate must
+pass before M4 device services.
 
 ## Evidence log
 
 - 2026-12-16: x86_32/x86_64/arm32/arm64 built offline; headless QEMU smoke tests
   and panic-smoke tests passed locally; `make ci` passed.
 - 2026-12-16: ADR-0008/0009 accepted; plan reordered for the first text shell,
-  M3.5 SMP gate, and M4a visual stack. No M2 code yet.
+  M3.5 SMP gate, and M4a visual stack.
+- 2026-12-16: M2.1 foundations: frame allocator and spinlock implemented,
+  host-tested, integrated on all four targets; clean-tree `make ci` passed in
+  57 s.

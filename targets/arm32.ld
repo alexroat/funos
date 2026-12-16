@@ -6,26 +6,27 @@ SECTIONS {
      * RAM base when it loads an ELF image that does not start there. Real
      * bootloaders pass the DTB pointer explicitly (r2/x0). */
     . = 0x40200000;
+    __kernel_start = .;
 
     .boot : ALIGN(4) {
         KEEP(*(.text.boot))
     }
 
-    .text : ALIGN(16) {
+    .text : ALIGN(4096) {
         *(.text .text.*)
     }
 
-    .rodata : ALIGN(16) {
+    .rodata : ALIGN(4096) {
         *(.rodata .rodata.*)
         *(.data.rel.ro .data.rel.ro.*)
     }
 
-    .data : ALIGN(16) {
+    .data : ALIGN(4096) {
         *(.data .data.*)
         *(.got .got.*)
     }
 
-    .bss (NOLOAD) : ALIGN(16) {
+    .bss (NOLOAD) : ALIGN(4096) {
         __bss_start = .;
         *(.bss .bss.*)
         *(COMMON)

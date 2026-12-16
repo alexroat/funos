@@ -1,7 +1,8 @@
 # funos plan
 
-Status: M0 and M1 are implemented and verified; M2 is next. Later milestones
-are directional and are refined only after the previous one is verified.
+Status: M0 and M1 are implemented and verified; M2 is in progress (M2.1
+foundations done). Later milestones are directional and are refined only after
+the previous one is verified.
 Security and measured performance are gating priorities from M2 onward
 (ADR-0005). The hardware abstraction/board direction is ADR-0006 and the
 source-compatible open-source porting track is ADR-0007. User-space module
@@ -112,9 +113,10 @@ Explicit non-goals for M1:
 
 ## Milestones after M1
 
-### M2 - kernel core and security boundary
+### M2 - kernel core and security boundary (in progress)
 
-Physical and virtual memory, W^X, guard pages, per-process address spaces and
+See `docs/m2-plan.md` for the increment plan and current progress. Physical and
+virtual memory, W^X, guard pages, per-process address spaces and
 bootstrap kernel mappings replaced, threads, scheduler, timer, minimal syscalls,
 a user-mode process, and isolation/fault tests. The implementation must already
 be SMP-ready per ADR-0009: per-CPU-shaped state, locking/atomic rules, IPI and

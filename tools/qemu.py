@@ -74,6 +74,7 @@ def smoke_requirements(target):
     regexes = [
         re.compile(r"funos: memory_regions=[1-9][0-9]*"),
         re.compile(r"usable_bytes=[1-9][0-9]*"),
+        re.compile(r"funos: frames free=[1-9][0-9]*"),
     ]
     return markers, regexes
 

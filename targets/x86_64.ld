@@ -14,17 +14,18 @@ PHDRS {
 
 SECTIONS {
     . = 0x00100000;
+    __kernel_start = .;
 
     .boot : ALIGN(8) {
         KEEP(*(.multiboot2))
     } :text
 
-    .text : ALIGN(16) {
+    .text : ALIGN(4096) {
         KEEP(*(.text.boot))
         *(.text .text.*)
     } :text
 
-    .rodata : ALIGN(16) {
+    .rodata : ALIGN(4096) {
         *(.rodata .rodata.*)
         *(.data.rel.ro .data.rel.ro.*)
     } :text
@@ -33,12 +34,12 @@ SECTIONS {
         KEEP(*(.note.pvh))
     } :note
 
-    .data : ALIGN(16) {
+    .data : ALIGN(4096) {
         *(.data .data.*)
         *(.got .got.*)
     } :text
 
-    .bss (NOLOAD) : ALIGN(16) {
+    .bss (NOLOAD) : ALIGN(4096) {
         __bss_start = .;
         *(.bss .bss.*)
         *(COMMON)

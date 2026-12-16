@@ -5,11 +5,13 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1 boot baseline.** All four targets boot headless QEMU to
-a serial boot summary, the headless smoke tests pass, and the panic path is
-tested. There is **no user mode, scheduler, IPC, filesystem, networking, or
-framebuffer yet**. See [docs/status.md](docs/status.md) for the exact verified
-state and known gaps.
+**Current status: M0/M1 complete; M2 in progress.** All four targets boot
+headless QEMU to a serial boot summary, the headless smoke tests pass, and the
+panic path is tested. M2.1 has added a host-tested physical frame allocator and
+an SMP-ready spinlock. There is **no MMU/W^X enforcement, user mode, scheduler,
+IPC, filesystem, networking, or framebuffer yet**. See
+[docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
+exact verified state and next increments.
 
 ## Try it
 
@@ -81,6 +83,9 @@ console is the way to observe a boot.
 - Architecture-independent panic handler that writes a marker and halts.
 - Offline build using the installed `rust-src` plus a small vendored copy of
   `compiler_builtins` (see [docs/adr/0003-rust-toolchain.md](docs/adr/0003-rust-toolchain.md)).
+- M2.1: host-tested physical frame allocator (4 KiB frames, 4 GiB bitmap cap)
+  initialized from BootInfo on all four targets, with kernel/DTB/module/low-memory
+  reservations; SMP-ready spinlock in `crates/kernel-core`.
 - QEMU runner/smoke harness in `tools/qemu.py`; Makefile and CI skeleton.
 
 Not implemented yet: user mode, kernel objects/capabilities, scheduler,
@@ -120,6 +125,7 @@ toolchain, SMP, audio.
 ```text
 crates/abi/          architecture-independent ABI and BootInfo
 crates/kernel/       microkernel (arch modules + boot parsers + common boot)
+crates/kernel-core/  host-testable kernel logic (frame allocator, sync primitives)
 targets/             custom target JSON specs and linker scripts
 tools/               sysroot builder, QEMU runner, smoke/metrics helpers
 vendor/compiler_builtins/  pinned compiler support crate source
@@ -131,6 +137,7 @@ Makefile             build/run/test/CI entry points
 
 - [Architecture](docs/architecture.md)
 - [Plan](docs/plan.md)
+- [M2 plan](docs/m2-plan.md)
 - [Status](docs/status.md)
 - [Metrics](docs/metrics.md)
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)

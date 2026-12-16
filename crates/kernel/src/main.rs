@@ -11,6 +11,7 @@
 mod arch;
 mod boot;
 mod console;
+mod memory;
 mod platform;
 
 use funos_abi::{BootInfo, BootModule};
@@ -79,6 +80,8 @@ fn kernel_main(info: BootInfo) -> ! {
             info.command_line.as_str()
         ));
     }
+
+    memory::init(&info);
 
     console::print(format_args!("funos: boot OK\n"));
 
