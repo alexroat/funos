@@ -4,7 +4,9 @@ Status: M0 and M1 are implemented and verified; M2 is next. Later milestones
 are directional and are refined only after the previous one is verified.
 Security and measured performance are gating priorities from M2 onward
 (ADR-0005). The hardware abstraction/board direction is ADR-0006 and the
-source-compatible open-source porting track is ADR-0007.
+source-compatible open-source porting track is ADR-0007. User-space module
+layering/visual-first ordering is ADR-0008; the multicore design and the M3.5
+SMP gate are ADR-0009.
 
 ## Working rules
 
@@ -114,30 +116,72 @@ Explicit non-goals for M1:
 
 Physical and virtual memory, W^X, guard pages, per-process address spaces and
 bootstrap kernel mappings replaced, threads, scheduler, timer, minimal syscalls,
-a user-mode process, and isolation/fault tests. Acceptance: faulting user task
-dies without affecting the kernel or another task, and the M1 identity/MMU-off
-bootstrap is no longer the normal address-space model.
+a user-mode process, and isolation/fault tests. The implementation must already
+be SMP-ready per ADR-0009: per-CPU-shaped state, locking/atomic rules, IPI and
+TLB-shootdown interfaces, and capability refcounts, even though only the boot
+CPU runs user tasks. Acceptance: faulting user task dies without affecting the
+kernel or another task, the M1 identity/MMU-off bootstrap is no longer the
+normal address-space model, and no UP-only global design blocks the M3.5 gate.
 
-### M3 - capabilities, IPC, init
+### M3 - capabilities, IPC, init, first text shell
 
 Capabilities, endpoints, notifications, shared memory, async executor, init
 server, spawn/exec from initrd, IPC tests and benchmarks, and server
-crash/restart. Acceptance: latency/context-switch numbers recorded and checked
-against the ADR-0005 baseline; init restarts a deliberately crashing task.
+crash/restart. As the first user-visible slice, add a minimal manifest-driven
+(single-device) console service and a native text shell over it; no POSIX and no
+graphics. Acceptance: latency/context-switch numbers recorded and checked
+against the ADR-0005 baseline; init restarts a deliberately crashing task; the
+native shell prints a prompt, runs built-ins, and spawns a child process. The
+console service is a deliberate early slice of the M4 driver work.
 
-### M4 - user-space device layer
+### M3.5 - SMP gate (after M3, before M4)
 
-PCI and device-tree enumeration into the resource graph, device manager,
-VirtIO transport, IRQ and DMA capabilities, console/block/net drivers, driver
-API, and porting guide. Acceptance: user-space VirtIO devices work on all four
-targets using the capability-bundle model (ADR-0006), with no driver in the
-kernel.
+Turn the SMP-ready structures into real multicore operation (ADR-0009). All
+four targets boot and run with at least 2, preferably 4, QEMU vCPUs; secondary
+cores start via PSCI/APIC; per-CPU scheduler/timer, cross-core IPC and wakeups,
+TLB shootdown, capability refcounts, and the locking discipline pass stress
+tests (parallel fork/exec/exit, mmap/munmap, IRQ storms, service restarts).
+Acceptance: all of that is green; `-smp 1` continues to pass. No permanent big
+kernel lock. This gate is mandatory before M4 device-service work.
 
-### M5 - native services
+### M4 - user-space devices and visual stack
 
-Native filesystem, network stack, framebuffer console, native shell, and
-end-to-end native demos (ping, HTTP GET, file write/read) on all four targets.
-Acceptance: all native-only tests pass without the POSIX layer.
+#### M4a - visual stack (first priority)
+
+Device manager/resource graph, VirtIO transport, `virtio-gpu` 2D,
+`virtio-input`, display service, input service, terminal service, and a native
+shell in a full-screen terminal (ADR-0008). Software 8x16/bitmap glyphs only;
+one full-screen surface; keyboard only. No compositor, window manager, FreeType,
+GPU acceleration, audio, storage, network, or POSIX. Acceptance: QEMU with the
+display/input devices shows a terminal prompt on a framebuffer, typed input
+reaches the shell, commands run, and the test harness verifies rendering/input
+headlessly (QMP screendump/key injection) as well as in a visible QEMU window.
+Only display/input/terminal services may touch the raw framebuffer or keyboard;
+the shell gets a terminal handle.
+
+#### M4b - storage
+
+`virtio-blk`, async block service with shared/DMA buffers, a native filesystem
+service (ramfs first, then a persistent native filesystem), and a handle-based
+native file API. Paths, permissions, hard links/symlinks, POSIX VFS semantics
+and `stat` belong above this in the compatibility layer. Acceptance: files can
+be written, listed, read, and survive reboot using QEMU's block image.
+
+#### M4c - network
+
+`virtio-net`, packet-queue service, network stack service using smoltcp, and
+native endpoint/queue APIs. No sockets in the driver or native network service.
+Acceptance: DHCP, ICMP (ping), UDP, TCP, DNS, and a minimal HTTP GET demo over
+QEMU user-mode networking on all targets.
+
+### M5 - native services and demos
+
+Complete and integrate the native service set (console, display/input/terminal,
+filesystem, network, native shell) and end-to-end native demos on all four
+targets. Harden restart/backpressure/error paths and extend metrics. Acceptance:
+all native-only tests pass without the POSIX layer, including the persistent
+file demo, ping, HTTP GET, and the graphical terminal shell. Audio remains a
+stretch item.
 
 ### M6 - POSIX core
 
@@ -153,8 +197,10 @@ suite and profile matrix pass on all supported targets, with skips reported.
 
 ### M8 - stretch and release
 
-Audio, SMP, extra drivers, IOMMU, hardening, and final footprint/performance
-work. Acceptance: release checklist, CI, docs, and metrics are up to date.
+Audio, extra drivers, IOMMU, per-CPU/hardware-specific SMP scaling, affinity
+and heterogeneous-core policies, real hardware, hardening, and final
+footprint/performance work. Acceptance: release checklist, CI, docs, and metrics
+are up to date.
 
 ## Post-MVP / deferred tracks
 
@@ -167,9 +213,13 @@ work. Acceptance: release checklist, CI, docs, and metrics are up to date.
   C/C++/LLVM toolchain to recompile large open-source projects with small
   patches. Native Rust remains primary; no Linux binary ABI. GUI/browser reuse
   needs a display/windowing strategy and is far beyond the MVP.
-- **Framebuffer visibility:** M1 has serial only. The first framebuffer demo
-  waits for user mode plus a display service/driver; the kernel will not gain a
-  video driver to make the screen light up early.
+- **Framebuffer visibility:** M1 has serial only. The first visual target is
+  the M4a full-screen terminal shell after user mode, init/IPC, and the M3.5
+  SMP gate; the kernel does not gain a video driver to make the screen light up
+  early.
+- **No device coverage race:** display/input, storage, and network are taken in
+  that order for the first visible shell; the broader device set and boards are
+  done only behind the class interfaces and platform seam.
 
 ## Risks and mitigations
 
@@ -179,6 +229,9 @@ work. Acceptance: release checklist, CI, docs, and metrics are up to date.
 | QEMU lacks Multiboot2 direct load | Dual-protocol x86 kernels; QEMU uses Multiboot1/PVH; MB2 remains the primary bootloader path. |
 | QEMU ARM ELF boot has no DTB register | Link above the DTB hole and use the QEMU-virt platform fallback; real bootloaders pass r2/x0. |
 | Board/device-model scope creep | Keep M4 resource-graph/device-manager work simple, start with QEMU virt, add boards only behind the platform seam, and do not copy Linux's driver core. |
+| SMP retrofit becomes invasive | Make M2/M3 structures SMP-ready (ADR-0009) and enforce the M3.5 SMP gate before M4. |
+| Visual stack expands into a desktop | M4a is one full-screen terminal; no compositor/window manager/GPU acceleration/FreeType. |
+| Too many service hops hurt IPC | Keep class interfaces mandatory but allow driver/service co-location; add process boundaries only for isolation or measured scalability. |
 | 32-bit and ARM toolchain quirks | Custom target JSONs and linker scripts checked into `targets/`; each target is built and booted by CI from day one. |
 | Scope explosion in POSIX | Maintain a documented profile and conformance matrix; refuse features outside the profile. |
 | Vendor drift or license surprises | Pin versions, record provenance per crate, keep the vendor set minimal. |

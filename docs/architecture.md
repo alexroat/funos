@@ -3,7 +3,8 @@
 Status: M0/M1 baseline implemented and verified on the four QEMU targets. This
 document records the architecture that the MVP is being built against and
 separates what exists today from what is planned. `docs/status.md` is the
-authoritative list of implemented and verified pieces.
+authoritative list of implemented and verified pieces. The accepted user-space
+module ordering is ADR-0008 and the multicore plan/gate is ADR-0009.
 
 ## Goals
 
@@ -79,20 +80,47 @@ defined in M3; full revocation is deliberately deferred.
 ## Execution model
 
 Threads are scheduled by a simple O(1) priority scheduler with round-robin within
-a priority. An idle thread always exists. The MVP is uniprocessor, but per-CPU
-state and IPI-shaped interfaces are designed in from the beginning so SMP is an
-extension rather than a rewrite.
+a priority. An idle thread always exists, one per CPU once SMP is active. M2/M3
+are implemented SMP-ready from the beginning (ADR-0009): per-CPU-shaped state,
+explicit locking/atomic rules, per-CPU timer/scheduler structures, and IPI and
+TLB-shootdown interfaces exist before secondary cores run user tasks. Only the
+boot CPU runs user tasks until the M3.5 SMP gate; active multicore operation is
+required before M4 device services. No permanent big kernel lock is planned.
 
 The native runtime is one event loop per server, driven by notifications. Work
 is submitted as async request/reply operations. Servers use bounded queues and
 explicit backpressure; there is no thread-per-request architecture, no polling by
 default, and no blocking data-path syscall. Every wait has a timeout and is
-event-driven.
+event-driven. Parallelism comes primarily from separate service processes and
+application threads; a server gains worker threads only when measurement
+justifies them.
 
 Messages of 64 bytes or less travel inline over endpoints. Larger transfers use
 shared-memory rings or explicit shared memory capabilities with ownership rules.
 Reply capabilities and ordering rules will be specified with the endpoint
 implementation in M3.
+
+## Multicore model
+
+The target families are multicore, so multicore correctness is a design input,
+not a late feature. The kernel must define:
+
+- per-CPU state (current thread, scheduler run queue, timer, interrupt state,
+  kernel/interrupt stacks, statistics);
+- CPU-local addressing (x86 FS/GS/GS-base, ARM per-CPU base register) and CPU ID;
+- a spinlock/atomic discipline with documented lock ordering; no spinlock covers
+  a blocking operation or IPC; no long-lived global kernel lock;
+- an IPI interface for remote reschedule, TLB shootdown, and cross-CPU calls;
+- TLB-shootdown completion before a frame is returned to the allocator, and
+  explicit synchronization for capability refcounts/revocation across CPUs;
+- AP bring-up via PSCI `CPU_ON` (ARM) or INIT/SIPI (x86), with CPU topology from
+  FDT `/cpus` or ACPI MADT/MP tables;
+- IRQ affinity and per-CPU timers, with DMA coherency made explicit on non-x86
+  platforms.
+
+The M3.5 gate verifies these with 2-4 QEMU vCPUs on every target before M4.
+QEMU/TCG is used for correctness; scaling numbers must come from hardware or a
+verified accelerated environment. Detail is in ADR-0009.
 
 ## Faults and restart
 
@@ -169,10 +197,20 @@ security-policy changes, and funos does not require dual boot.
 
 ## Native services and drivers
 
-The intended service set is init, device manager, console, block, filesystem,
-network, framebuffer, audio (stretch), and the native shell. The init server
-reads a static manifest, spawns services, passes capabilities, and owns restart
-policy.
+The intended service set is init, device manager, console, display, input,
+terminal, block, filesystem, network, audio (stretch), and the native shell. The
+init server reads a static manifest, spawns services, passes capabilities, and
+owns restart policy.
+
+The user-space build-out order is ADR-0008. Device-specific code and class
+interfaces are separated: `Block`, `Display`, `Input`, `Terminal`, `Net`, `Fs`
+and later `Audio` are typed, async, capability-based interfaces; driver code
+adapts hardware to them and never leaks virtqueue/MMIO/IRQ details to clients.
+A driver and its class service may share a process; the API boundary is
+mandatory, an extra IPC hop is not. Only the display service/driver owns the
+scanout buffer; only the input service sees raw physical key events. The first
+visual target is a full-screen terminal with a native shell, not a compositor
+or desktop (ADR-0008). Storage and network follow once the visual stack works.
 
 Drivers are user-space components with an async lifecycle: probe, start, stop.
 Resources arrive only as capabilities (MMIO, IRQ, DMA, PCI config, clock/reset).
@@ -198,10 +236,13 @@ targets. POSIX never receives device privileges and never loads its own drivers.
   user-space display/gpu driver, with software glyph/rectangle blitting. POSIX
   applications use terminal/serial streams, not the display API directly. The
   current QEMU handoffs do not supply a linear framebuffer, so M1 has no
-  framebuffer console; the first visual demo must come after user mode and a
-  display service.
-- Audio and SMP are stretch milestones. The capability and per-CPU designs must
-  not block them.
+  framebuffer console; the first visual demo is the M4a full-screen terminal via
+  `virtio-gpu` 2D, `virtio-input`, and display/input/terminal services.
+- Storage and network: block/filesystem and packet/network services are built
+  after the M4a visual stack so the first user-visible shell arrives early; they
+  still precede POSIX conformance.
+- Audio is a stretch milestone. The capability and per-CPU designs must not
+  block it.
 
 ## POSIX compatibility layer
 
@@ -277,3 +318,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0005: performance and security as first-class gates.
 - ADR-0006: capability-native hardware abstraction and board roadmap.
 - ADR-0007: source-compatible porting track for open-source software.
+- ADR-0008: user-space module layering and the first visual stack.
+- ADR-0009: SMP-ready design and the M3.5 SMP gate.

@@ -6,7 +6,10 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 ## Completed baseline: M0 and M1
 
 M0 (repository/tooling) and M1 (serial boot on all four targets) are implemented
-and pass the local CI gate. M2 has not started.
+and pass the local CI gate. M2 has not started. Planning decisions accepted on
+2026-12-16 (not yet implemented): ADR-0008 (user-space module layering and the
+visual-first stack) and ADR-0009 (SMP-ready design and the M3.5 SMP gate), with
+the corresponding updates in `docs/plan.md` and `docs/architecture.md`.
 
 ### Implemented
 
@@ -102,10 +105,16 @@ Observed boot-info evidence per target:
 M2: replace M1 bootstrap mappings with a real kernel/user address-space model,
 add W^X, guard pages, a physical frame allocator, threads, a minimal scheduler
 and timer, minimal syscalls, and a user-mode process, then run isolation and
-fault-containment tests on all four targets. The M2 acceptance gate is security
-first (ADR-0005); no new service work should outrun it.
+fault-containment tests on all four targets. M2 must also put the SMP-ready
+foundations in place (per-CPU-shaped state, locking/atomic rules, IPI and
+TLB-shootdown interfaces, capability refcounts) without yet starting secondary
+cores. The M2 acceptance gate is security first (ADR-0005); no new service work
+should outrun it. After M3 (including the first text shell), the M3.5 SMP gate
+must pass before M4 device services.
 
 ## Evidence log
 
 - 2026-12-16: x86_32/x86_64/arm32/arm64 built offline; headless QEMU smoke tests
   and panic-smoke tests passed locally; `make ci` passed.
+- 2026-12-16: ADR-0008/0009 accepted; plan reordered for the first text shell,
+  M3.5 SMP gate, and M4a visual stack. No M2 code yet.

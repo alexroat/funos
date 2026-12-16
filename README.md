@@ -101,6 +101,14 @@ toolchain, SMP, audio.
   libc, LLVM C/C++ runtime and toolchain files to recompile open-source
   projects; native Rust stays primary. See
   [ADR-0007](docs/adr/0007-source-compatibility.md).
+- **User-space modules and the first visible shell:** device code and typed class
+  interfaces are separate (`Block`, `Display`, `Input`, `Terminal`, `Net`, `Fs`);
+  drivers and class services may be co-located. The first text shell lands with
+  M3, followed by a full-screen framebuffer terminal shell in M4a; no compositor
+  or window manager yet. See [ADR-0008](docs/adr/0008-userspace-modules-and-visual-stack.md).
+- **SMP:** all target families are multicore, so M2/M3 are SMP-ready from the
+  start and active 2-4 vCPU operation is a gate after M3 (M3.5) before M4. See
+  [ADR-0009](docs/adr/0009-smp.md).
 - **Hardware:** QEMU first. QEMU 9.2 already models i.MX6UL (`mcimx6ul-evk`) and
   Orange Pi PC (Allwinner H3) as board-like ARMv7 targets; real boards, TV
   boxes, phones/tablets, ARMv6 and ARMv9 are later board/ISA work. The Apple
@@ -128,7 +136,7 @@ Makefile             build/run/test/CI entry points
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
 - [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
 - [Provenance and licenses](docs/provenance.md)
-- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md)
 
 ## License
 
