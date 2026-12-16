@@ -40,9 +40,9 @@ Correctness comes first; security is the next gate and performance is measured,
 not assumed (ADR-0005). M1 deliberately had no user mode and used temporary
 identity mappings (x86) or an MMU-off boot (ARM); those remain only as early
 boot windows. M2.2 installs W^X kernel mappings before `boot OK`, with a
-boot-time page-table self-check. M2.3 adds the first x86_64 user-mode slice with
+boot-time page-table self-check. M2.3 adds x86_32/x86_64 user-mode slices with
 per-process page tables, guard pages, and a handled user permission fault. User
-mode on the remaining targets, task termination, and full user/kernel isolation
+mode on arm32 and arm64, task termination, and full user/kernel isolation
 remain. Capability checks, pointer and length validation, and "no kernel panic
 on user input" apply to every later interface.
 
@@ -91,35 +91,39 @@ Extending beyond the 4 GiB cap requires a scalable allocator change.
 M2.2 (ADR-0010) replaces the M1 bootstrap mappings with W^X kernel page tables
 before `boot OK`. Kernel text is RX, rodata is RO/NX, data/BSS are RW/NX, and no
 normal kernel mapping is simultaneously writable and executable. x86_64 uses
-4-level paging and x86_32 uses PAE; both map 4 GiB supervisor identity/direct
-space with 2 MiB NX pages and split the first 2 MiB into 4 KiB kernel pages.
+4-level paging and maps 4 GiB supervisor identity/direct space with 2 MiB NX
+pages. x86_32 uses PAE, maps the lower 3 GiB the same way, and leaves the top
+1 GiB for per-process user mappings. Both split the first 2 MiB into 4 KiB
+kernel pages.
 arm64 uses a 48-bit, 4 KiB-granule stage-1 tree in TTBR0, maps usable RAM blocks
 and the UART Device page, and splits the kernel's 2 MiB block. arm32 uses ARMv7
 short descriptors (no LPAE), a 16 KiB aligned first-level table from the
 contiguous aligned frame allocator, 1 MiB RAM sections, a split kernel section,
 and a Device UART section. Every target self-checks leaf permissions and prints
 `funos: mmu=wx`. The bootstrap mapping remains only as an early-boot window; the
-kernel is supervisor-mapped. M2.3 adds a feature-gated x86_64 user-mode slice;
-the other targets and the scheduler/task model are still pending.
+kernel is supervisor-mapped. M2.3 adds feature-gated x86_32/x86_64 user-mode
+slices; arm32, arm64, and the scheduler/task model are still pending.
 
-## User address spaces (M2.3, x86_64 slice)
+## User address spaces (M2.3, x86_32/x86_64 slices)
 
 ADR-0011 fixes a 1 GiB per-process user window at 1 TiB on 64-bit targets and
 at 3 GiB on 32-bit targets. The window's first and last pages are unmapped
 guard pages; user code is RX and user stack/data are RW/NX. Kernel mappings stay
 supervisor-only in every process root. On 32-bit targets the identity direct map
-must be restricted below the user window and physical frames above 3 GiB are
-reserved; that restriction is specified but not implemented yet.
+is restricted below 3 GiB and physical frames in 3-4 GiB are reserved.
 
 The implemented x86_64 slice creates a private PML4 root, copies the supervisor
-kernel mappings, and uses PML4 entry 2 for the user branch. It installs a GDT,
-TSS, and IDT, enters ring 3 with `iretq`, and handles `int 0x80` for the initial
-`write` and `exit` syscalls. User memory is validated against the active page
-tables before a kernel copy. The test harness uses a feature-gated embedded
-payload; normal kernels do not run user mode yet. A user write to a read-only
-code page is caught as #PF and reported by the kernel; the test path currently
-halts after exit or fault. x86_32, arm64, and arm32 user-mode paths, guard-page
-fault delivery, invalid-pointer tests, and task termination are still pending.
+kernel mappings, and uses PML4 entry 2 for the user branch. The implemented
+x86_32 slice
+builds a private PAE root, copies kernel PDPT entries 0-2, and uses PDPT entry 3
+for the user branch. Both install a GDT, TSS, and IDT, enter ring 3 with
+`iretq`/`iret`, and handle `int 0x80` for the initial `write` and `exit`
+syscalls. User memory is validated against the active page tables before a
+kernel copy. The test harness uses a feature-gated embedded payload; normal
+kernels do not run user mode yet. A user write to a read-only code page is caught
+as #PF and reported by the kernel; the test path currently halts after exit or
+fault. arm64 and arm32 user-mode paths, guard-page fault delivery,
+invalid-pointer tests, and task termination are still pending.
 
 ## Execution model
 

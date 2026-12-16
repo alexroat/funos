@@ -3,10 +3,11 @@
 //! The M1 kernel runs with paging disabled and a flat identity view. This
 //! module installs a 32-bit PAE mapping with NX enabled:
 //!
-//! * a supervisor 4 GiB identity map using 2 MiB pages, non-executable;
+//! * a supervisor 3 GiB identity map using 2 MiB pages, non-executable;
 //! * the first 2 MiB split into 4 KiB pages for page-granular kernel
 //!   permissions;
-//! * kernel boot/text RX, rodata RO/NX, data/BSS RW/NX.
+//! * kernel boot/text RX, rodata RO/NX, data/BSS RW/NX;
+//! * the top 1 GiB (3-4 GiB) left for a per-process user mapping.
 //!
 //! PAE plus NX is a hard requirement of the x86_32 target. The QEMU test CPU is
 //! therefore `qemu64` (a 64-bit-capable CPU running the 32-bit kernel) rather
@@ -14,8 +15,12 @@
 
 use core::arch::asm;
 use core::arch::x86::__cpuid;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use funos_kernel_core::alloc::PAGE_SIZE;
+
+#[cfg(feature = "user-smoke")]
+use funos_abi::{user_guard_page_32, USER_PAGE_SIZE, USER_SPACE_BASE_32, USER_SPACE_END_32};
 
 const PAGE_SIZE_U64: u64 = PAGE_SIZE as u64;
 const TWO_MIB: u64 = 2 * 1024 * 1024;
@@ -23,8 +28,19 @@ const ENTRIES_PER_TABLE: usize = 512;
 
 const PTE_PRESENT: u64 = 1 << 0;
 const PTE_WRITE: u64 = 1 << 1;
+#[cfg(feature = "user-smoke")]
+const PTE_USER: u64 = 1 << 2;
 const PTE_HUGE: u64 = 1 << 7;
 const PTE_NX: u64 = 1 << 63;
+#[cfg(feature = "user-smoke")]
+const PTE_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
+
+#[cfg(feature = "user-smoke")]
+const USER_PDPT_INDEX: usize = ((USER_SPACE_BASE_32 >> 30) & 0x3) as usize;
+#[cfg(feature = "user-smoke")]
+const MAX_PHYS_BYTES: u64 = 1u64 << 32;
+
+static KERNEL_ROOT: AtomicU32 = AtomicU32::new(0);
 
 const CPUID_BASIC_FEATURES: u32 = 1;
 const CPUID_PAE: u32 = 1 << 6;
@@ -242,7 +258,7 @@ pub fn enable_kernel_wx() {
     }
 
     let pdpt = alloc_page();
-    let mut page_directories = [0u64; 4];
+    let mut page_directories = [0u64; 3];
     for directory in &mut page_directories {
         *directory = alloc_page();
     }
@@ -335,7 +351,11 @@ pub fn enable_kernel_wx() {
         directory_index += 1;
     }
 
-    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    KERNEL_ROOT.store(pdpt as u32, Ordering::Release);
+
+    // Publish the new page-table writes before the CPU can observe them
+    // through CR3. The full 4 KiB frames are already zeroed and populated.
+    core::sync::atomic::fence(Ordering::SeqCst);
     // SAFETY: all page-table entries are populated and the kernel remains
     // identity mapped. CR0.PG transitions from no paging to the new PAE root;
     // CR0.WP enforces read-only pages for supervisor writes.
@@ -345,4 +365,160 @@ pub fn enable_kernel_wx() {
     }
 
     crate::console::print(format_args!("funos: mmu=wx\n"));
+}
+
+/// A private user address space. The PAE root keeps the supervisor kernel
+/// mappings in PDPT entries 0-2 and owns a private user page directory in
+/// PDPT entry 3 (the 3-4 GiB window).
+#[cfg(feature = "user-smoke")]
+pub struct UserAddressSpace {
+    root: u64,
+}
+
+#[cfg(feature = "user-smoke")]
+impl UserAddressSpace {
+    pub fn new() -> Option<UserAddressSpace> {
+        let kernel_root = KERNEL_ROOT.load(Ordering::Acquire) as u64;
+        if kernel_root == 0 {
+            return None;
+        }
+        let root = alloc_page();
+        let mut index = 0usize;
+        while index < 4 {
+            write_entry(root, index, read_entry(kernel_root, index));
+            index += 1;
+        }
+        write_entry(root, USER_PDPT_INDEX, 0);
+        Some(UserAddressSpace { root })
+    }
+
+    pub fn root(&self) -> u64 {
+        self.root
+    }
+
+    /// Map one 4 KiB user page in the private 3-4 GiB window.
+    pub fn map_page(&mut self, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
+        if vaddr < USER_SPACE_BASE_32
+            || vaddr >= USER_SPACE_END_32
+            || vaddr % USER_PAGE_SIZE != 0
+            || paddr % USER_PAGE_SIZE != 0
+            || paddr >= MAX_PHYS_BYTES
+            || user_guard_page_32(vaddr)
+            || ((vaddr >> 30) & 0x3) as usize != USER_PDPT_INDEX
+        {
+            return false;
+        }
+        let pd_index = ((vaddr >> 21) & 0x1ff) as usize;
+        let pt_index = ((vaddr >> 12) & 0x1ff) as usize;
+
+        let page_directory = match next_user_table(self.root, USER_PDPT_INDEX) {
+            Some(table) => table,
+            None => return false,
+        };
+        let page_table = match next_user_table(page_directory, pd_index) {
+            Some(table) => table,
+            None => return false,
+        };
+        if read_entry(page_table, pt_index) & PTE_PRESENT != 0 {
+            return false;
+        }
+        let mut flags = PTE_PRESENT | PTE_USER;
+        if writable {
+            flags |= PTE_WRITE;
+        }
+        if !executable {
+            flags |= PTE_NX;
+        }
+        write_entry(page_table, pt_index, paddr | flags);
+        true
+    }
+
+    pub fn page_present(&self, vaddr: u64) -> bool {
+        user_page_present(self.root, vaddr)
+    }
+}
+
+#[cfg(feature = "user-smoke")]
+fn next_user_table(table: u64, index: usize) -> Option<u64> {
+    let entry = read_entry(table, index);
+    if entry & PTE_PRESENT == 0 {
+        let next = alloc_page();
+        write_entry(table, index, next | PTE_PRESENT | PTE_WRITE | PTE_USER);
+        return Some(next);
+    }
+    if entry & PTE_USER == 0 || entry & PTE_HUGE != 0 {
+        return None;
+    }
+    Some(entry & PTE_ADDRESS_MASK)
+}
+
+#[cfg(feature = "user-smoke")]
+fn user_page_present(root: u64, vaddr: u64) -> bool {
+    if vaddr < USER_SPACE_BASE_32
+        || vaddr >= USER_SPACE_END_32
+        || user_guard_page_32(vaddr)
+        || ((vaddr >> 30) & 0x3) as usize != USER_PDPT_INDEX
+    {
+        return false;
+    }
+    let pdpt_entry = read_entry(root, USER_PDPT_INDEX);
+    if pdpt_entry & PTE_PRESENT == 0 || pdpt_entry & PTE_USER == 0 {
+        return false;
+    }
+    let page_directory = pdpt_entry & PTE_ADDRESS_MASK;
+    let pd_index = ((vaddr >> 21) & 0x1ff) as usize;
+    let pd_entry = read_entry(page_directory, pd_index);
+    if pd_entry & PTE_PRESENT == 0 || pd_entry & PTE_USER == 0 || pd_entry & PTE_HUGE != 0 {
+        return false;
+    }
+    let page_table = pd_entry & PTE_ADDRESS_MASK;
+    let leaf = read_entry(page_table, ((vaddr >> 12) & 0x1ff) as usize);
+    leaf & PTE_PRESENT != 0 && leaf & PTE_USER != 0
+}
+
+#[cfg(feature = "user-smoke")]
+fn current_root() -> u64 {
+    let root: u32;
+    // SAFETY: reading CR3 is a privileged, side-effect-free operation.
+    unsafe {
+        asm!(
+            "mov {0}, cr3",
+            out(reg) root,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    (root & !(USER_PAGE_SIZE as u32 - 1)) as u64
+}
+
+#[cfg(feature = "user-smoke")]
+pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
+    if dst.is_empty() {
+        return true;
+    }
+    let len = dst.len() as u64;
+    let end = match src.checked_add(len) {
+        Some(end) => end,
+        None => return false,
+    };
+    if src < USER_SPACE_BASE_32 || end > USER_SPACE_END_32 {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut page = src & !(USER_PAGE_SIZE - 1);
+    let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+    while page < last {
+        if !user_page_present(root, page) {
+            return false;
+        }
+        page += USER_PAGE_SIZE;
+    }
+    // SAFETY: every page was verified present, user-accessible, and inside the
+    // user window. The kernel's direct mapping makes the copy addressable.
+    unsafe {
+        core::ptr::copy_nonoverlapping(src as *const u8, dst.as_mut_ptr(), dst.len());
+    }
+    true
 }

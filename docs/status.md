@@ -7,38 +7,40 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 
 M0/M1 are complete, and M2 is in progress: M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
-M2.3 has a working **x86_64 user-mode slice** under the feature-gated
+M2.3 has working **x86_64 and x86_32 user-mode slices** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
-ring 3, `write`/`exit` syscalls, and a handled write-protection fault. The other
-three targets still have no user mode, and there is still no scheduler, thread
+ring 3, `write`/`exit` syscalls, and a handled write-protection fault. The two
+ARM targets still have no user mode, and there is still no scheduler, thread
 model, capability, IPC, interrupt, driver, filesystem, network, framebuffer, or
 POSIX layer. The local `make ci` gate is green; GitHub Actions is still blocked
 by the account billing lock and does not start.
 
-## M2.3: first user-mode slice, x86_64 (in progress, 2026-12-16)
+## M2.3: first user-mode slices, x86_32 and x86_64 (in progress, 2026-12-16)
 
 - ADR-0011 fixes the user/kernel virtual layout: a 1 GiB per-process user
   window at 1 TiB on 64-bit targets (3 GiB on 32-bit targets), unmapped lower
   and upper guard pages, and supervisor-only kernel mappings in every user
-  root. The 32-bit direct-map restriction and frame reservation are specified
-  but not implemented yet.
+  root. The 32-bit policy is implemented: kernel direct maps stop below 3 GiB
+  and physical frames in `[3 GiB, 4 GiB)` are reserved.
 - x86_64 builds a new PML4 per user process, copies the supervisor kernel
-  mappings, and creates a private user branch in PML4 entry 2. Code is mapped
-  RX, stack RW/NX, and guard pages are never mapped. The loader self-check
-  (`funos: user guards=ok`) verifies guard absence before entering user mode.
-- The x86_64 slice installs GDT/TSS/IDT, switches stacks on privilege entry,
-  enters ring 3 with `iretq`, and handles `int 0x80`. The first syscalls are
+  mappings, and creates a private user branch in PML4 entry 2. x86_32 builds a
+  new PAE root, copies the supervisor PDPT entries 0-2, and owns a private user
+  page directory in PDPT entry 3. Code is mapped RX, stack RW/NX, and guard
+  pages are never mapped. The loader self-check (`funos: user guards=ok`)
+  verifies guard absence before entering user mode.
+- Both x86 slices install GDT/TSS/IDT, switch stacks on privilege entry, enter
+  ring 3 with `iretq`/`iret`, and handle `int 0x80`. The first syscalls are
   `write` (fd 1, validated user buffer) and `exit`; user ranges are walked in
-  the active page tables before copying.
+  the active page tables before copying. The x86_32 interrupt entry restores
+  the user data segments before returning to ring 3.
 - A user #PF is caught by the kernel. The feature-gated fault payload writes to
   its read-only code page; QEMU observes error `0x7`, the code-page CR2, the
   `user write-protection fault` marker, and `user fault handled`. This test path
   halts after exit/fault; task termination and continuation belong to the
   scheduler/fault-delivery increments.
-- `make user-smoke` and `make user-fault-smoke` build and run the x86_64 feature
+- `make user-smoke` and `make user-fault-smoke` build and run both x86 feature
   images. The normal four-target boot images are unchanged.
-- Remaining for M2.3: the same user-mode path on x86_32, arm64, and arm32;
-  the 32-bit direct-map restriction/frame reservation; invalid-user-pointer
+- Remaining for M2.3: the same user-mode path on arm64 and arm32; invalid-user-pointer
   tests; and a guard-page fault (not only the structural guard check and the
   read-only fault).
 
@@ -140,13 +142,13 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 54 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 22 host tests, four kernel builds, four smoke tests, four panic-smoke tests, x86_64 `user-smoke` and `user-fault-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 57 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 22 host tests, four kernel builds, four smoke tests, four panic-smoke tests, x86_32/x86_64 `user-smoke` and `user-fault-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
 | `make size-check` | 28,996 / 33,328 / 98,628 / 94,704 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
-| `make user-smoke` | x86_64 feature image prints `funos: user guards=ok`, `funos-user: hello`, and `funos: user exit code=42` after entering ring 3 |
-| `make user-fault-smoke` | x86_64 feature image writes to a read-only user code page; kernel reports #PF error `0x7`, `funos: user write-protection fault`, and `funos: user fault handled` |
+| `make user-smoke` | x86_32/x86_64 feature images print `funos: user guards=ok`, `funos-user: hello`, and `funos: user exit code=42` after entering ring 3 |
+| `make user-fault-smoke` | x86_32/x86_64 feature images write to a read-only user code page; kernel reports #PF error `0x7`, `funos: user write-protection fault`, and `funos: user fault handled` |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -182,28 +184,29 @@ Observed boot-info evidence per target:
 
 ### Known gaps and caveats
 
-- No user mode on x86_32, arm64, or arm32 yet; their M2.3 address-space and
-  transition work is pending. The x86_64 user-mode path is feature-gated and
-  halts after exit/fault; there is no general init/ELF loader, scheduler,
-  thread model, capability, IPC, interrupt, driver, filesystem, network,
-  framebuffer, or POSIX layer. The kernel is still not a usable OS.
-- On x86_64 there are user mappings, user/kernel transition, a per-process
-  root, guard pages, and a handled user page fault. There is no task kill and
-  continue path, no KPTI, and no multi-process isolation test yet. The 32-bit
-  user window layout and its 3-4 GiB direct-map restriction are specified in
-  ADR-0011 but not implemented.
-- Direct-map caveats: x86 maps all 4 GiB identity (including non-RAM regions)
-  as supervisor RW/NX, so MMIO cacheability must be revisited before kernel or
-  driver use. ARM maps only usable RAM plus the UART and leaves caches off;
-  future GIC/timer/device accesses need explicit mappings.
+- No user mode on arm64 or arm32 yet; their M2.3 address-space and transition
+  work is pending. The x86 user-mode paths are feature-gated and halt after
+  exit/fault; there is no general init/ELF loader, scheduler, thread model,
+  capability, IPC, interrupt, driver, filesystem, network, framebuffer, or
+  POSIX layer. The kernel is still not a usable OS.
+- On x86_64 and x86_32 there are user mappings, user/kernel transition, a
+  per-process root, guard pages, and a handled user page fault. There is no
+  task kill and continue path, no KPTI, and no multi-process isolation test yet.
+  The 32-bit direct-map restriction and frame reservation from ADR-0011 are
+  implemented.
+- Direct-map caveats: x86_64 maps all 4 GiB identity (including non-RAM
+  regions) as supervisor RW/NX, so MMIO cacheability must be revisited before
+  kernel or driver use. x86_32 maps below 3 GiB and ARM maps only usable RAM
+  below 3 GiB plus the UART; ARM leaves caches off and future GIC/timer/device
+  accesses need explicit mappings.
 - The x86_32 target requires PAE and NX; the local QEMU runner now uses
   `qemu64` for it. This excludes CPUs without those features by design.
 - The M1 entry path still uses a temporary bootstrap mapping/MMU-off window
   before the M2.2 switch. It is not the normal address-space model, but it is
   still a small piece of boot code to reduce later.
-- The x86_64 slice verifies guard-page absence structurally and a read-only
-  write fault via #PF. Invalid user pointers, actual guard-page fault delivery,
-  and every other target's user mode remain pending.
+- The x86 slices verify guard-page absence structurally and a read-only write
+  fault via #PF. Invalid user pointers, actual guard-page fault delivery, and
+  arm64/arm32 user mode remain pending.
 - The QEMU direct paths are not Multiboot2: x86_32 uses the Multiboot1 companion
   header and x86_64 uses PVH. Multiboot2 headers/parsers exist and share the
   boot path but are not boot-tested by the local QEMU harness.
@@ -227,17 +230,17 @@ Observed boot-info evidence per target:
 - Metric regression gating (>10%) is not automated yet; the current boot
   baseline is in `docs/metrics.md`.
 - Active SMP, audio, and general user-space/service work have not started; the
-  x86_64 feature-gated test is the only user-mode path.
+  x86_32/x86_64 feature-gated tests are the only user-mode paths.
 
 ## Next step
 
 M2 increment C (see `docs/m2-plan.md`) is in progress. Complete the user-mode,
-per-process address-space, guard-page, and syscall work on x86_32, arm64, and
-arm32, including the 32-bit direct-map restriction/reservation from ADR-0011
-and the remaining fault/invalid-pointer tests. Then increment D adds threads,
-the scheduler, timer, and syscall completion. The M2 acceptance gate is security
-first (ADR-0005); no new service work should outrun it. After M3 (including the
-first text shell), the M3.5 SMP gate must pass before M4 device services.
+per-process address-space, guard-page, and syscall work on arm64 and arm32,
+including the remaining fault/invalid-pointer tests. Then increment D adds
+threads, the scheduler, timer, and syscall completion. The M2 acceptance gate is
+security first (ADR-0005); no new service work should outrun it. After M3
+(including the first text shell), the M3.5 SMP gate must pass before M4 device
+services.
 
 ## Evidence log
 
@@ -256,3 +259,7 @@ first text shell), the M3.5 SMP gate must pass before M4 device services.
   validated user copy, read-only write-protection #PF handling, and
   `make user-smoke`/`make user-fault-smoke` added to CI; clean-tree `make ci`
   passed in 54 s.
+- 2026-12-16: M2.3 x86_32 slice: private PAE user root, 3 GiB kernel direct
+  map with 3-4 GiB frames reserved, GDT/TSS/IDT, ring-3 entry, syscalls, and
+  read-only fault handling. Both x86 targets pass user and fault smoke; clean-tree
+  `make ci` passed in 57 s. arm64 and arm32 user mode remain.

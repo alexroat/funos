@@ -101,7 +101,10 @@ fn kernel_main(info: BootInfo) -> ! {
 
     #[cfg(not(feature = "panic-smoke"))]
     {
-        #[cfg(all(feature = "user-smoke", target_arch = "x86_64"))]
+        #[cfg(all(
+            feature = "user-smoke",
+            any(target_arch = "x86", target_arch = "x86_64")
+        ))]
         arch::run_user_smoke();
 
         arch::halt_forever()

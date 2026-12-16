@@ -1,7 +1,7 @@
 # funos plan
 
 Status: M0 and M1 are implemented and verified; M2 is in progress (increments
-A and B done; C has an x86_64 user-mode slice). Later milestones are
+A and B done; C has x86_32/x86_64 user-mode slices). Later milestones are
 directional and are refined only after the previous one is verified.
 Security and measured performance are gating priorities from M2 onward
 (ADR-0005). The hardware abstraction/board direction is ADR-0006 and the

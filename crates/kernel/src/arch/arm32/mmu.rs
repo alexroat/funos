@@ -15,7 +15,7 @@
 
 use core::arch::asm;
 
-use funos_abi::{BootInfo, MemoryKind};
+use funos_abi::{BootInfo, MemoryKind, USER_SPACE_BASE_32};
 use funos_kernel_core::alloc::MAX_PHYS_BYTES;
 
 const PAGE_SIZE_U32: u32 = 4096;
@@ -140,7 +140,13 @@ fn map_usable_sections(l1: u32, info: &BootInfo) -> usize {
         if !matches!(region.kind, MemoryKind::Usable) || region.len == 0 {
             continue;
         }
-        let end = region.base.saturating_add(region.len).min(MAX_PHYS_BYTES);
+        // ADR-0011: the top 1 GiB is the user window. Frames there are
+        // reserved by the frame allocator and must not enter the kernel direct
+        // map, otherwise future per-process roots would alias user mappings.
+        let end = region
+            .base
+            .saturating_add(region.len)
+            .min(USER_SPACE_BASE_32);
         let mut section = align_down_u64(region.base, ONE_MIB as u64);
         while section < end && section < MAX_PHYS_BYTES {
             let index = (section >> 20) as usize;

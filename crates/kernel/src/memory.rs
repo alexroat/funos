@@ -32,6 +32,16 @@ pub fn init(info: &BootInfo) -> usize {
 
     frames.reserve_range(0, 1 << 20);
     frames.reserve_range(kernel_start, kernel_end.saturating_sub(kernel_start));
+
+    // ADR-0011: on 32-bit targets the 3-4 GiB virtual range is reserved for
+    // per-process user mappings. The identity/direct map therefore cannot use
+    // physical frames from that range, so keep them out of the allocator.
+    #[cfg(target_pointer_width = "32")]
+    frames.reserve_range(
+        funos_abi::USER_SPACE_BASE_32,
+        (1u64 << 32) - funos_abi::USER_SPACE_BASE_32,
+    );
+
     if let Some(dtb) = info.dtb {
         frames.reserve_range(dtb.address, dtb.len);
     }

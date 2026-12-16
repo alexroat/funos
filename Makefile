@@ -7,10 +7,10 @@ PANIC_TARGETS := $(addprefix panic-,$(TARGETS))
 SMOKE_TARGETS := $(addprefix smoke-,$(TARGETS))
 SMOKE_PANIC_TARGETS := $(addprefix smoke-panic-,$(TARGETS))
 RUN_TARGETS := $(addprefix run-,$(TARGETS))
-USER_SMOKE_TARGETS := x86_64
+USER_SMOKE_TARGETS := x86_32 x86_64
 USER_SMOKE_BUILD_TARGETS := $(addprefix user-smoke-build-,$(USER_SMOKE_TARGETS))
 USER_SMOKE_RUN_TARGETS := $(addprefix user-smoke-,$(USER_SMOKE_TARGETS))
-USER_FAULT_SMOKE_TARGETS := x86_64
+USER_FAULT_SMOKE_TARGETS := x86_32 x86_64
 USER_FAULT_SMOKE_BUILD_TARGETS := $(addprefix user-fault-smoke-build-,$(USER_FAULT_SMOKE_TARGETS))
 USER_FAULT_SMOKE_RUN_TARGETS := $(addprefix user-fault-smoke-,$(USER_FAULT_SMOKE_TARGETS))
 
