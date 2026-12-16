@@ -140,11 +140,11 @@ eight priority levels, and trap-frame context switches (ADR-0012). All four
 targets have feature-gated timer preemption: PIT/PIC on x86, GICv2 plus the
 generic physical timer on ARM. arm64 saves ELR/SPSR/SP_EL0 and FP/SIMD in its
 frame; arm32 saves each SVC-mode thread context on its stack and uses a
-transient IRQ stack with mode switching. arm64 and x86_64 now schedule one user
-task and terminate it on `exit`/fault; arm32/x86_32 user-task termination and
-per-thread multi-task address-space switching remain. The scheduler instance
-and tick state are per-CPU-shaped, and IRQ-safe locks protect state shared with
-the tick path.
+transient IRQ stack with mode switching. All four targets now schedule one user
+task and terminate it on `exit`/fault; arm32 uses an SVC trampoline with masked
+user interrupts, and per-thread multi-task address-space switching remains. The
+scheduler instance and tick state are per-CPU-shaped, and IRQ-safe locks protect
+state shared with the tick path.
 M2/M3 are implemented SMP-ready from the beginning (ADR-0009): per-CPU-shaped
 state, explicit locking/atomic rules, per-CPU timer/scheduler structures, and
 IPI and TLB-shootdown interfaces exist before secondary cores run user tasks.

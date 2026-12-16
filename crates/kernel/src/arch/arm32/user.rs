@@ -143,8 +143,17 @@ fn syscall_dispatch(frame: &mut [u32]) {
         SYSCALL_WRITE => syscall_write(frame),
         SYSCALL_EXIT => {
             let code = frame[0];
-            crate::console::print(format_args!("funos: user exit code={}\n", code));
-            crate::arch::halt_forever();
+            #[cfg(feature = "task-smoke")]
+            {
+                crate::console::print(format_args!("funos: task exit code={}\n", code));
+                let next = crate::sched::terminate_current(0);
+                super::sched::sched_switch_to_frame(next);
+            }
+            #[cfg(not(feature = "task-smoke"))]
+            {
+                crate::console::print(format_args!("funos: user exit code={}\n", code));
+                crate::arch::halt_forever();
+            }
         }
         _ => frame[0] = SYSCALL_ERROR as u32,
     }
@@ -173,6 +182,12 @@ pub extern "C" fn arm32_data_abort_dispatch(abort_lr: u32, abort_spsr: u32) -> !
             crate::console::print(format_args!("funos: user write-protection fault\n"));
         }
         crate::console::print(format_args!("funos: user fault handled\n"));
+        #[cfg(feature = "task-smoke")]
+        {
+            crate::console::print(format_args!("funos: task fault terminated\n"));
+            let next = crate::sched::terminate_current(0);
+            super::sched::sched_switch_to_frame(next);
+        }
     } else {
         crate::console::print(format_args!(
             "funos: kernel exception dfsr={:#x} dfar={:#x} lr={:#x}\n",
@@ -226,6 +241,14 @@ fn payload_bounds() -> (usize, usize) {
     }
 }
 
+fn build_user_address_space() -> Option<mmu::UserAddressSpace> {
+    let mut aspace = mmu::UserAddressSpace::new()?;
+    if !build_user_image(&mut aspace) {
+        return None;
+    }
+    Some(aspace)
+}
+
 fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
     let (start, end) = payload_bounds();
     if end <= start || end - start > USER_PAGE_SIZE as usize {
@@ -261,13 +284,10 @@ fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
 
 /// Create the user address space and enter USR mode. Halt if the test returns.
 pub fn run() {
-    let mut aspace = match mmu::UserAddressSpace::new() {
+    let aspace = match build_user_address_space() {
         Some(aspace) => aspace,
         None => panic!("arm32: failed to create user address space"),
     };
-    if !build_user_image(&mut aspace) {
-        panic!("arm32: failed to build user test image");
-    }
     install_vectors();
     crate::console::print(format_args!("funos: user guards=ok\n"));
     crate::console::print(format_args!("funos: entering user mode\n"));
@@ -282,4 +302,47 @@ pub fn run() {
         );
     }
     crate::arch::halt_forever()
+}
+
+#[cfg(feature = "task-smoke")]
+fn switch_address_space(root: u32) {
+    // SAFETY: the root contains the shared supervisor kernel mappings plus the
+    // single user task's pages; the current kernel code/stack remain mapped.
+    unsafe {
+        asm!(
+            "mcr p15, 0, {0}, c2, c0, 0",
+            in(reg) root,
+            options(nostack, preserves_flags),
+        );
+        asm!(
+            "mcr p15, 0, {0}, c8, c7, 0",
+            in(reg) 0u32,
+            options(nostack, preserves_flags),
+        );
+        asm!("dsb", options(nostack));
+        asm!("isb", options(nostack));
+    }
+}
+
+/// M2.5 feature-gated user-task termination smoke for arm32.
+#[cfg(feature = "task-smoke")]
+pub fn run_task_smoke() {
+    let aspace = build_user_address_space().expect("arm32: failed to build user task image");
+    crate::arch::sched_prepare();
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("arm32: failed to create task idle thread");
+    }
+    if crate::sched::create_user_thread(
+        1,
+        aspace.root() as usize,
+        USER_CODE_32 as u64,
+        USER_STACK_TOP_32 as u64,
+    )
+    .is_none()
+    {
+        panic!("arm32: failed to create user task");
+    }
+    crate::console::print(format_args!("funos: task starting\n"));
+    switch_address_space(aspace.root());
+    crate::sched::start()
 }

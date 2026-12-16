@@ -134,6 +134,26 @@ pub fn sched_build_context(
     Some(context as usize)
 }
 
+/// Program the per-thread ring-3 stack before the next frame is restored.
+#[cfg(feature = "task-smoke")]
+pub fn sched_activate(stack_top: u64) {
+    user::set_tss_esp0(stack_top as u32);
+}
+
+/// Build the initial ring-3 task frame at the top of a new kernel stack.
+#[cfg(feature = "task-smoke")]
+pub fn sched_build_user_context(
+    _thread_id: usize,
+    user_entry: u64,
+    user_stack: u64,
+    stack_top: u64,
+) -> Option<usize> {
+    if stack_top > u32::MAX as u64 || user_entry > u32::MAX as u64 || user_stack > u32::MAX as u64 {
+        return None;
+    }
+    user::build_user_context(stack_top as u32, user_entry as u32, user_stack as u32)
+}
+
 /// Jump into the first thread's saved frame. Never returns to the boot stack.
 pub fn sched_start_context(context: usize) -> ! {
     // SAFETY: the context points to a valid kernel stack frame built by

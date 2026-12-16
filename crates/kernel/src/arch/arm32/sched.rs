@@ -38,6 +38,21 @@ struct TrapFrame {
 }
 
 impl TrapFrame {
+    #[cfg(feature = "task-smoke")]
+    fn new_user_task(
+        trampoline: u32,
+        user_entry: u32,
+        user_stack: u32,
+        stack_top: u32,
+    ) -> TrapFrame {
+        let mut frame = TrapFrame::new_thread(trampoline, stack_top);
+        frame.r[0] = user_entry;
+        frame.r[1] = user_stack;
+        // The SVC trampoline starts with IRQ/FIQ masked and drops to USR.
+        frame.cpsr = 0xd3;
+        frame
+    }
+
     fn new_thread(trampoline: u32, stack_top: u32) -> TrapFrame {
         TrapFrame {
             r: [0; 13],
@@ -161,6 +176,53 @@ pub fn sched_build_context(
     Some(context as usize)
 }
 
+/// Build the initial kernel trampoline frame for an arm32 user task. The
+/// trampoline drops to USR with user interrupts masked; the idle kernel thread
+/// receives timer interrupts. User-mode timer preemption on arm32 is not yet
+/// part of this slice.
+#[cfg(feature = "task-smoke")]
+pub fn sched_build_user_context(
+    _thread_id: usize,
+    user_entry: u64,
+    user_stack: u64,
+    stack_top: u64,
+) -> Option<usize> {
+    if core::mem::size_of::<TrapFrame>() as u32 != FRAME_SIZE
+        || stack_top < FRAME_SIZE as u64
+        || stack_top & 0xf != 0
+        || stack_top > u32::MAX as u64
+        || user_entry > u32::MAX as u64
+        || user_stack > u32::MAX as u64
+    {
+        return None;
+    }
+    let context = stack_top - FRAME_SIZE as u64;
+    let frame = TrapFrame::new_user_task(
+        arm32_user_task_trampoline as usize as u32,
+        user_entry as u32,
+        user_stack as u32,
+        stack_top as u32,
+    );
+    // SAFETY: the kernel stack was just allocated; the top frame area is unused
+    // and matches the assembly save/restore layout.
+    unsafe {
+        (context as *mut TrapFrame).write(frame);
+    }
+    Some(context as usize)
+}
+
+/// Activation is a no-op on arm32 for this slice; per-thread TSS-like state is
+/// not required because user tasks run with IRQ masked.
+#[cfg(feature = "task-smoke")]
+pub fn sched_activate(_stack_top: u64) {}
+
+/// Abandon the current SVC context and resume a saved frame.
+#[cfg(feature = "task-smoke")]
+pub fn sched_switch_to_frame(context: usize) -> ! {
+    // SAFETY: the context is a valid scheduler TrapFrame.
+    unsafe { arm32_scheduler_start(context as u32) }
+}
+
 /// Jump into the first thread's saved frame.
 pub fn sched_start_context(context: usize) -> ! {
     // SAFETY: the context is a valid saved TrapFrame.
@@ -177,6 +239,7 @@ pub fn sched_wait_for_interrupt() {
 
 extern "C" {
     fn arm32_thread_trampoline();
+    fn arm32_user_task_trampoline();
     fn arm32_scheduler_start(context: u32) -> !;
 }
 

@@ -108,24 +108,26 @@ Observed markers (QEMU/TCG, one vCPU):
 - User-task scheduling, blocking/wakeup, and fault-to-task-exit remain. No
   context-switch or timer-latency benchmark is claimed yet.
 
-## M2.5 user-task termination evidence (x86_64/arm64, 2026-12-16)
+## M2.5 user-task termination evidence (all four targets, 2026-12-16)
 
-- `make task-smoke`: on x86_64 and arm64, `funos: task starting`,
+- `make task-smoke`: on all four targets, `funos: task starting`,
   `funos-user: hello`, `funos: task exit code=42`, and `funos: task idle
   ticks=N`. The exit path immediately marks the user task dead and selects the
-  idle kernel thread; a timer tick is not required. Images are 38,296 bytes
-  (x86_64) and 111,088 bytes (arm64).
+  idle kernel thread; a timer tick is not required. Images are 37,732 bytes
+  (x86_32), 38,296 bytes (x86_64), 110,916 bytes (arm32), and 111,088 bytes
+  (arm64).
 - `make task-fault-smoke`: the user payload writes to its read-only code page;
   the kernel reports the data abort and write-protection fault, then
   `funos: task fault terminated` and `funos: task idle ticks=N`. The kernel
-  continues after the fault; images are 38,296 bytes (x86_64) and 111,088 bytes
-  (arm64).
+  continues after the fault; images are 37,732 bytes (x86_32), 38,296 bytes
+  (x86_64), 110,916 bytes (arm32), and 111,088 bytes (arm64).
 - `task-smoke` does not claim timer preemption: its payload can exit or fault
-  before the first 100 Hz tick; one x86_64 run happened to report one tick, an
-  arm64 run reported zero. Timer preemption remains covered by `sched-smoke`
-  (all four targets). These task slices use one active user address space;
-  per-thread address-space switching for multiple user tasks is not yet
-  claimed.
+  before the first 100 Hz tick; clean CI reported one tick on x86_32/x86_64 and
+  zero on arm32/arm64. Timer preemption remains covered by `sched-smoke` (all
+  four targets). arm32 user tasks have interrupts masked, so user-mode timer
+  preemption is not yet exercised there. These task slices use one active user
+  address space; per-thread address-space switching for multiple user tasks is
+  not yet claimed.
 
 ## Next metrics to add
 

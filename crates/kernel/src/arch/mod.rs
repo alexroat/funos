@@ -16,8 +16,12 @@ mod arm_serial;
 
 #[cfg(all(feature = "sched-smoke", target_arch = "arm"))]
 pub use arm32::run_sched_smoke;
+#[cfg(all(feature = "task-smoke", target_arch = "arm"))]
+pub use arm32::run_task_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "arm"))]
 pub use arm32::run_user_smoke;
+#[cfg(all(feature = "task-smoke", target_arch = "arm"))]
+pub use arm32::sched::{sched_activate, sched_build_user_context};
 #[cfg(all(feature = "sched-smoke", target_arch = "arm"))]
 pub use arm32::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
@@ -48,8 +52,12 @@ pub use arm64::{
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
 pub use x86_32::run_sched_smoke;
+#[cfg(all(feature = "task-smoke", target_arch = "x86"))]
+pub use x86_32::run_task_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86"))]
 pub use x86_32::run_user_smoke;
+#[cfg(all(feature = "task-smoke", target_arch = "x86"))]
+pub use x86_32::sched::{sched_activate, sched_build_user_context};
 #[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
 pub use x86_32::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,

@@ -11,12 +11,12 @@ M2.3 has working **user-mode slices on all four targets** under the feature-gate
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
 ring 3/EL0/USR, `write`/`exit` syscalls, and a handled write-protection fault.
 M2.4 has kernel threads, a host-tested scheduler, and feature-gated timer
-preemption on all four targets. M2.5/E is in progress: on arm64 and x86_64 a
+preemption on all four targets. M2.5/E is in progress: on all four targets a
 scheduled user task now exits or faults without halting the kernel, and the
-idle kernel thread continues. The same user-task termination is still pending
-on arm32 and x86_32; guard-page/invalid-pointer tests, TLB-shootdown interfaces,
-and per-CPU scheduler replication also remain. **The reference target for
-M3/M4a is arm64 QEMU virt** (ADR-0014); validation order is arm64 → x86_64 →
+idle kernel thread continues. Guard-page/invalid-pointer tests, TLB-shootdown
+interfaces, per-CPU scheduler replication, arm32 user-mode timer preemption, and
+per-thread address spaces for multiple user tasks remain. **The reference target
+for M3/M4a is arm64 QEMU virt** (ADR-0014); validation order is arm64 → x86_64 →
 arm32 → x86_32, while all four targets keep booting in CI. There is still no
 general init/ELF loader, capability, IPC, general interrupt framework, driver,
 filesystem, network, framebuffer, or POSIX layer. The local `make ci` gate is
@@ -26,25 +26,29 @@ start.
 ## M2.5: fault delivery and user-task termination (in progress)
 
 - arm64 creates a scheduled EL0 user task with a kernel stack and a full
-  816-byte trap frame (x0-x30, FP/SIMD, ELR/SPSR/SP_EL0). x86_64 does the same
-  with its 22-word ring-3 frame and programs the TSS RSP0 per thread through the
-  scheduler activation hook. `exit` and user faults call `terminate_current`,
-  which marks the task dead, immediately selects the next thread, and returns
-  the next frame to the shared trap restore path. A low-priority idle kernel
-  thread then continues.
+  816-byte trap frame (x0-x30, FP/SIMD, ELR/SPSR/SP_EL0). x86_64 and x86_32 use
+  their ring-3 frames (22/14 words) and program the per-thread TSS RSP0/ESP0
+  through the scheduler activation hook. arm32 enters USR through an SVC
+  trampoline with user interrupts masked, then terminates via the SVC/data-abort
+  path. `exit` and user faults call `terminate_current`, which marks the task
+  dead, immediately selects the next thread, and returns the next frame to the
+  shared trap restore path. A low-priority idle kernel thread then continues.
 - `make task-smoke` verifies `funos-user: hello`, `funos: task exit code=42`,
   and `funos: task idle`; `make task-fault-smoke` verifies the data-abort path
-  and `funos: task fault terminated` followed by idle. These run on arm64 and
-  x86_64; arm32 and x86_32 remain explicit, CI-visible skips.
-- The first slice uses one active user address space: TTBR0/CR3 is switched
-  once before starting the task and the idle thread runs under that root. On
-  x86_64 the per-thread TSS RSP0 is updated on each activation. Per-thread
-  address-space switching for multiple user tasks, stack/page reclamation, and
-  arm32/x86_32 task termination are still pending.
+  and `funos: task fault terminated` followed by idle. Both run on all four
+  targets.
+- The slice uses one active user address space: TTBR0/CR3 is switched once
+  before starting the task and the idle thread runs under that root. Per-thread
+  TSS RSP0/ESP0 is updated on x86_64/x86_32 activations. Per-thread
+  address-space switching for multiple user tasks and stack/page reclamation
+  remain. arm32 user tasks have interrupts masked; user-mode timer preemption on
+  arm32 is not yet implemented (kernel thread preemption remains in
+  `sched-smoke`).
 - Existing standalone `user-smoke`/`user-fault-smoke` paths remain as the
-  halt-on-exit/fault isolation tests. `sched-smoke` remains the timer
-  preemption test; `task-smoke` does not claim a timer tick because the payload
-  may exit before the first tick.
+  halt-on-exit/fault isolation tests. `sched-smoke` remains the timer preemption
+  test; `task-smoke` does not claim a timer tick because the payload may exit
+  before the first tick. x86_64/x86_32 reported one tick in clean CI, while
+  arm32/arm64 reported zero.
 
 ## M2.4: kernel threads, scheduler, and timer (complete 2026-12-16)
 
@@ -220,7 +224,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 81 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, and `sched-smoke`, x86_64/arm64 `task-smoke` and `task-fault-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 84 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, and `task-fault-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -228,8 +232,8 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 | `make user-smoke` | all four feature images print `funos: user guards=ok`, `funos-user: hello`, and `funos: user exit code=42` after entering user mode |
 | `make user-fault-smoke` | all four feature images write to a read-only user code page; the kernel reports a user fault, `funos: user write-protection fault`, and `funos: user fault handled` |
 | `make sched-smoke` | all four feature images print `sched worker=2`, `sched preempt ok`, and `sched idle ticks=N` with N>0; the idle thread runs only after both workers exit |
-| `make task-smoke` | x86_64/arm64 feature images print `task starting`, user hello, `task exit code=42`, and `task idle ticks=N`; the kernel continues after the user task dies |
-| `make task-fault-smoke` | x86_64/arm64 feature images fault, print `user write-protection fault`, `task fault terminated`, and `task idle ticks=N`; the kernel continues after the user fault |
+| `make task-smoke` | all four feature images print `task starting`, user hello, `task exit code=42`, and `task idle ticks=N`; the kernel continues after the user task dies |
+| `make task-fault-smoke` | all four feature images fault, print `user write-protection fault`, `task fault terminated`, and `task idle ticks=N`; the kernel continues after the user fault |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -272,13 +276,13 @@ Observed boot-info evidence per target:
   filesystem, network, framebuffer, or POSIX layer. The kernel is still not a
   usable OS.
 - Kernel threads and timer preemption exist in the feature-gated `sched-smoke`
-  path on all four targets. x86_64 and arm64 additionally have scheduled
-  user-task termination for exit/fault; arm32 and x86_32 still halt on user
-  exit/fault. Multiple user address spaces are not switched per thread yet, and
-  task stacks/pages are not reclaimed. There is no KPTI or multi-process
-  isolation test yet. The 32-bit direct-map restriction and frame reservation
-  from ADR-0011 are implemented. Invalid user pointers and an actual guard-page
-  fault test remain for increment E.
+  path on all four targets. All four now have scheduled user-task termination
+  for exit/fault. arm32 user tasks run with interrupts masked; user-mode timer
+  preemption on arm32 is not yet implemented. Multiple user address spaces are
+  not switched per thread yet, and task stacks/pages are not reclaimed. There is
+  no KPTI or multi-process isolation test yet. The 32-bit direct-map restriction
+  and frame reservation from ADR-0011 are implemented. Invalid user pointers and
+  an actual guard-page fault test remain for increment E.
 - Direct-map caveats: x86_64 maps all 4 GiB identity (including non-RAM
   regions) as supervisor RW/NX, so MMIO cacheability must be revisited before
   kernel or driver use. x86_32 maps below 3 GiB and ARM maps usable RAM below
@@ -335,13 +339,13 @@ x86_64 is second, arm32 third, x86_32 last. All four targets remain bootable
 and tested, and feature skips stay explicit.
 
 M2 increment D (kernel threads, scheduler, and timer) is complete on all four
-targets. Increment E has user-task termination on arm64 and x86_64: `exit` and
-user faults terminate the task and continue with idle. Port the same slice to
-arm32 and x86_32, and add per-thread address-space switching for multiple user
-tasks. The remaining E work is invalid-user-pointer and guard-page fault tests,
-capability-minimal syscall validation, TLB-shootdown interfaces, stress tests,
-and final M2 evidence. The M2 acceptance gate is security first (ADR-0005); no
-new service work should outrun it. After M3 (including the first text shell),
+targets. Increment E has user-task termination on all four targets: `exit` and
+user faults terminate the task and continue with idle. Next add per-thread
+address-space switching for multiple user tasks and arm32 user-mode timer
+preemption. The remaining E work is invalid-user-pointer and guard-page fault
+tests, capability-minimal syscall validation, TLB-shootdown interfaces, stress
+tests, and final M2 evidence. The M2 acceptance gate is security first
+(ADR-0005); no new service work should outrun it. After M3 (including the first text shell),
 the M3.5 SMP gate must pass before M4 device services.
 
 ## Evidence log
@@ -390,3 +394,4 @@ the M3.5 SMP gate must pass before M4 device services.
   and `user-fault-smoke`.
 - 2026-12-16: M2.5 arm64 slice: scheduled EL0 user task, full sync trap frame, `exit`/data-abort termination, immediate handoff to idle, and task-smoke/task-fault-smoke markers. Clean-tree `make ci` passed in 79 s with 30 host tests.
 - 2026-12-16: M2.5 x86_64 slice: scheduled ring-3 user task, per-thread TSS RSP0 activation, `int 0x80` exit/fault termination, and idle continuation. Task smokes now cover x86_64 and arm64; clean-tree `make ci` passed in 81 s with 30 host tests.
+- 2026-12-16: M2.5 arm32 slice: SVC trampoline to USR with masked user interrupts, task exit/data-abort termination, immediate handoff to idle, and task-smoke/task-fault-smoke markers. x86_32 slice: 14-word ring-3 frame, per-thread TSS ESP0, exit/fault termination. Clean-tree `make ci` passed in 84 s with 30 host tests; `task-smoke` and `task-fault-smoke` now cover all four targets.

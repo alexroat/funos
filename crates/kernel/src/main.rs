@@ -136,7 +136,12 @@ fn kernel_main(info: BootInfo) -> ! {
     {
         #[cfg(all(
             feature = "task-smoke",
-            any(target_arch = "aarch64", target_arch = "x86_64")
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64"
+            )
         ))]
         arch::run_task_smoke();
 

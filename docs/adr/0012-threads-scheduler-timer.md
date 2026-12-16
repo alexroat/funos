@@ -89,15 +89,17 @@ correctness environment, not a performance baseline.
 
 ## Implementation note (M2.5)
 
-arm64 and x86_64 now place user tasks in the same scheduler. A full user sync
-trap frame is shared with kernel/IRQ frames (816 bytes on arm64, the existing
-22-word frame on x86_64). `exit` and user faults call `terminate_current`, mark
-the task dead, and reschedule immediately instead of halting. x86_64 programs
-the per-thread TSS RSP0 from the scheduler activation hook. This first slice
-switches TTBR0/CR3 once to the single user address space; per-thread
-address-space switching for multiple user tasks and stack/page reclamation
-remain. The standalone user smoke tests still use the halt path; `task-smoke`
-and `task-fault-smoke` cover x86_64 and arm64.
+all four targets now place user tasks in the same scheduler. User trap frames
+are shared with kernel/IRQ frames (816 bytes on arm64, 22/14 words on
+x86_64/x86_32). arm32 starts a task through an SVC trampoline that enters USR
+with user interrupts masked. `exit` and user faults call `terminate_current`,
+mark the task dead, and reschedule immediately instead of halting. x86_64/x86_32
+program the per-thread TSS RSP0/ESP0 from the scheduler activation hook. This
+slice switches TTBR0/CR3 once to the single user address space; per-thread
+address-space switching for multiple user tasks, arm32 user-mode timer
+preemption, and stack/page reclamation remain. The standalone user smoke tests
+still use the halt path; `task-smoke` and `task-fault-smoke` cover all four
+targets.
 
 ## Consequences
 
@@ -116,8 +118,9 @@ and `task-fault-smoke` cover x86_64 and arm64.
   IRQ-safe lock discipline. A timer masked by a spinlock delay is a
   correctness bug, not a performance optimization.
 - QEMU PIT and generic-timer ticks are not evidence of real-time behavior.
-  All four targets now pass timer preemption smoke, but user-task scheduling,
-  task termination, blocking/wakeup, and fault-to-task-exit remain open work.
+  All four targets now pass timer preemption smoke and user exit/fault-to-idle
+  task termination. Blocking/wakeup, multiple user-task address spaces, arm32
+  user-mode timer preemption, and task stack/page reclamation remain open work.
 - The GIC group/PPI configuration in the current ARM bring-up is specific to
   QEMU direct boot. Real firmware/platform data must provide the interrupt
   group, routing, and timer PPI.

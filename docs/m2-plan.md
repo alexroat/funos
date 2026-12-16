@@ -2,7 +2,7 @@
 
 Status: in progress (started 2026-12-16); increments A, B, C, and D are
 complete on all four targets. Increment E (fault delivery and hardening) is in
-progress with user-task termination slices on arm64 and x86_64. This is the
+progress with user-task termination slices on all four targets. This is the
 working plan for the kernel core and security-boundary milestone. M0/M1 are
 complete; M2 is not.
 
@@ -101,8 +101,8 @@ require it; the acceptance above does not.
 - QEMU: existing four smoke tests, plus W^X self-check, user-mode hello/exit,
   user write-to-readonly fault containment, scheduler/timer preemption, and
   user-task termination tests. All-target hello/exit, read-only write-fault,
-  timer preemption, and idle markers pass; arm64 task exit/fault termination
-  passes; multi-task address-space switching and arm32/x86_32 task termination
+  timer preemption, and idle markers pass; task exit/fault termination passes on
+  all four; multi-task address-space switching and arm32 user-mode preemption
   remain.
 - Advisory metrics: physical memory reserved/free at boot, page-table memory,
   syscall/context-switch counts once syscalls exist. QEMU/TCG timings are not
@@ -161,3 +161,4 @@ require it; the acceptance above does not.
 - 2026-12-16: M2 hardening follow-up: BootInfo memory-map/module truncation is now signalled and boot aborts with a marker instead of silently dropping entries; host tests cover the flags. Proposed ADR-0013 records M3 constraints for thread identity, capability handles, object refcounts, and errors. No scheduler refactor was started.
 - 2026-12-16: M2.5 arm64 slice: user EL0 task scheduling with full sync trap frame, `exit`/fault termination, and immediate handoff to idle. Clean-tree `make ci` passed in 79 s with 30 host tests. Other targets still halt on user exit/fault.
 - 2026-12-16: M2.5 x86_64 slice: scheduled ring-3 task, per-thread TSS RSP0, exit/fault termination, and idle continuation; task smokes now cover x86_64 and arm64. Clean-tree `make ci` in 81 s with 30 host tests.
+- 2026-12-16: M2.5 arm32/x86_32 slices: arm32 SVC→USR trampoline and x86_32 ring-3 frame/TSS ESP0, with exit/fault termination and idle continuation. `task-smoke`/`task-fault-smoke` now cover all four targets; clean-tree `make ci` passed in 84 s with 30 host tests.
