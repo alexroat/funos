@@ -5,16 +5,15 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1 complete; M2 in progress (M2.1/M2.2 done; M2.3
-x86_32/x86_64 slices).** All four targets boot headless QEMU to a serial boot
-summary, the smoke tests pass, and the panic path is tested. M2.2 installs W^X
-kernel page tables on all four targets. M2.3 has feature-gated x86_32 and x86_64
-ring-3 test paths with per-process page tables, guard pages, `write`/`exit`
-syscalls, and a handled write-protection fault; arm32 and arm64 still lack user
-mode. There is still **no general init/ELF loader, scheduler, IPC, filesystem,
-networking, or framebuffer yet**. See [docs/status.md](docs/status.md) and
-[docs/m2-plan.md](docs/m2-plan.md) for the exact verified state and next
-increments.
+**Current status: M0/M1 complete; M2 in progress (M2.1/M2.2/M2.3 done).** All
+four targets boot headless QEMU to a serial boot summary, the smoke tests pass,
+and the panic path is tested. M2.2 installs W^X kernel page tables on all four
+targets. M2.3 has feature-gated user-mode test paths on all four targets with
+per-process page tables, guard pages, `write`/`exit` syscalls, and a handled
+write-protection fault. There is still **no general init/ELF loader, scheduler,
+IPC, filesystem, networking, or framebuffer yet**. See
+[docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
+exact verified state and next increments.
 
 ## Try it
 
@@ -68,11 +67,11 @@ console is the way to observe a boot.
 
 | Command | What it does |
 | --- | --- |
-| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, x86_32/x86_64 user/fault smoke tests, runner self-test, size check |
+| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, all-target user/fault smoke tests, runner self-test, size check |
 | `make smoke-panic` | builds test-only images that panic after the boot summary and checks the shared panic handler on all four targets |
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
-| `make user-smoke` | x86_32/x86_64 feature images enter ring 3, print `funos-user: hello`, and exit with code 42 |
-| `make user-fault-smoke` | x86_32/x86_64 feature images write to their read-only code page; the kernel handles the resulting #PF |
+| `make user-smoke` | all four feature images enter user mode, print `funos-user: hello`, and exit with code 42 |
+| `make user-fault-smoke` | all four feature images write to their read-only code page; the kernel handles the resulting fault |
 | `make test-host` | pure `funos-abi` and `funos-kernel-core` host tests |
 | `make fmt` / `make fmt-check` | format / verify formatting |
 | `make size-check` | enforce the 256 KiB stripped-kernel budget |
@@ -96,27 +95,28 @@ console is the way to observe a boot.
   are self-checked before the switch; every target prints `funos: mmu=wx`.
   ARM32's 16 KiB L1 table uses the new contiguous aligned allocation primitive.
   See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
-- M2.3 x86_32/x86_64 slices (feature-gated): per-process PML4/PAE roots, 1 GiB
-  user windows with guard pages (1 TiB on x86_64, 3-4 GiB on x86_32), ring-3
-  entry via GDT/TSS/IDT, `int 0x80` write and exit syscalls, user-pointer
-  validation, and a handled read-only write #PF. The 32-bit kernel direct map
-  stops below 3 GiB and 3-4 GiB physical frames are reserved. See
-  [ADR-0011](docs/adr/0011-user-address-space.md). arm32 and arm64 do not yet
-  have user mode.
+- M2.3 all four user-mode slices (feature-gated): private PML4/PAE/arm64-L0/
+  arm32-L1 roots, 1 GiB user windows with guard pages, ring-3/EL0/USR entry,
+  `write` and `exit` syscalls, user-pointer validation, and a handled read-only
+  data fault. x86 uses GDT/TSS/IDT and `int 0x80`; arm64 uses VBAR_EL1, EL0
+  `eret`, `svc #0`, and FP/SIMD preservation; arm32 uses VBAR, a banked
+  SVC/ABT entry path, and `svc #0`. The 32-bit kernel direct map stops below
+  3 GiB and 3-4 GiB physical frames are reserved. See
+  [ADR-0011](docs/adr/0011-user-address-space.md).
 - QEMU runner/smoke harness in `tools/qemu.py`; Makefile and CI skeleton.
 
-Not implemented yet: user mode on arm32/arm64 and a general init/ELF loader
-(the x86_32/x86_64 paths are feature-gated tests), kernel objects/capabilities,
-scheduler, interrupts, drivers, filesystems, network, framebuffer, POSIX/libc,
-C/C++ toolchain, SMP, audio.
+Not implemented yet: a general init/ELF loader (all four user-mode paths are
+feature-gated tests), kernel objects/capabilities, scheduler, interrupts,
+drivers, filesystems, network, framebuffer, POSIX/libc, C/C++ toolchain, SMP,
+audio.
 
 ## Direction
 
 - **Security and performance are gates** from M2 onward (W^X, isolation, fault
   containment; measured IPC/copy/context-switch costs). M2.2 replaces the M1
-  bootstrap maps with kernel W^X; M2.3 has x86_32/x86_64 user-mode slices with
-  per-process page tables and a handled permission fault. User mode on arm32 and
-  arm64, guard-page fault tests, and task termination are next. See
+  bootstrap maps with kernel W^X; M2.3 has user-mode slices on all four targets
+  with per-process page tables and handled permission faults. Guard-page fault
+  tests and scheduler-driven task termination are next. See
   [ADR-0005](docs/adr/0005-performance-and-security.md),
   [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md), and
   [ADR-0011](docs/adr/0011-user-address-space.md).

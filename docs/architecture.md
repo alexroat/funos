@@ -40,11 +40,11 @@ Correctness comes first; security is the next gate and performance is measured,
 not assumed (ADR-0005). M1 deliberately had no user mode and used temporary
 identity mappings (x86) or an MMU-off boot (ARM); those remain only as early
 boot windows. M2.2 installs W^X kernel mappings before `boot OK`, with a
-boot-time page-table self-check. M2.3 adds x86_32/x86_64 user-mode slices with
-per-process page tables, guard pages, and a handled user permission fault. User
-mode on arm32 and arm64, task termination, and full user/kernel isolation
-remain. Capability checks, pointer and length validation, and "no kernel panic
-on user input" apply to every later interface.
+boot-time page-table self-check. M2.3 adds user-mode slices on all four targets
+with per-process page tables, guard pages, and handled user permission faults.
+Task termination and full user/kernel isolation remain. Capability checks,
+pointer and length validation, and "no kernel panic on user input" apply to
+every later interface.
 
 The data path is designed for few context switches and copies: small control
 messages inline, bulk data through shared-memory rings, coalesced IRQ
@@ -101,10 +101,10 @@ short descriptors (no LPAE), a 16 KiB aligned first-level table from the
 contiguous aligned frame allocator, 1 MiB RAM sections, a split kernel section,
 and a Device UART section. Every target self-checks leaf permissions and prints
 `funos: mmu=wx`. The bootstrap mapping remains only as an early-boot window; the
-kernel is supervisor-mapped. M2.3 adds feature-gated x86_32/x86_64 user-mode
-slices; arm32, arm64, and the scheduler/task model are still pending.
+kernel is supervisor-mapped. M2.3 adds feature-gated user-mode slices on all
+four targets; the scheduler/task model is still pending.
 
-## User address spaces (M2.3, x86_32/x86_64 slices)
+## User address spaces (M2.3, all four target slices)
 
 ADR-0011 fixes a 1 GiB per-process user window at 1 TiB on 64-bit targets and
 at 3 GiB on 32-bit targets. The window's first and last pages are unmapped
@@ -113,17 +113,23 @@ supervisor-only in every process root. On 32-bit targets the identity direct map
 is restricted below 3 GiB and physical frames in 3-4 GiB are reserved.
 
 The implemented x86_64 slice creates a private PML4 root, copies the supervisor
-kernel mappings, and uses PML4 entry 2 for the user branch. The implemented
-x86_32 slice
+kernel mappings, and uses PML4 entry 2 for the user branch. The x86_32 slice
 builds a private PAE root, copies kernel PDPT entries 0-2, and uses PDPT entry 3
-for the user branch. Both install a GDT, TSS, and IDT, enter ring 3 with
-`iretq`/`iret`, and handle `int 0x80` for the initial `write` and `exit`
-syscalls. User memory is validated against the active page tables before a
-kernel copy. The test harness uses a feature-gated embedded payload; normal
-kernels do not run user mode yet. A user write to a read-only code page is caught
-as #PF and reported by the kernel; the test path currently halts after exit or
-fault. arm64 and arm32 user-mode paths, guard-page fault delivery,
-invalid-pointer tests, and task termination are still pending.
+for the user branch. The arm64 slice creates a private L0 root, keeps the
+supervisor kernel mappings in L0 entry 0, and uses TTBR0/L0 entry 2 for the
+user window; it installs a vector table at VBAR_EL1, enters EL0 with `eret`,
+handles lower-EL synchronous exceptions (including `svc #0`), and saves/
+restores x0-x30 plus FP/SIMD state. The arm32 slice creates a 16 KiB-aligned
+L1 root, clears the 3-4 GiB window, installs a 32-byte vector table at VBAR,
+enters USR mode via SPSR/LR, handles `svc #0` with banked SP/LR, and handles
+data aborts by switching from Abort mode to SVC before touching a stack. x86
+uses GDT/TSS/IDT and `int 0x80`; arm blocks use `svc #0`. User memory is
+validated against the active page tables before a kernel copy. The test harness
+uses a feature-gated embedded payload; normal kernels do not run user mode yet.
+A user write to a read-only code page is caught as #PF/data abort and reported
+by the kernel; the test path currently halts after exit or fault. Guard-page
+fault delivery, invalid-pointer tests, and scheduler-driven task termination are
+still pending.
 
 ## Execution model
 
@@ -206,10 +212,10 @@ Boot protocols:
 The x86_64 image enters long mode in early assembly after setting up identity
 page tables sufficient for the early kernel, then switches to the M2.2 W^X
 tables. ARM images enter with the MMU off and install their stage-1 mappings
-before `boot OK`. Kernel W^X is enforced on all four targets. A feature-gated
-x86_64 test enters ring 3 with per-process mappings and guard pages; the other
-targets still lack user mode, and there is no general process/scheduler model
-yet. The QEMU direct-boot paths are test handoffs; Multiboot2 remains the
+before `boot OK`. Kernel W^X is enforced on all four targets. Feature-gated
+tests enter ring 3/EL0/USR with per-process mappings and guard pages on every
+target; there is no general process/scheduler model yet. The QEMU direct-boot
+paths are test handoffs; Multiboot2 remains the
 primary x86 bootloader contract, and no QEMU-only device is part of the kernel
 boundary.
 

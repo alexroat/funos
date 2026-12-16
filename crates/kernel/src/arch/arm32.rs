@@ -7,6 +7,8 @@
 use funos_abi::Arch;
 
 mod mmu;
+#[cfg(feature = "user-smoke")]
+mod user;
 
 core::arch::global_asm!(
     r#"
@@ -54,6 +56,12 @@ pub extern "C" fn funos_boot(dtb: u32) -> ! {
 /// Replace the MMU-off boot view with the W^X kernel mapping.
 pub fn protect_kernel_memory(info: &funos_abi::BootInfo) {
     mmu::enable_kernel_wx(info);
+}
+
+/// M2.3 feature-gated user-mode smoke path. Called after boot OK.
+#[cfg(feature = "user-smoke")]
+pub fn run_user_smoke() {
+    user::run();
 }
 
 pub use super::arm_serial::{halt_forever, serial_init, serial_putc};

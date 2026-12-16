@@ -13,9 +13,13 @@
 //! now; TTBR1 is disabled (EPD1).
 
 use core::arch::asm;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use funos_abi::{BootInfo, MemoryKind};
 use funos_kernel_core::alloc::MAX_PHYS_BYTES;
+
+#[cfg(feature = "user-smoke")]
+use funos_abi::{user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64};
 
 const PAGE_SIZE_U64: u64 = 4096;
 const TWO_MIB: u64 = 2 * 1024 * 1024;
@@ -34,6 +38,17 @@ const AP_RO_EL1: u64 = 0b10 << 6;
 const AP_MASK: u64 = 0b11 << 6;
 const PXN: u64 = 1 << 53;
 const UXN: u64 = 1 << 54;
+
+#[cfg(feature = "user-smoke")]
+const AP_USER_RW: u64 = 0b01 << 6;
+#[cfg(feature = "user-smoke")]
+const AP_USER_RO: u64 = 0b11 << 6;
+#[cfg(feature = "user-smoke")]
+const ADDRESS_MASK: u64 = 0x0000_ffff_ffff_f000;
+#[cfg(feature = "user-smoke")]
+const USER_L0_INDEX: usize = ((USER_SPACE_BASE_64 >> 39) & 0x1ff) as usize;
+
+static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
 
 // TCR_EL1: 48-bit TTBR0 VA, 4 KiB granule, inner-shareable WB/WA walks,
 // TTBR1 walks disabled (EPD1=1). IPS is filled from ID_AA64MMFR0_EL1.
@@ -449,7 +464,183 @@ pub fn enable_kernel_wx(info: &BootInfo) {
 
     check_direct_map(&page_directories);
 
+    KERNEL_ROOT.store(l0, Ordering::Release);
+
     let ips = physical_address_limit();
     enable_mmu(l0, ips);
     crate::console::print(format_args!("funos: mmu=wx\n"));
+}
+
+/// A private user address space. TTBR0 keeps the supervisor kernel mappings
+/// and adds a private user subtree in L0 entry 2.
+#[cfg(feature = "user-smoke")]
+pub struct UserAddressSpace {
+    root: u64,
+}
+
+#[cfg(feature = "user-smoke")]
+impl UserAddressSpace {
+    pub fn new() -> Option<UserAddressSpace> {
+        let kernel_root = KERNEL_ROOT.load(Ordering::Acquire);
+        if kernel_root == 0 {
+            return None;
+        }
+        let root = alloc_page();
+        let mut index = 0usize;
+        while index < ENTRIES_PER_TABLE {
+            write_entry(root, index, read_entry(kernel_root, index));
+            index += 1;
+        }
+        write_entry(root, USER_L0_INDEX, 0);
+        Some(UserAddressSpace { root })
+    }
+
+    pub fn root(&self) -> u64 {
+        self.root
+    }
+
+    /// Map one 4 KiB user page. Guard pages, non-user addresses, overlapping
+    /// mappings, and non-page-aligned arguments are rejected.
+    pub fn map_page(&mut self, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
+        if vaddr < USER_SPACE_BASE_64
+            || vaddr >= USER_SPACE_END_64
+            || vaddr % USER_PAGE_SIZE != 0
+            || paddr % USER_PAGE_SIZE != 0
+            || paddr >= MAX_PHYS_BYTES
+            || user_guard_page_64(vaddr)
+        {
+            return false;
+        }
+        if ((vaddr >> 39) & 0x1ff) as usize != USER_L0_INDEX {
+            return false;
+        }
+        let l1_index = ((vaddr >> 30) & 0x1ff) as usize;
+        let l2_index = ((vaddr >> 21) & 0x1ff) as usize;
+        let l3_index = ((vaddr >> 12) & 0x1ff) as usize;
+
+        let mut table = self.root;
+        let indices = [USER_L0_INDEX, l1_index, l2_index];
+        let mut depth = 0usize;
+        while depth < indices.len() {
+            match next_user_table(table, indices[depth]) {
+                Some(next) => {
+                    table = next;
+                    depth += 1;
+                }
+                None => return false,
+            }
+        }
+        if read_entry(table, l3_index) & DESC_PAGE != 0 {
+            return false;
+        }
+        let mut flags = DESC_PAGE | ATTR_NORMAL | SH_INNER | AF | PXN;
+        if writable {
+            flags |= AP_USER_RW;
+        } else {
+            flags |= AP_USER_RO;
+        }
+        if executable {
+            // EL0 execute permission; kernel execute is already disabled by PXN.
+        } else {
+            flags |= UXN;
+        }
+        write_entry(table, l3_index, paddr | flags);
+        true
+    }
+
+    pub fn page_present(&self, vaddr: u64) -> bool {
+        user_page_present(self.root, vaddr)
+    }
+}
+
+#[cfg(feature = "user-smoke")]
+fn next_user_table(table: u64, index: usize) -> Option<u64> {
+    let entry = read_entry(table, index);
+    if entry & 0b11 == DESC_TABLE {
+        return Some(entry & ADDRESS_MASK);
+    }
+    if entry & 0b11 != 0 {
+        return None;
+    }
+    let next = alloc_page();
+    write_entry(table, index, next | DESC_TABLE);
+    Some(next)
+}
+
+#[cfg(feature = "user-smoke")]
+fn user_page_present(root: u64, vaddr: u64) -> bool {
+    if vaddr < USER_SPACE_BASE_64 || vaddr >= USER_SPACE_END_64 || user_guard_page_64(vaddr) {
+        return false;
+    }
+    let l0_index = ((vaddr >> 39) & 0x1ff) as usize;
+    if l0_index != USER_L0_INDEX {
+        return false;
+    }
+    let l1_entry = read_entry(root, l0_index);
+    if l1_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l1 = l1_entry & ADDRESS_MASK;
+    let l2_entry = read_entry(l1, ((vaddr >> 30) & 0x1ff) as usize);
+    if l2_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l2 = l2_entry & ADDRESS_MASK;
+    let l3_entry = read_entry(l2, ((vaddr >> 21) & 0x1ff) as usize);
+    if l3_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l3 = l3_entry & ADDRESS_MASK;
+    let leaf = read_entry(l3, ((vaddr >> 12) & 0x1ff) as usize);
+    leaf & DESC_PAGE == DESC_PAGE && leaf & AF != 0 && leaf & (1 << 6) != 0
+}
+
+#[cfg(feature = "user-smoke")]
+fn current_root() -> u64 {
+    let root: u64;
+    // SAFETY: reading TTBR0_EL1 is a privileged, side-effect-free operation.
+    unsafe {
+        asm!(
+            "mrs {0}, ttbr0_el1",
+            out(reg) root,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    root & ADDRESS_MASK
+}
+
+/// Copy a byte range from the current user address space after validating
+/// every page. The caller must be running with the user address space active.
+#[cfg(feature = "user-smoke")]
+pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
+    if dst.is_empty() {
+        return true;
+    }
+    let len = dst.len() as u64;
+    let end = match src.checked_add(len) {
+        Some(end) => end,
+        None => return false,
+    };
+    if src < USER_SPACE_BASE_64 || end > USER_SPACE_END_64 {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut page = src & !(USER_PAGE_SIZE - 1);
+    let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+    while page < last {
+        if !user_page_present(root, page) {
+            return false;
+        }
+        page += USER_PAGE_SIZE;
+    }
+    // SAFETY: every page was verified present, user-accessible, and inside the
+    // user window; the current address space maps it and the kernel runs at
+    // EL1 with caches disabled in M2.3.
+    unsafe {
+        core::ptr::copy_nonoverlapping(src as *const u8, dst.as_mut_ptr(), dst.len());
+    }
+    true
 }

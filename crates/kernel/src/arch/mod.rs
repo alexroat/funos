@@ -14,8 +14,12 @@ mod arm64;
 #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
 mod arm_serial;
 
+#[cfg(all(feature = "user-smoke", target_arch = "arm"))]
+pub use arm32::run_user_smoke;
 #[cfg(target_arch = "arm")]
 pub use arm32::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
+#[cfg(all(feature = "user-smoke", target_arch = "aarch64"))]
+pub use arm64::run_user_smoke;
 #[cfg(target_arch = "aarch64")]
 pub use arm64::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
 #[cfg(all(feature = "user-smoke", target_arch = "x86"))]

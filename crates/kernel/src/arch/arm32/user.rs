@@ -1,0 +1,269 @@
+//! arm32 user-mode smoke path (M2.3, feature-gated).
+//!
+//! Mirrors the other bring-up slices: a private short-descriptor L1 table,
+//! independent user code/stack mappings, exception vectors, entry into USR
+//! mode, and the initial `svc #0` write/exit syscalls. It is not the final
+//! process/scheduler model.
+
+use core::arch::asm;
+
+use funos_abi::{
+    SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_32, USER_PAGE_SIZE, USER_SPACE_BASE_32,
+    USER_SPACE_END_32, USER_STACK_TOP_32,
+};
+
+use super::mmu;
+
+core::arch::global_asm!(include_str!("user.S"));
+
+const STACK_SIZE: usize = 16 * 1024;
+
+#[repr(align(16))]
+struct Stack([u8; STACK_SIZE]);
+
+static mut KERNEL_SVC_STACK: Stack = Stack([0; STACK_SIZE]);
+
+extern "C" {
+    static arm32_vectors: u8;
+    fn arm32_enter_user(root: u32, entry: u32, user_stack: u32, kernel_stack: u32);
+    #[cfg(not(feature = "user-fault-smoke"))]
+    static funos_user_smoke_start: u8;
+    #[cfg(not(feature = "user-fault-smoke"))]
+    static funos_user_smoke_end: u8;
+    #[cfg(feature = "user-fault-smoke")]
+    static funos_user_fault_start: u8;
+    #[cfg(feature = "user-fault-smoke")]
+    static funos_user_fault_end: u8;
+}
+
+fn kernel_stack_top() -> u32 {
+    // SAFETY: private boot static; only its address is used.
+    unsafe { core::ptr::addr_of_mut!(KERNEL_SVC_STACK) as usize as u32 + STACK_SIZE as u32 }
+}
+
+fn read_sctlr() -> u32 {
+    let value: u32;
+    // SAFETY: SCTLR is a privileged CP15 register.
+    unsafe {
+        asm!(
+            "mrc p15, 0, {0}, c1, c0, 0",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    value
+}
+
+fn write_sctlr(value: u32) {
+    // SAFETY: only SCTLR.V is changed by the caller while interrupts are off.
+    unsafe {
+        asm!(
+            "mcr p15, 0, {0}, c1, c0, 0",
+            in(reg) value,
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
+fn write_vbar(value: u32) {
+    // SAFETY: VBAR_EL1 equivalent (CP15 VBAR) selects the exception vectors.
+    unsafe {
+        asm!(
+            "mcr p15, 0, {0}, c12, c0, 0",
+            in(reg) value,
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
+fn install_vectors() {
+    // SAFETY: address of the 32-byte-aligned vector table; no reference is
+    // created.
+    let vectors = unsafe { core::ptr::addr_of!(arm32_vectors) } as usize as u32;
+    if vectors & 0x1f != 0 {
+        panic!("arm32: vector table is not 32-byte aligned");
+    }
+    // Use the normal vector base (VBAR) rather than the high-vector alias,
+    // which overlaps the user window at 0xFFFF0000.
+    write_sctlr(read_sctlr() & !(1 << 13));
+    write_vbar(vectors);
+    // SAFETY: architectural instruction-synchronization barrier.
+    unsafe {
+        asm!("isb", options(nostack));
+    }
+}
+
+fn read_dfsr() -> u32 {
+    let value: u32;
+    // SAFETY: DFSR is a privileged CP15 register.
+    unsafe {
+        asm!(
+            "mrc p15, 0, {0}, c5, c0, 0",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    value
+}
+
+fn read_dfar() -> u32 {
+    let value: u32;
+    // SAFETY: DFAR is a privileged CP15 register.
+    unsafe {
+        asm!(
+            "mrc p15, 0, {0}, c6, c0, 0",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    value
+}
+
+fn syscall_write(frame: &mut [u32]) {
+    let fd = frame[0];
+    let pointer = frame[1] as u64;
+    let length = frame[2];
+    if fd != 1 || length > 512 {
+        frame[0] = SYSCALL_ERROR as u32;
+        return;
+    }
+    let mut buffer = [0u8; 512];
+    let bytes = &mut buffer[..length as usize];
+    if !mmu::copy_from_user_current(pointer, bytes) {
+        frame[0] = SYSCALL_ERROR as u32;
+        return;
+    }
+    crate::console::write_bytes(bytes);
+    frame[0] = length;
+}
+
+fn syscall_dispatch(frame: &mut [u32]) {
+    match frame[7] {
+        SYSCALL_WRITE => syscall_write(frame),
+        SYSCALL_EXIT => {
+            let code = frame[0];
+            crate::console::print(format_args!("funos: user exit code={}\n", code));
+            crate::arch::halt_forever();
+        }
+        _ => frame[0] = SYSCALL_ERROR as u32,
+    }
+}
+
+/// Rust side of the SVC vector. The assembly handler saved r0-r12 and LR.
+#[no_mangle]
+pub extern "C" fn arm32_svc_dispatch(frame: *mut u32) {
+    // SAFETY: the SVC handler passes a pointer to the saved r0-r12/LR frame.
+    let frame = unsafe { core::slice::from_raw_parts_mut(frame, 14) };
+    syscall_dispatch(frame);
+}
+
+/// Rust side of the data-abort vector. The assembly handler switches from
+/// Abort mode to SVC before calling so the kernel has a valid stack.
+#[no_mangle]
+pub extern "C" fn arm32_data_abort_dispatch(abort_lr: u32, abort_spsr: u32) -> ! {
+    let dfsr = read_dfsr();
+    let dfar = read_dfar();
+    if abort_spsr & 0x1f == 0x10 {
+        crate::console::print(format_args!(
+            "funos: user exception dfsr={:#x} dfar={:#x} lr={:#x}\n",
+            dfsr, dfar, abort_lr
+        ));
+        if dfsr & (1 << 11) != 0 {
+            crate::console::print(format_args!("funos: user write-protection fault\n"));
+        }
+        crate::console::print(format_args!("funos: user fault handled\n"));
+    } else {
+        crate::console::print(format_args!(
+            "funos: kernel exception dfsr={:#x} dfar={:#x} lr={:#x}\n",
+            dfsr, dfar, abort_lr
+        ));
+    }
+    crate::arch::halt_forever()
+}
+
+/// Unhandled vectors (reset, undefined, prefetch abort, IRQ, FIQ, reserved).
+#[no_mangle]
+pub extern "C" fn arm32_unhandled_dispatch() -> ! {
+    crate::console::print(format_args!("funos: unhandled exception\n"));
+    crate::arch::halt_forever()
+}
+
+#[cfg(not(feature = "user-fault-smoke"))]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled hello payload within .rodata.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_smoke_start) as usize,
+            core::ptr::addr_of!(funos_user_smoke_end) as usize,
+        )
+    }
+}
+
+#[cfg(feature = "user-fault-smoke")]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled fault payload within .rodata.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_fault_start) as usize,
+            core::ptr::addr_of!(funos_user_fault_end) as usize,
+        )
+    }
+}
+
+fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
+    let (start, end) = payload_bounds();
+    if end <= start || end - start > USER_PAGE_SIZE as usize {
+        return false;
+    }
+    let length = end - start;
+    let code_frame = match crate::memory::alloc_zeroed_page() {
+        Some(frame) => frame,
+        None => return false,
+    };
+    let stack_frame = match crate::memory::alloc_zeroed_page() {
+        Some(frame) => frame,
+        None => return false,
+    };
+    // SAFETY: both frames are freshly allocated, zeroed, and identity mapped
+    // while the kernel root is active. Source and destination do not overlap.
+    unsafe {
+        core::ptr::copy_nonoverlapping(start as *const u8, code_frame as usize as *mut u8, length);
+    }
+    if !aspace.map_page(USER_CODE_32, code_frame, false, true) {
+        return false;
+    }
+    if !aspace.map_page(USER_STACK_TOP_32 - USER_PAGE_SIZE, stack_frame, true, false) {
+        return false;
+    }
+    if aspace.page_present(USER_SPACE_BASE_32)
+        || aspace.page_present(USER_SPACE_END_32 - USER_PAGE_SIZE)
+    {
+        return false;
+    }
+    true
+}
+
+/// Create the user address space and enter USR mode. Halt if the test returns.
+pub fn run() {
+    let mut aspace = match mmu::UserAddressSpace::new() {
+        Some(aspace) => aspace,
+        None => panic!("arm32: failed to create user address space"),
+    };
+    if !build_user_image(&mut aspace) {
+        panic!("arm32: failed to build user test image");
+    }
+    install_vectors();
+    crate::console::print(format_args!("funos: user guards=ok\n"));
+    crate::console::print(format_args!("funos: entering user mode\n"));
+    // SAFETY: the user L1 table, vectors, and kernel stack are ready; kernel
+    // mappings remain supervisor-only in the user root.
+    unsafe {
+        arm32_enter_user(
+            aspace.root(),
+            USER_CODE_32 as u32,
+            USER_STACK_TOP_32 as u32,
+            kernel_stack_top(),
+        );
+    }
+    crate::arch::halt_forever()
+}

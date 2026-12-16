@@ -14,9 +14,13 @@
 //! aligned allocation primitive in M2.2.
 
 use core::arch::asm;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use funos_abi::{BootInfo, MemoryKind, USER_SPACE_BASE_32};
 use funos_kernel_core::alloc::MAX_PHYS_BYTES;
+
+#[cfg(feature = "user-smoke")]
+use funos_abi::{user_guard_page_32, USER_PAGE_SIZE, USER_SPACE_END_32};
 
 const PAGE_SIZE_U32: u32 = 4096;
 const PAGE_SIZE_U64: u64 = PAGE_SIZE_U32 as u64;
@@ -45,6 +49,8 @@ const PAGE_XN: u32 = 1 << 0;
 const PAGE_B: u32 = 1 << 2;
 const PAGE_C: u32 = 1 << 3;
 const AP0_PAGE: u32 = 1 << 4;
+#[cfg(feature = "user-smoke")]
+const AP1_PAGE: u32 = 1 << 5;
 const TEX1_PAGE: u32 = 1 << 6;
 const AP2_PAGE: u32 = 1 << 9;
 const S_PAGE: u32 = 1 << 10;
@@ -53,6 +59,12 @@ const S_PAGE: u32 = 1 << 10;
 // 001 = privileged RW, user none; 101 = privileged RO, user none.
 const AP_PRIV_RW: u32 = 0b001;
 const AP_PRIV_RO: u32 = 0b101;
+#[cfg(feature = "user-smoke")]
+const USER_L1_INDEX: usize = (USER_SPACE_BASE_32 >> 20) as usize;
+#[cfg(feature = "user-smoke")]
+const PAGE_TABLE_ADDRESS_MASK: u32 = 0xFFFF_FC00;
+
+static KERNEL_ROOT: AtomicU32 = AtomicU32::new(0);
 
 // SCTLR bits.
 const SCTLR_A: u32 = 1 << 1;
@@ -496,6 +508,155 @@ pub fn enable_kernel_wx(info: &BootInfo) {
     }
 
     check_l1(l1, kernel_l2, kernel_section);
+    KERNEL_ROOT.store(l1, Ordering::Release);
     enable_mmu(l1);
     crate::console::print(format_args!("funos: mmu=wx\n"));
+}
+
+/// A private user address space in the 3-4 GiB window. The L1 table is the
+/// same 16 KiB, 16 KiB-aligned shape required by TTBCR.N = 0.
+#[cfg(feature = "user-smoke")]
+pub struct UserAddressSpace {
+    root: u32,
+}
+
+#[cfg(feature = "user-smoke")]
+impl UserAddressSpace {
+    pub fn new() -> Option<UserAddressSpace> {
+        let kernel_root = KERNEL_ROOT.load(Ordering::Acquire);
+        if kernel_root == 0 {
+            return None;
+        }
+        let root = crate::memory::alloc_zeroed_pages_aligned(4, 4)? as u32;
+        let mut index = 0usize;
+        while index < L1_ENTRIES {
+            write_entry(root, index, read_entry(kernel_root, index));
+            index += 1;
+        }
+        // The kernel direct map stops below 3 GiB; clear the user window
+        // explicitly so no callers can inherit a kernel section.
+        index = USER_L1_INDEX;
+        while index < L1_ENTRIES {
+            write_entry(root, index, 0);
+            index += 1;
+        }
+        Some(UserAddressSpace { root })
+    }
+
+    pub fn root(&self) -> u32 {
+        self.root
+    }
+
+    /// Map one 4 KiB user page in the private 3-4 GiB window.
+    pub fn map_page(&mut self, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
+        if vaddr < USER_SPACE_BASE_32 as u64
+            || vaddr >= USER_SPACE_END_32
+            || vaddr % USER_PAGE_SIZE != 0
+            || paddr % USER_PAGE_SIZE != 0
+            || paddr >= MAX_PHYS_BYTES
+            || user_guard_page_32(vaddr)
+        {
+            return false;
+        }
+        let l1_index = (vaddr >> 20) as usize;
+        if l1_index < USER_L1_INDEX || l1_index >= L1_ENTRIES {
+            return false;
+        }
+        let l1 = read_entry(self.root, l1_index);
+        let l2 = if l1 == 0 {
+            let table = alloc_page();
+            write_entry(self.root, l1_index, table | DESC_PAGE_TABLE);
+            table
+        } else if l1 & 0b11 == DESC_PAGE_TABLE {
+            l1 & PAGE_TABLE_ADDRESS_MASK
+        } else {
+            return false;
+        };
+        let l2_index = ((vaddr >> 12) & 0xff) as usize;
+        if read_entry(l2, l2_index) & DESC_SMALL_PAGE != 0 {
+            return false;
+        }
+        let mut flags =
+            DESC_SMALL_PAGE | PAGE_B | PAGE_C | AP0_PAGE | AP1_PAGE | TEX1_PAGE | S_PAGE;
+        if !writable {
+            // AP=111: privileged and user read-only. For writable data the
+            // AP0|AP1 bits already encode AP=011 (privileged and user RW).
+            flags |= AP2_PAGE;
+        }
+        if !executable {
+            flags |= PAGE_XN;
+        }
+        write_entry(l2, l2_index, (paddr as u32) | flags);
+        true
+    }
+
+    pub fn page_present(&self, vaddr: u64) -> bool {
+        user_page_present(self.root, vaddr)
+    }
+}
+
+#[cfg(feature = "user-smoke")]
+fn user_page_present(root: u32, vaddr: u64) -> bool {
+    if vaddr < USER_SPACE_BASE_32 as u64 || vaddr >= USER_SPACE_END_32 || user_guard_page_32(vaddr)
+    {
+        return false;
+    }
+    let l1_index = (vaddr >> 20) as usize;
+    if l1_index < USER_L1_INDEX || l1_index >= L1_ENTRIES {
+        return false;
+    }
+    let l1 = read_entry(root, l1_index);
+    if l1 & 0b11 != DESC_PAGE_TABLE {
+        return false;
+    }
+    let l2 = l1 & PAGE_TABLE_ADDRESS_MASK;
+    let leaf = read_entry(l2, ((vaddr >> 12) & 0xff) as usize);
+    leaf & DESC_SMALL_PAGE != 0 && (ap_bits(leaf, true) & 0b010) != 0
+}
+
+#[cfg(feature = "user-smoke")]
+fn current_root() -> u32 {
+    let root: u32;
+    // SAFETY: reading TTBR0 is a privileged, side-effect-free operation.
+    unsafe {
+        asm!(
+            "mrc p15, 0, {0}, c2, c0, 0",
+            out(reg) root,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    root & 0xFFFF_C000
+}
+
+#[cfg(feature = "user-smoke")]
+pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
+    if dst.is_empty() {
+        return true;
+    }
+    let len = dst.len() as u64;
+    let end = match src.checked_add(len) {
+        Some(end) => end,
+        None => return false,
+    };
+    if src < USER_SPACE_BASE_32 as u64 || end > USER_SPACE_END_32 {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut page = src & !(USER_PAGE_SIZE - 1);
+    let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+    while page < last {
+        if !user_page_present(root, page) {
+            return false;
+        }
+        page += USER_PAGE_SIZE;
+    }
+    // SAFETY: every page was verified present, user-accessible, and inside the
+    // user window; the kernel's direct mapping makes the copy addressable.
+    unsafe {
+        core::ptr::copy_nonoverlapping(src as *const u8, dst.as_mut_ptr(), dst.len());
+    }
+    true
 }

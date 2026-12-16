@@ -1,0 +1,217 @@
+/* arm64 exception vectors, EL0 entry, and embedded test payloads.
+ * This is project code; see docs/adr/0011-user-address-space.md. */
+
+.section .text, "ax"
+
+.balign 2048
+.global arm64_vectors
+arm64_vectors:
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_sync_lower_a64
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x80
+    b arm64_unhandled
+    .balign 0x800
+
+.global arm64_enter_user
+.type arm64_enter_user, %function
+arm64_enter_user:
+    msr daifset, #0xf
+    msr ttbr0_el1, x0
+    dsb ish
+    tlbi vmalle1
+    dsb sy
+    isb
+    mov x4, x1
+    mov x5, x2
+    mov x6, x3
+    msr spsel, #1
+    mov sp, x6
+    msr sp_el0, x5
+    msr elr_el1, x4
+    mov x7, #0x3c0
+    msr spsr_el1, x7
+    mov x0, xzr
+    mov x1, xzr
+    mov x2, xzr
+    mov x3, xzr
+    mov x4, xzr
+    mov x5, xzr
+    mov x6, xzr
+    mov x7, xzr
+    mov x8, xzr
+    mov x9, xzr
+    mov x10, xzr
+    mov x11, xzr
+    mov x12, xzr
+    mov x13, xzr
+    mov x14, xzr
+    mov x15, xzr
+    mov x16, xzr
+    mov x17, xzr
+    mov x18, xzr
+    mov x19, xzr
+    mov x20, xzr
+    mov x21, xzr
+    mov x22, xzr
+    mov x23, xzr
+    mov x24, xzr
+    mov x25, xzr
+    mov x26, xzr
+    mov x27, xzr
+    mov x28, xzr
+    mov x29, xzr
+    mov x30, xzr
+    eret
+.size arm64_enter_user, . - arm64_enter_user
+
+.balign 4
+.global arm64_unhandled
+arm64_unhandled:
+    bl arm64_unhandled_dispatch
+1:
+    wfi
+    b 1b
+
+.balign 4
+arm64_sync_lower_a64:
+    msr daifset, #0xf
+    sub sp, sp, #800
+    stp x0, x1, [sp, #0]
+    stp x2, x3, [sp, #16]
+    stp x4, x5, [sp, #32]
+    stp x6, x7, [sp, #48]
+    stp x8, x9, [sp, #64]
+    stp x10, x11, [sp, #80]
+    stp x12, x13, [sp, #96]
+    stp x14, x15, [sp, #112]
+    stp x16, x17, [sp, #128]
+    stp x18, x19, [sp, #144]
+    stp x20, x21, [sp, #160]
+    stp x22, x23, [sp, #176]
+    stp x24, x25, [sp, #192]
+    stp x26, x27, [sp, #208]
+    stp x28, x29, [sp, #224]
+    str x30, [sp, #240]
+    mrs x0, fpcr
+    mrs x1, fpsr
+    str x0, [sp, #248]
+    str x1, [sp, #256]
+    stp q0, q1, [sp, #272]
+    stp q2, q3, [sp, #304]
+    stp q4, q5, [sp, #336]
+    stp q6, q7, [sp, #368]
+    stp q8, q9, [sp, #400]
+    stp q10, q11, [sp, #432]
+    stp q12, q13, [sp, #464]
+    stp q14, q15, [sp, #496]
+    stp q16, q17, [sp, #528]
+    stp q18, q19, [sp, #560]
+    stp q20, q21, [sp, #592]
+    stp q22, q23, [sp, #624]
+    stp q24, q25, [sp, #656]
+    stp q26, q27, [sp, #688]
+    stp q28, q29, [sp, #720]
+    stp q30, q31, [sp, #752]
+    mov x0, sp
+    bl arm64_sync_dispatch
+    ldr x0, [sp, #248]
+    ldr x1, [sp, #256]
+    msr fpcr, x0
+    msr fpsr, x1
+    ldp q0, q1, [sp, #272]
+    ldp q2, q3, [sp, #304]
+    ldp q4, q5, [sp, #336]
+    ldp q6, q7, [sp, #368]
+    ldp q8, q9, [sp, #400]
+    ldp q10, q11, [sp, #432]
+    ldp q12, q13, [sp, #464]
+    ldp q14, q15, [sp, #496]
+    ldp q16, q17, [sp, #528]
+    ldp q18, q19, [sp, #560]
+    ldp q20, q21, [sp, #592]
+    ldp q22, q23, [sp, #624]
+    ldp q24, q25, [sp, #656]
+    ldp q26, q27, [sp, #688]
+    ldp q28, q29, [sp, #720]
+    ldp q30, q31, [sp, #752]
+    ldp x0, x1, [sp, #0]
+    ldp x2, x3, [sp, #16]
+    ldp x4, x5, [sp, #32]
+    ldp x6, x7, [sp, #48]
+    ldp x8, x9, [sp, #64]
+    ldp x10, x11, [sp, #80]
+    ldp x12, x13, [sp, #96]
+    ldp x14, x15, [sp, #112]
+    ldp x16, x17, [sp, #128]
+    ldp x18, x19, [sp, #144]
+    ldp x20, x21, [sp, #160]
+    ldp x22, x23, [sp, #176]
+    ldp x24, x25, [sp, #192]
+    ldp x26, x27, [sp, #208]
+    ldp x28, x29, [sp, #224]
+    ldr x30, [sp, #240]
+    add sp, sp, #800
+    eret
+
+.section .rodata.user_smoke, "a"
+.global funos_user_smoke_start
+funos_user_smoke_start:
+    adr x1, funos_user_smoke_msg
+    mov w2, #18
+    mov w0, #1
+    mov x8, #1
+    svc #0
+    mov w0, #42
+    mov x8, #2
+    svc #0
+1:
+    b 1b
+funos_user_smoke_msg:
+    .ascii "funos-user: hello\n"
+.global funos_user_smoke_end
+funos_user_smoke_end:
+
+.section .rodata.user_fault, "a"
+.global funos_user_fault_start
+funos_user_fault_start:
+    adr x1, funos_user_fault_msg
+    mov w2, #27
+    mov w0, #1
+    mov x8, #1
+    svc #0
+    adr x0, funos_user_fault_here
+    str wzr, [x0]
+funos_user_fault_here:
+    b .
+funos_user_fault_msg:
+    .ascii "funos-user: about to fault\n"
+.global funos_user_fault_end
+funos_user_fault_end:

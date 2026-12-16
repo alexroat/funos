@@ -59,29 +59,31 @@ physical-frame count (`frames free`), `funos: mmu=wx`, and the final
 `funos: boot OK` marker. Missing markers or a QEMU timeout exits non-zero; the
 failure path is checked by `make runner-self-test`.
 
-## M2.3 user-mode smoke evidence (x86_32/x86_64, 2026-12-16)
+## M2.3 user-mode smoke evidence (all four targets, 2026-12-16)
 
 The normal four-target boot baseline above is unchanged by M2.3 because the
 user-mode test paths are feature-gated. The feature images add one user code
-page, one user stack page, GDT/TSS/IDT storage, and feature builds; their
-stripped images are 33,092 bytes (x86_32) and 33,328 bytes (x86_64). No
-user-mode performance claim is made yet.
+page, one user stack page, exception-vector/entry storage, and feature builds;
+their stripped images are 33,092 bytes (x86_32), 33,328 bytes (x86_64),
+102,724 bytes (arm32), and 98,800 bytes (arm64). No user-mode performance claim
+is made yet.
 
 Observed markers (QEMU/TCG, one vCPU):
 
-- `make user-smoke`: on both x86 targets, `funos: user guards=ok`,
+- `make user-smoke`: on all four targets, `funos: user guards=ok`,
   `funos-user: hello`, `funos: user exit code=42`. This exercises the `write`
   and `exit` syscalls and a validated copy from a user RX page.
-- `make user-fault-smoke`: on both x86 targets, `funos-user: about to fault`,
-  then a #PF with `vector=14`, `error=0x7`, a CR2 inside the read-only user code
-  page, and `funos: user write-protection fault` / `funos: user fault handled`.
-- On 32-bit targets (x86_32, and the same policy is prepared for arm32) the
-  kernel direct map stops below 3 GiB and physical frames in 3-4 GiB are
-  reserved for user mappings. The QEMU 128 MiB configurations have no RAM there,
-  so the normal frame counts and boot times above are unchanged.
+- `make user-fault-smoke`: on all four targets, `funos-user: about to fault`,
+  then a kernel-reported user fault at the read-only user code page (x86 #PF,
+  ARM data abort), `funos: user write-protection fault`, and
+  `funos: user fault handled`.
+- On 32-bit targets (x86_32 and arm32) the kernel direct map stops below 3 GiB
+  and physical frames in 3-4 GiB are reserved for user mappings. The QEMU
+  128 MiB configurations have no RAM there, so the normal frame counts and boot
+  times above are unchanged.
 - These images halt after user exit/fault; there is no scheduler, task kill, or
-  return-to-kernel path to measure yet. Invalid-pointer and arm32/arm64 user-mode
-  cases are still pending.
+  return-to-kernel path to measure yet. Invalid-pointer and guard-page fault
+  cases remain pending.
 
 ## Next metrics to add
 

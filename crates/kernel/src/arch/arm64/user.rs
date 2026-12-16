@@ -1,0 +1,254 @@
+//! arm64 user-mode smoke path (M2.3, feature-gated).
+//!
+//! Builds one private TTBR0 address space, maps an embedded test payload and
+//! guarded stack, installs exception vectors, enters EL0, and handles the
+//! initial `svc #0` write/exit syscalls. It is a bring-up path for the M2
+//! security boundary, not the final process/scheduler model.
+
+use core::arch::asm;
+
+use funos_abi::{
+    SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE, USER_SPACE_BASE_64,
+    USER_SPACE_END_64, USER_STACK_TOP_64,
+};
+
+use super::mmu;
+
+core::arch::global_asm!(include_str!("user.S"));
+
+const STACK_SIZE: usize = 16 * 1024;
+
+#[repr(align(16))]
+struct Stack([u8; STACK_SIZE]);
+
+static mut KERNEL_EL1_STACK: Stack = Stack([0; STACK_SIZE]);
+
+extern "C" {
+    static arm64_vectors: u8;
+    fn arm64_enter_user(root: u64, entry: u64, user_stack: u64, kernel_stack: u64);
+    #[cfg(not(feature = "user-fault-smoke"))]
+    static funos_user_smoke_start: u8;
+    #[cfg(not(feature = "user-fault-smoke"))]
+    static funos_user_smoke_end: u8;
+    #[cfg(feature = "user-fault-smoke")]
+    static funos_user_fault_start: u8;
+    #[cfg(feature = "user-fault-smoke")]
+    static funos_user_fault_end: u8;
+}
+
+fn kernel_stack_top() -> u64 {
+    // SAFETY: private boot static; only its address is used.
+    unsafe { core::ptr::addr_of_mut!(KERNEL_EL1_STACK) as usize as u64 + STACK_SIZE as u64 }
+}
+
+fn read_esr() -> u64 {
+    let value: u64;
+    // SAFETY: ESR_EL1 is an EL1 exception-syndrome register.
+    unsafe {
+        asm!(
+            "mrs {0}, esr_el1",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    value
+}
+
+fn read_far() -> u64 {
+    let value: u64;
+    // SAFETY: FAR_EL1 is an EL1 fault-address register.
+    unsafe {
+        asm!(
+            "mrs {0}, far_el1",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    value
+}
+
+fn read_elr() -> u64 {
+    let value: u64;
+    // SAFETY: ELR_EL1 is an EL1 exception-link register.
+    unsafe {
+        asm!(
+            "mrs {0}, elr_el1",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    value
+}
+
+fn syscall_write(frame: &mut [u64]) {
+    let fd = frame[0];
+    let pointer = frame[1];
+    let length = frame[2];
+    if fd != 1 || length > 512 {
+        frame[0] = SYSCALL_ERROR;
+        return;
+    }
+    let mut buffer = [0u8; 512];
+    let bytes = &mut buffer[..length as usize];
+    if !mmu::copy_from_user_current(pointer, bytes) {
+        frame[0] = SYSCALL_ERROR;
+        return;
+    }
+    crate::console::write_bytes(bytes);
+    frame[0] = length;
+}
+
+fn syscall_dispatch(frame: &mut [u64]) {
+    match frame[8] as u32 {
+        SYSCALL_WRITE => syscall_write(frame),
+        SYSCALL_EXIT => {
+            let code = frame[0];
+            crate::console::print(format_args!("funos: user exit code={}\n", code));
+            crate::arch::halt_forever();
+        }
+        _ => frame[0] = SYSCALL_ERROR,
+    }
+}
+
+fn user_exception(esr: u64, far: u64, elr: u64, write_protection: bool) -> ! {
+    crate::console::print(format_args!(
+        "funos: user exception esr={:#x} far={:#x} elr={:#x}\n",
+        esr, far, elr
+    ));
+    if write_protection {
+        crate::console::print(format_args!("funos: user write-protection fault\n"));
+    }
+    crate::console::print(format_args!("funos: user fault handled\n"));
+    crate::arch::halt_forever()
+}
+
+/// Rust side of the lower-EL AArch64 synchronous exception vector. The
+/// assembly vector saves x0-x30 and FP/SIMD state, then passes the GPR frame.
+#[no_mangle]
+pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) {
+    // SAFETY: the assembly vector passes a pointer to the saved x0-x30 frame;
+    // the frame is valid for this callback.
+    let frame = unsafe { core::slice::from_raw_parts_mut(frame, 31) };
+    let esr = read_esr();
+    let ec = (esr >> 26) & 0x3f;
+    match ec {
+        0x15 => syscall_dispatch(frame), // SVC from AArch64
+        0x24 => {
+            // Data abort from a lower EL. ESR.ISS.WnR is bit 6.
+            user_exception(esr, read_far(), read_elr(), esr & (1 << 6) != 0)
+        }
+        0x20 => user_exception(esr, read_far(), read_elr(), false), // instruction abort
+        _ => {
+            crate::console::print(format_args!(
+                "funos: user exception esr={:#x} elr={:#x}\n",
+                esr,
+                read_elr()
+            ));
+            crate::arch::halt_forever()
+        }
+    }
+}
+
+/// Unhandled vectors (current EL, IRQ, FIQ, SError, AArch32 lower EL).
+#[no_mangle]
+pub extern "C" fn arm64_unhandled_dispatch() -> ! {
+    crate::console::print(format_args!("funos: unhandled exception\n"));
+    crate::arch::halt_forever()
+}
+
+#[cfg(not(feature = "user-fault-smoke"))]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled hello payload within .rodata.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_smoke_start) as usize,
+            core::ptr::addr_of!(funos_user_smoke_end) as usize,
+        )
+    }
+}
+
+#[cfg(feature = "user-fault-smoke")]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled fault payload within .rodata.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_fault_start) as usize,
+            core::ptr::addr_of!(funos_user_fault_end) as usize,
+        )
+    }
+}
+
+fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
+    let (start, end) = payload_bounds();
+    if end <= start || end - start > USER_PAGE_SIZE as usize {
+        return false;
+    }
+    let length = end - start;
+    let code_frame = match crate::memory::alloc_zeroed_page() {
+        Some(frame) => frame,
+        None => return false,
+    };
+    let stack_frame = match crate::memory::alloc_zeroed_page() {
+        Some(frame) => frame,
+        None => return false,
+    };
+    // SAFETY: the code frame is freshly allocated, zeroed, and identity mapped
+    // while the kernel root is active; source and destination do not overlap.
+    unsafe {
+        core::ptr::copy_nonoverlapping(start as *const u8, code_frame as usize as *mut u8, length);
+    }
+    if !aspace.map_page(USER_CODE_64, code_frame, false, true) {
+        return false;
+    }
+    if !aspace.map_page(USER_STACK_TOP_64 - USER_PAGE_SIZE, stack_frame, true, false) {
+        return false;
+    }
+    if aspace.page_present(USER_SPACE_BASE_64)
+        || aspace.page_present(USER_SPACE_END_64 - USER_PAGE_SIZE)
+    {
+        return false;
+    }
+    true
+}
+
+fn install_vectors() {
+    // SAFETY: address of the aligned vector table; no reference is created.
+    let vectors = unsafe { core::ptr::addr_of!(arm64_vectors) } as usize as u64;
+    if vectors & 0x7ff != 0 {
+        panic!("arm64: vector table is not 2 KiB aligned");
+    }
+    // SAFETY: VBAR_EL1 is an EL1 system register and the table is mapped.
+    unsafe {
+        asm!(
+            "msr vbar_el1, {0}",
+            in(reg) vectors,
+            options(nostack, preserves_flags),
+        );
+        asm!("isb", options(nostack));
+    }
+}
+
+/// Create the user address space and enter EL0. Halt if the test returns.
+pub fn run() {
+    let mut aspace = match mmu::UserAddressSpace::new() {
+        Some(aspace) => aspace,
+        None => panic!("arm64: failed to create user address space"),
+    };
+    if !build_user_image(&mut aspace) {
+        panic!("arm64: failed to build user test image");
+    }
+    install_vectors();
+    crate::console::print(format_args!("funos: user guards=ok\n"));
+    crate::console::print(format_args!("funos: entering user mode\n"));
+    // SAFETY: vectors and user root are installed, the user stack is mapped,
+    // and the kernel mappings in the new TTBR0 root are supervisor-only.
+    unsafe {
+        arm64_enter_user(
+            aspace.root(),
+            USER_CODE_64,
+            USER_STACK_TOP_64,
+            kernel_stack_top(),
+        );
+    }
+    crate::arch::halt_forever()
+}

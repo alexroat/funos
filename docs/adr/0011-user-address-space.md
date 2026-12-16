@@ -92,7 +92,7 @@ used for the 32-bit physical direct map.
     and must not corrupt kernel memory. Before the thread/scheduler increment,
     the feature-gated boot test may halt after recording the exit or fault;
     making the fault terminate only the offending task and continuing other
-    tasks is the M2.4/M2.6 gate, not an M2.3 claim.
+    tasks is the M2.4/M2.5 (increments D/E) gate, not an M2.3 claim.
 
 ## Consequences
 
@@ -108,7 +108,10 @@ used for the 32-bit physical direct map.
 - Per-process roots do not yet have a process/task object; the first slice
   demonstrates root creation, user mapping, privilege transition, and the
   syscall/fault path. Scheduling, task kill, and multiple simultaneous user
-  tasks remain M2.4/M2.6.
+  tasks remain M2.4/M2.5.
 - The x86_64 first slice adds GDT/TSS/IDT machinery and an embedded test
   payload. This is feature-gated and does not change the normal headless boot
   path.
+- As of 2026-12-16 all four targets implement the feature-gated slice. arm64
+  uses VBAR_EL1/lower-EL AArch64 vectors and arm32 uses VBAR plus a banked
+  SVC/Abort entry path; layouts and syscall numbers match this ADR.

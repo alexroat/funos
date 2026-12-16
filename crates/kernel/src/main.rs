@@ -103,7 +103,12 @@ fn kernel_main(info: BootInfo) -> ! {
     {
         #[cfg(all(
             feature = "user-smoke",
-            any(target_arch = "x86", target_arch = "x86_64")
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64"
+            )
         ))]
         arch::run_user_smoke();
 
