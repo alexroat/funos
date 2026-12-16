@@ -15,6 +15,7 @@ use funos_abi::{
 use super::mmu;
 
 core::arch::global_asm!(include_str!("user.S"));
+core::arch::global_asm!(include_str!("irq.S"));
 
 const STACK_SIZE: usize = 16 * 1024;
 
@@ -76,7 +77,7 @@ fn write_vbar(value: u32) {
     }
 }
 
-fn install_vectors() {
+pub(crate) fn install_vectors() {
     // SAFETY: address of the 32-byte-aligned vector table; no reference is
     // created.
     let vectors = unsafe { core::ptr::addr_of!(arm32_vectors) } as usize as u32;
@@ -179,6 +180,21 @@ pub extern "C" fn arm32_data_abort_dispatch(abort_lr: u32, abort_spsr: u32) -> !
         ));
     }
     crate::arch::halt_forever()
+}
+
+/// Rust side of the IRQ trap entry. Returns the frame to resume.
+#[no_mangle]
+pub extern "C" fn arm32_irq_dispatch(frame: *mut u32) -> *mut u32 {
+    #[cfg(feature = "sched-smoke")]
+    {
+        return super::sched::timer_interrupt(frame as usize) as *mut u32;
+    }
+    #[cfg(not(feature = "sched-smoke"))]
+    {
+        let _ = frame;
+        crate::console::print(format_args!("funos: unexpected IRQ\n"));
+        crate::arch::halt_forever()
+    }
 }
 
 /// Unhandled vectors (reset, undefined, prefetch abort, IRQ, FIQ, reserved).

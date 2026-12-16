@@ -16,7 +16,7 @@ arm32_vectors:
     b arm32_unhandled
     b arm32_data_abort_handler
     b arm32_unhandled
-    b arm32_unhandled
+    b arm32_irq_entry
     b arm32_unhandled
 
 .global arm32_enter_user

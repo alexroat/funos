@@ -30,6 +30,7 @@ const L2_ENTRIES: usize = 256;
 
 const UART_BASE: u32 = crate::platform::qemu_virt::UART0_BASE as u32;
 const UART_SECTION_BASE: u32 = UART_BASE & !(ONE_MIB - 1);
+const GIC_SECTION_BASE: u32 = (crate::platform::qemu_virt::GICD_BASE as u32) & !(ONE_MIB - 1);
 
 // First-level descriptors.
 const DESC_SECTION: u32 = 0b10;
@@ -180,6 +181,18 @@ fn map_uart_section(l1: u32) {
     write_entry(l1, index, UART_SECTION_BASE | device_section_flags());
 }
 
+fn map_gic_section(l1: u32) {
+    let gicc_base = crate::platform::qemu_virt::GICC_BASE as u32;
+    if (gicc_base & !(ONE_MIB - 1)) != GIC_SECTION_BASE {
+        panic!("arm32: GIC distributor and CPU interface are not in one section");
+    }
+    let index = (GIC_SECTION_BASE >> 20) as usize;
+    if read_entry(l1, index) != 0 {
+        panic!("arm32: GIC section already mapped as RAM");
+    }
+    write_entry(l1, index, GIC_SECTION_BASE | device_section_flags());
+}
+
 fn map_kernel_range(l2: u32, section_base: u32, start: u64, end: u64, flags: u32) {
     if end <= start {
         return;
@@ -301,10 +314,10 @@ fn check_l1(l1: u32, l2: u32, kernel_section: u32) {
                 if entry & SECTION_XN == 0 || ap_bits(entry, false) != AP_PRIV_RW {
                     panic!("arm32: section is not supervisor RW/NX");
                 }
-                if section_base == UART_SECTION_BASE {
+                if section_base == UART_SECTION_BASE || section_base == GIC_SECTION_BASE {
                     let normal_attrs = SECTION_B | SECTION_C | TEX1_SECTION | S_SECTION;
                     if entry & normal_attrs != SECTION_B {
-                        panic!("arm32: UART section is not Device memory");
+                        panic!("arm32: device section is not Device memory");
                     }
                 } else if entry & (SECTION_B | SECTION_C | TEX1_SECTION | S_SECTION)
                     != (SECTION_B | SECTION_C | TEX1_SECTION | S_SECTION)
@@ -457,6 +470,7 @@ pub fn enable_kernel_wx(info: &BootInfo) {
     }
 
     map_uart_section(l1);
+    map_gic_section(l1);
     map_kernel_section(
         l1,
         kernel_l2,

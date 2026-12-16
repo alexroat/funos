@@ -9,6 +9,8 @@ use core::arch::asm;
 use funos_abi::Arch;
 
 mod mmu;
+#[cfg(feature = "sched-smoke")]
+pub mod sched;
 #[cfg(feature = "user-smoke")]
 mod user;
 
@@ -71,6 +73,12 @@ pub fn protect_kernel_memory(info: &funos_abi::BootInfo) {
 #[cfg(feature = "user-smoke")]
 pub fn run_user_smoke() {
     user::run();
+}
+
+/// M2.4 feature-gated scheduler/timer preemption smoke path.
+#[cfg(feature = "sched-smoke")]
+pub fn run_sched_smoke() {
+    crate::sched::run_smoke();
 }
 
 /// Save DAIF and mask all architectural interrupt classes.

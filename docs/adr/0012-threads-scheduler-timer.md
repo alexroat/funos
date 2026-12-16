@@ -51,9 +51,10 @@ correctness environment, not a performance baseline.
    `pc` machine. Timer ticks increment the scheduler tick count; the tick
    handler preempts and returns the next runnable thread's frame. The idle
    thread runs at the lowest priority and waits with interrupts enabled. ARM
-   targets use the platform generic timer and GIC once their vectors and
-   mappings are brought up. The timer period is a correctness bring-up value,
-   not a latency or throughput claim.
+   targets use the platform GICv2 and generic physical timer. On QEMU virt
+   the DT PPI 14 maps to GIC INTID 30; direct boot runs in the platform secure
+   state, so the PPI is configured in Group 0. The timer period is a correctness
+   bring-up value, not a latency or throughput claim.
 6. **IRQ-safe locking discipline.** `IrqLock` saves and masks local interrupt
    state before taking a spinlock, and restores that state only after release.
    The scheduler and serial console use this discipline. The normal
@@ -62,7 +63,7 @@ correctness environment, not a performance baseline.
    a thread holds a lock that the same CPU's tick path would otherwise
    re-enter.
 7. **Feature-gated bring-up.** The scheduler smoke path is compiled behind
-   `sched-smoke` while the timer/vector plumbing is ported to all targets. It
+   `sched-smoke`; the timer/vector plumbing now exists on all four targets. It
    creates one idle thread and two equal-priority worker threads. Worker two
    cannot run until worker one has started, and worker one spins until worker
    two has run, so the observed markers require timer preemption rather than a
@@ -71,8 +72,20 @@ correctness environment, not a performance baseline.
 8. **Thread exit and blocking are scheduler states, not kernel panics.**
    `Blocked`, `Dead`, `wake`, and `exit_current` are in the policy model.
    M2.4's smoke path only exercises exit/idle; blocking, wakeups, user-task
-   fault termination, and timeouts are completed with the scheduler/task work
+   fault termination, and timeouts are completed with the fault-delivery work
    before M2 closes.
+9. **Target trap-frame variants.**
+   - x86_64 long mode always restores an RSP/SS pair with IRETQ, including
+     same-privilege returns, so the kernel frame has the same 22-word shape as
+     the user frame.
+   - x86_32 uses a 12-word kernel frame; returning to ring 3 consumes the extra
+     ESP/SS words.
+   - arm64 saves x0-x30, FP/SIMD, FPCR/FPSR, ELR/SPSR, and SP_EL0. The same
+     shared IRQ entry is used for current-EL and lower-EL interrupts.
+   - arm32 kernel threads run in SVC mode. A timer IRQ saves the SVC context on
+     the current thread's stack, uses a dedicated transient IRQ stack for the
+     handler, and switches IRQ/SVC modes to restore per-thread SP/LR and return
+     state.
 
 ## Consequences
 
@@ -90,6 +103,9 @@ correctness environment, not a performance baseline.
 - The idle loop and timer handler must run with interrupts enabled and use the
   IRQ-safe lock discipline. A timer masked by a spinlock delay is a
   correctness bug, not a performance optimization.
-- QEMU PIT ticks are not evidence of real-time behavior. ARM GIC/timer porting,
-  scheduler tests with timer preemption on all four targets, user-task
-  scheduling, and fault-to-task-exit remain open work.
+- QEMU PIT and generic-timer ticks are not evidence of real-time behavior.
+  All four targets now pass timer preemption smoke, but user-task scheduling,
+  task termination, blocking/wakeup, and fault-to-task-exit remain open work.
+- The GIC group/PPI configuration in the current ARM bring-up is specific to
+  QEMU direct boot. Real firmware/platform data must provide the interrupt
+  group, routing, and timer PPI.

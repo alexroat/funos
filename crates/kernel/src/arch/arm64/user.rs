@@ -149,6 +149,22 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) {
     }
 }
 
+/// Rust side of the shared EL1/EL0 IRQ trap entry. Returns the frame pointer
+/// whose register image must be resumed.
+#[no_mangle]
+pub extern "C" fn arm64_irq_dispatch(frame: *mut u64) -> *mut u64 {
+    #[cfg(feature = "sched-smoke")]
+    {
+        return super::sched::timer_interrupt(frame as usize) as *mut u64;
+    }
+    #[cfg(not(feature = "sched-smoke"))]
+    {
+        let _ = frame;
+        crate::console::print(format_args!("funos: unexpected IRQ\n"));
+        crate::arch::halt_forever()
+    }
+}
+
 /// Unhandled vectors (current EL, IRQ, FIQ, SError, AArch32 lower EL).
 #[no_mangle]
 pub extern "C" fn arm64_unhandled_dispatch() -> ! {
@@ -211,7 +227,7 @@ fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
     true
 }
 
-fn install_vectors() {
+pub(crate) fn install_vectors() {
     // SAFETY: address of the aligned vector table; no reference is created.
     let vectors = unsafe { core::ptr::addr_of!(arm64_vectors) } as usize as u64;
     if vectors & 0x7ff != 0 {

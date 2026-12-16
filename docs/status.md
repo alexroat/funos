@@ -10,15 +10,14 @@ synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
 ring 3/EL0/USR, `write`/`exit` syscalls, and a handled write-protection fault.
-M2.4 is in progress: the portable scheduler is host-tested, and x86_32/x86_64
-have feature-gated timer preemption, idle threads, and kernel thread exit.
-ARM timer/GIC bring-up, user-task scheduling, and fault-to-task-exit remain.
-There is still no general init/ELF loader, capability, IPC, general interrupt
-framework, driver, filesystem, network, framebuffer, or POSIX layer. The local
-`make ci` gate is green; GitHub Actions is still blocked by the account billing
-lock and does not start.
+M2.4 has kernel threads, a host-tested scheduler, and feature-gated timer
+preemption on all four targets. User-task scheduling, fault-to-task-exit, and
+per-CPU scheduler replication remain. There is still no general init/ELF
+loader, capability, IPC, general interrupt framework, driver, filesystem,
+network, framebuffer, or POSIX layer. The local `make ci` gate is green; GitHub
+Actions is still blocked by the account billing lock and does not start.
 
-## M2.4: kernel threads, scheduler, and timer (in progress)
+## M2.4: kernel threads, scheduler, and timer (complete 2026-12-16)
 
 - `funos-kernel-core::sched` is a no-heap, fixed-capacity policy engine: 16
   threads, eight priority levels, one ready bitset per priority, a per-priority
@@ -31,20 +30,29 @@ lock and does not start.
   and a first-run trampoline. Thread exit marks the thread dead and parks its
   stack until the next tick chooses another frame.
 - x86_32 and x86_64 run a 100 Hz PIT channel routed through the 8259 PIC
-  (vector `0x20`). The smoke path uses two equal-priority kernel workers and
-  one idle thread; one worker spins until the other has run, so the markers
-  require timer preemption rather than a cooperative yield. Idle runs last and
-  prints the tick count.
+  (vector `0x20`). arm64 runs the EL1 non-secure physical generic timer through
+  a GICv2 PPI (DT PPI 14 = INTID 30). arm32 uses the ARMv7 physical generic
+  timer and the same GICv2 PPI. QEMU direct boot runs in the platform secure
+  state, so the interrupt is configured as GIC Group 0; a real platform must
+  supply its actual group/PPI configuration.
+- arm64 records x0-x30, FP/SIMD, FPCR/FPSR, ELR/SPSR, and SP_EL0 in the trap
+  frame; arm32 saves the SVC context on each thread's stack and uses a
+  dedicated transient IRQ stack, switching between IRQ and SVC modes to
+  preserve the per-thread SVC SP/LR and return state.
+- The smoke path uses two equal-priority kernel workers and one idle thread;
+  one worker spins until the other has run, so the markers require timer
+  preemption rather than a cooperative yield. Idle runs last and prints the
+  tick count.
 - A new `IrqLock` saves local interrupt state before taking a spinlock and
   restores it after release; the scheduler and serial console use it. This
   prevents same-CPU timer re-entry while a thread holds a lock.
 - x86_64 long-mode IRET always consumes an RSP/SS pair, so both user and kernel
   trap frames have the same 22-word shape. x86_32 uses a 12-word kernel frame;
   returning to user still consumes the extra ESP/SS words.
-- `make sched-smoke` builds feature-gated x86_32/x86_64 images. Normal boot
-  images and the user-mode images are unchanged. ARM GIC/generic-timer porting,
-  user-task scheduling, task termination/fault delivery, blocking/wakeup paths,
-  and per-CPU scheduler replication remain.
+- `make sched-smoke` builds feature-gated images for all four targets. Normal
+  boot images and the user-mode images are unchanged. User-task scheduling,
+  task termination/fault delivery, blocking/wakeup paths, per-CPU scheduler
+  replication, and TLB-shootdown interfaces remain.
 
 
 ## M2.3: user-mode slices on all four targets (complete 2026-12-16)
@@ -180,14 +188,14 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 73 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 28 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke` and `user-fault-smoke`, x86_32/x86_64 `sched-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 75 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 28 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, and `sched-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
 | `make size-check` | 28,996 / 33,328 / 98,628 / 94,704 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
 | `make user-smoke` | all four feature images print `funos: user guards=ok`, `funos-user: hello`, and `funos: user exit code=42` after entering user mode |
 | `make user-fault-smoke` | all four feature images write to a read-only user code page; the kernel reports a user fault, `funos: user write-protection fault`, and `funos: user fault handled` |
-| `make sched-smoke` | x86_32/x86_64 feature images print `sched worker=2`, `sched preempt ok`, and `sched idle ticks=N` with N>0; the idle thread runs only after both workers exit |
+| `make sched-smoke` | all four feature images print `sched worker=2`, `sched preempt ok`, and `sched idle ticks=N` with N>0; the idle thread runs only after both workers exit |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -229,18 +237,18 @@ Observed boot-info evidence per target:
   user-task scheduler, capability, IPC, general interrupt framework, driver,
   filesystem, network, framebuffer, or POSIX layer. The kernel is still not a
   usable OS.
-- Kernel threads and timer preemption exist only in the x86_32/x86_64
-  `sched-smoke` feature. arm32/arm64 timer and interrupt-controller bring-up,
-  user-task scheduling, blocking/wakeup, and fault-to-task-exit are still
+- Kernel threads and timer preemption exist in the feature-gated `sched-smoke`
+  path on all four targets. They do not yet own user processes: user-task
+  scheduling, blocking/wakeup, task termination, and fault-to-task-exit remain
   pending. There is no KPTI or multi-process isolation test yet. The 32-bit
   direct-map restriction and frame reservation from ADR-0011 are implemented.
   Invalid user pointers and an actual guard-page fault test remain for
   increment E.
 - Direct-map caveats: x86_64 maps all 4 GiB identity (including non-RAM
   regions) as supervisor RW/NX, so MMIO cacheability must be revisited before
-  kernel or driver use. x86_32 maps below 3 GiB and ARM maps only usable RAM
-  below 3 GiB plus the UART; ARM leaves caches off and future GIC/timer/device
-  accesses need explicit mappings.
+  kernel or driver use. x86_32 maps below 3 GiB and ARM maps usable RAM below
+  3 GiB plus explicit UART/GIC Device mappings; ARM leaves caches off and
+  future timer/device accesses need explicit mappings.
 - The x86_32 target requires PAE and NX; the local QEMU runner now uses
   `qemu64` for it. This excludes CPUs without those features by design.
 - The M1 entry path still uses a temporary bootstrap mapping/MMU-off window
@@ -273,19 +281,19 @@ Observed boot-info evidence per target:
   baseline is in `docs/metrics.md`.
 - Active SMP, audio, and general user-space/service work have not started; the
   four feature-gated test slices are the only user-mode paths. The scheduler
-  instance is per-CPU-shaped but only the boot CPU exists.
+  instance is per-CPU-shaped but only the boot CPU exists. The GIC group/PPI
+  configuration is QEMU-direct-boot-specific and must become platform data.
 
 ## Next step
 
-M2 increment D is in progress. Port the timer/interrupt-controller and
-trap-frame scheduler path to arm64 and arm32, then make the scheduler own the
-halt-on-exit/fault user test and implement task termination/continuation.
-Increment E covers exception/fault delivery, invalid-user-pointer and
-guard-page fault tests, capability-minimal syscall validation, TLB-shootdown
-interfaces, stress tests, and final M2 evidence. The M2 acceptance gate is
-security first (ADR-0005); no new service work should outrun it. After M3
-(including the first text shell), the M3.5 SMP gate must pass before M4 device
-services.
+M2 increment D (kernel threads, scheduler, and timer) is complete on all four
+targets. Increment E must now make the scheduler own the user test: syscall
+`exit` and user faults terminate only the offending task and continue other
+tasks. It also covers invalid-user-pointer and guard-page fault tests,
+capability-minimal syscall validation, TLB-shootdown interfaces, stress tests,
+and final M2 evidence. The M2 acceptance gate is security first (ADR-0005); no
+new service work should outrun it. After M3 (including the first text shell),
+the M3.5 SMP gate must pass before M4 device services.
 
 ## Evidence log
 
@@ -319,5 +327,10 @@ services.
   priority+round-robin scheduler with 17 host tests, trap-frame preemption,
   IRQ-safe locks and console, 100 Hz PIT/PIC timer, idle/exit paths, and
   `make sched-smoke` markers. Clean-tree `make ci` passed in 73 s with 28 host
-  tests. arm32/arm64 timer and GIC porting, user-task scheduling, and
-  fault-to-task-exit remain.
+  tests.
+- 2026-12-16: M2.4 arm64/arm32 scheduler slices: ARM64 trap frame with
+  ELR/SPSR/SP_EL0 and FP/SIMD preservation, GICv2 Group-0 PPI 30, generic
+  physical timer; ARM32 SVC context on thread stacks, transient IRQ stack,
+  IRQ/SVC mode switching, GICv2 Group-0 PPI 30, ARMv7 generic timer. Clean-tree
+  `make ci` passed in 75 s; all four targets pass `sched-smoke`, `user-smoke`,
+  and `user-fault-smoke`.

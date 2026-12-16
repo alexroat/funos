@@ -12,7 +12,12 @@
 #![cfg_attr(
     all(
         feature = "sched-smoke",
-        any(target_arch = "x86", target_arch = "x86_64")
+        any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "arm",
+            target_arch = "aarch64"
+        )
     ),
     allow(dead_code)
 )]
@@ -24,7 +29,12 @@ mod memory;
 mod platform;
 #[cfg(all(
     feature = "sched-smoke",
-    any(target_arch = "x86", target_arch = "x86_64")
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64"
+    )
 ))]
 mod sched;
 mod sync;
@@ -118,7 +128,12 @@ fn kernel_main(info: BootInfo) -> ! {
     {
         #[cfg(all(
             feature = "sched-smoke",
-            any(target_arch = "x86", target_arch = "x86_64")
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64"
+            )
         ))]
         arch::run_sched_smoke();
 

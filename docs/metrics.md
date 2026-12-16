@@ -85,27 +85,28 @@ Observed markers (QEMU/TCG, one vCPU):
   return-to-kernel path to measure yet. Invalid-pointer and guard-page fault
   cases remain pending.
 
-## M2.4 scheduler/timer smoke evidence (x86_32/x86_64, 2026-12-16)
+## M2.4 scheduler/timer smoke evidence (all four targets, 2026-12-16)
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests (28 host tests
-total including the ABI crate). The smoke images are 37,732 bytes (x86_32) and
-38,296 bytes (x86_64); the build uses the PIT/PIC at 100 Hz on QEMU `pc`.
+total including the ABI crate). The smoke images are 37,732 bytes (x86_32),
+38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
+uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
+through a GICv2 PPI at 100 Hz.
 
 Observed markers (QEMU/TCG, one vCPU):
 
 - `make sched-smoke`: `funos: sched starting`, `funos: sched worker=2`,
-  `funos: sched preempt ok`, and `funos: sched idle ticks=5` on both x86
-  targets. The idle marker proves the two worker threads were both scheduled;
-  worker one spins until worker two has run, so the sequence cannot be produced
-  by a cooperative yield alone.
+  `funos: sched preempt ok`, and `funos: sched idle ticks=N` with N>0 on all
+  four targets. The idle marker proves the two worker threads were both
+  scheduled; worker one spins until worker two has run, so the sequence cannot
+  be produced by a cooperative yield alone.
 - The smoke path is not a performance measurement. It uses one boot CPU, an
   idle thread with interrupts enabled, and a kernel thread exit path that waits
   for the next timer tick before another thread runs. Tick counts are QEMU/TCG
   correctness observations, not latency or real-time claims.
-- ARM timer/GIC porting, user-task scheduling, blocking/wakeup, and
-  fault-to-task-exit remain. No context-switch or timer-latency benchmark is
-  claimed yet.
+- User-task scheduling, blocking/wakeup, and fault-to-task-exit remain. No
+  context-switch or timer-latency benchmark is claimed yet.
 
 ## Next metrics to add
 

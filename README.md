@@ -5,17 +5,17 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1 complete; M2 in progress (M2.1/M2.2/M2.3 done; M2.4
-scheduler core plus x86 timer slices).** All four targets boot headless QEMU to
-a serial boot summary, the smoke tests pass, and the panic path is tested. M2.2
-installs W^X kernel page tables on all four targets. M2.3 has feature-gated
-user-mode test paths on all four targets with per-process page tables, guard
-pages, `write`/`exit` syscalls, and a handled write-protection fault. M2.4 has a
-host-tested priority + round-robin scheduler and feature-gated timer preemption
-on x86_32/x86_64. There is still **no general init/ELF loader, user-task
-scheduler, capability/IPC layer, filesystem, networking, or framebuffer yet**.
-See [docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for
-the exact verified state and next increments.
+**Current status: M0/M1 complete; M2 in progress (M2.1/M2.2/M2.3/M2.4 done).**
+All four targets boot headless QEMU to a serial boot summary, the smoke tests
+pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
+four targets. M2.3 has feature-gated user-mode test paths on all four targets
+with per-process page tables, guard pages, `write`/`exit` syscalls, and a
+handled write-protection fault. M2.4 has a host-tested priority + round-robin
+scheduler and feature-gated timer preemption on all four targets. There is
+still **no general init/ELF loader, user-task scheduler integration,
+capability/IPC layer, filesystem, networking, or framebuffer yet**. See
+[docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
+exact verified state and next increments.
 
 ## Try it
 
@@ -74,7 +74,7 @@ console is the way to observe a boot.
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
 | `make user-smoke` | all four feature images enter user mode, print `funos-user: hello`, and exit with code 42 |
 | `make user-fault-smoke` | all four feature images write to their read-only code page; the kernel handles the resulting fault |
-| `make sched-smoke` | x86_32/x86_64 feature images preempt two equal-priority kernel threads with a PIT timer, run idle, and report a non-zero tick count |
+| `make sched-smoke` | all four feature images preempt two equal-priority kernel threads with a periodic timer, run idle, and report a non-zero tick count |
 | `make test-host` | pure `funos-abi` and `funos-kernel-core` host tests |
 | `make fmt` / `make fmt-check` | format / verify formatting |
 | `make size-check` | enforce the 256 KiB stripped-kernel budget |
@@ -98,10 +98,10 @@ console is the way to observe a boot.
   are self-checked before the switch; every target prints `funos: mmu=wx`.
   ARM32's 16 KiB L1 table uses the new contiguous aligned allocation primitive.
   See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
-- M2.4 scheduler core and x86 timer slice: fixed-capacity priority +
+- M2.4 scheduler and timer on all four targets: fixed-capacity priority +
   round-robin policy in `funos-kernel-core` with 17 host tests, trap-frame
-  context switching, IRQ-safe locks/console, and PIT/PIC timer preemption under
-  feature-gated x86_32/x86_64 `sched-smoke` images. See
+  context switching, IRQ-safe locks/console, PIT/PIC on x86, GICv2 plus generic
+  physical timer on ARM, and feature-gated `sched-smoke` images. See
   [ADR-0012](docs/adr/0012-threads-scheduler-timer.md).
 - M2.3 all four user-mode slices (feature-gated): private PML4/PAE/arm64-L0/
   arm32-L1 roots, 1 GiB user windows with guard pages, ring-3/EL0/USR entry,
@@ -114,7 +114,7 @@ console is the way to observe a boot.
 - QEMU runner/smoke harness in `tools/qemu.py`; Makefile and CI skeleton.
 
 Not implemented yet: a general init/ELF loader (all four user-mode paths are
-feature-gated tests), user-task scheduling on the scheduler, kernel
+feature-gated tests), user-task scheduling/fault-to-task-exit, kernel
 objects/capabilities, a general interrupt framework, drivers, filesystems,
 network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
 
@@ -124,8 +124,8 @@ network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
   containment; measured IPC/copy/context-switch costs). M2.2 replaces the M1
   bootstrap maps with kernel W^X; M2.3 has user-mode slices on all four targets
   with per-process page tables and handled permission faults; M2.4 adds the
-  scheduler core and x86 timer preemption. ARM timer/GIC, guard-page fault
-  tests, and scheduler-driven task termination are next. See
+  scheduler and timer preemption on all four targets. Guard-page fault tests
+  and scheduler-driven user-task termination are next. See
   [ADR-0005](docs/adr/0005-performance-and-security.md),
   [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md),
   [ADR-0011](docs/adr/0011-user-address-space.md), and

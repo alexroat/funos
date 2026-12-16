@@ -83,7 +83,12 @@ pub fn alloc_zeroed_page() -> Option<u64> {
 /// object whose virtual identity mapping must be physically contiguous.
 #[cfg(all(
     feature = "sched-smoke",
-    any(target_arch = "x86", target_arch = "x86_64")
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64"
+    )
 ))]
 pub fn alloc_zeroed_pages(count: usize) -> Option<u64> {
     let frame = {

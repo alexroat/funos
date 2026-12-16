@@ -1,0 +1,195 @@
+//! arm32 scheduler/timer bring-up support.
+//!
+//! QEMU virt provides a GICv2 and the ARMv7 physical generic timer. Kernel
+//! threads run in SVC mode; the IRQ entry saves each thread's SVC context on
+//! its own stack and uses a transient IRQ stack for the handler.
+
+use core::arch::asm;
+
+use super::user;
+
+core::arch::global_asm!(include_str!("sched.S"));
+
+const FRAME_SIZE: u32 = 80;
+const TIMER_IRQ: u32 = 30;
+const GIC_SPURIOUS: u32 = 1023;
+const KERNEL_SVC_CPSR: u32 = 0x13;
+
+const GICD_CTLR: u32 = 0x0000;
+const GICD_ISENABLER0: u32 = 0x0100;
+const GICD_IGROUPR0: u32 = 0x0080;
+const GICD_IPRIORITYR: u32 = 0x0400;
+const GICC_CTLR: u32 = 0x0000;
+const GICC_PMR: u32 = 0x0004;
+const GICC_IAR: u32 = 0x000c;
+const GICC_EOIR: u32 = 0x0010;
+
+const GICD_BASE: u32 = crate::platform::qemu_virt::GICD_BASE as u32;
+const GICC_BASE: u32 = crate::platform::qemu_virt::GICC_BASE as u32;
+
+#[repr(C)]
+struct TrapFrame {
+    r: [u32; 13],
+    lr_svc: u32,
+    sp_svc: u32,
+    pc: u32,
+    cpsr: u32,
+    pad: [u32; 3],
+}
+
+impl TrapFrame {
+    fn new_thread(trampoline: u32, stack_top: u32) -> TrapFrame {
+        TrapFrame {
+            r: [0; 13],
+            lr_svc: 0,
+            sp_svc: stack_top,
+            pc: trampoline,
+            cpsr: KERNEL_SVC_CPSR,
+            pad: [0; 3],
+        }
+    }
+}
+
+fn read32(address: u32) -> u32 {
+    // SAFETY: GIC registers are mapped Device in the kernel root.
+    unsafe { (address as *const u32).read_volatile() }
+}
+
+fn write32(address: u32, value: u32) {
+    // SAFETY: same Device mapping contract as read32.
+    unsafe { (address as *mut u32).write_volatile(value) }
+}
+
+fn write8(address: u32, value: u8) {
+    // SAFETY: GIC priority registers are byte-addressable.
+    unsafe { (address as *mut u8).write_volatile(value) }
+}
+
+fn init_gic() {
+    // QEMU direct-boot EL1 is the platform secure state. Use Group 0.
+    write32(GICD_BASE + GICD_IGROUPR0, 0);
+    write8(GICD_BASE + GICD_IPRIORITYR + TIMER_IRQ, 0x80);
+    write32(GICD_BASE + GICD_ISENABLER0, 1 << TIMER_IRQ);
+    write32(GICD_BASE + GICD_CTLR, 1);
+    write32(GICC_BASE + GICC_PMR, 0xff);
+    write32(GICC_BASE + GICC_CTLR, 1);
+}
+
+fn read_cntfrq() -> u32 {
+    let value: u32;
+    // SAFETY: CNTFRQ is the architected generic-timer frequency register.
+    unsafe {
+        asm!(
+            "mrc p15, 0, {0}, c14, c0, 0",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    value
+}
+
+fn timer_interval() -> u32 {
+    let frequency = read_cntfrq();
+    let interval = frequency / 100;
+    if interval == 0 {
+        1
+    } else {
+        interval
+    }
+}
+
+fn timer_rearm() {
+    let interval = timer_interval();
+    // SAFETY: CNTP_TVAL (c14, c2, 0) reloads the physical timer down-counter.
+    unsafe {
+        asm!(
+            "mcr p15, 0, {0}, c14, c2, 0",
+            in(reg) interval,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+}
+
+fn timer_start() {
+    // SAFETY: CNTP_CTL (c14, c2, 1): disable, load TVAL, then enable with
+    // IMASK=0.
+    unsafe {
+        asm!(
+            "mcr p15, 0, {0}, c14, c2, 1",
+            in(reg) 0u32,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    timer_rearm();
+    unsafe {
+        asm!(
+            "mcr p15, 0, {0}, c14, c2, 1",
+            in(reg) 1u32,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+}
+
+/// Install vectors and start the 100 Hz generic timer / GIC path.
+pub fn sched_prepare() {
+    user::install_vectors();
+    init_gic();
+    timer_start();
+}
+
+/// Build the initial kernel-mode trap frame at the top of a new thread stack.
+pub fn sched_build_context(
+    _thread_id: usize,
+    _entry: usize,
+    _arg: usize,
+    stack_top: u64,
+) -> Option<usize> {
+    if core::mem::size_of::<TrapFrame>() as u32 != FRAME_SIZE
+        || stack_top < FRAME_SIZE as u64
+        || stack_top & 0xf != 0
+        || stack_top > u32::MAX as u64
+    {
+        return None;
+    }
+    let context = stack_top - FRAME_SIZE as u64;
+    let frame = TrapFrame::new_thread(arm32_thread_trampoline as usize as u32, stack_top as u32);
+    // SAFETY: the stack was just allocated; the top frame area is unused and
+    // matches the assembly save/restore layout.
+    unsafe {
+        (context as *mut TrapFrame).write(frame);
+    }
+    Some(context as usize)
+}
+
+/// Jump into the first thread's saved frame.
+pub fn sched_start_context(context: usize) -> ! {
+    // SAFETY: the context is a valid saved TrapFrame.
+    unsafe { arm32_scheduler_start(context as u32) }
+}
+
+/// Idle/exit loop; WFI with interrupts enabled waits for the next timer tick.
+pub fn sched_wait_for_interrupt() {
+    // SAFETY: the thread's CPSR has IRQs unmasked; WFI is the architected idle.
+    unsafe {
+        asm!("wfi", options(nomem, nostack, preserves_flags));
+    }
+}
+
+extern "C" {
+    fn arm32_thread_trampoline();
+    fn arm32_scheduler_start(context: u32) -> !;
+}
+
+/// Timer IRQ path from the IRQ entry. Returns the frame to resume.
+pub fn timer_interrupt(frame: usize) -> usize {
+    let intid = read32(GICC_BASE + GICC_IAR);
+    if intid == GIC_SPURIOUS {
+        return frame;
+    }
+    write32(GICC_BASE + GICC_EOIR, intid);
+    if intid != TIMER_IRQ {
+        return frame;
+    }
+    timer_rearm();
+    crate::sched::on_timer(frame)
+}

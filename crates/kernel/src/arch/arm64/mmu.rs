@@ -61,6 +61,8 @@ const TCR_EPD1: u64 = 1 << 23;
 const MAIR_EL1_VALUE: u64 = 0x0000_0000_0000_FF00;
 
 const UART_BASE: u64 = crate::platform::qemu_virt::UART0_BASE as u64;
+const GICD_BASE: u64 = crate::platform::qemu_virt::GICD_BASE as u64;
+const GICC_BASE: u64 = crate::platform::qemu_virt::GICC_BASE as u64;
 
 extern "C" {
     static __kernel_start: u8;
@@ -286,6 +288,34 @@ fn map_uart(page_directories: &[u64; 4], l3: u64) {
     );
 }
 
+fn map_gic(page_directories: &[u64; 4], l3: u64) {
+    let gicd = GICD_BASE;
+    let gicc = GICC_BASE;
+    let block = align_down(gicd, TWO_MIB);
+    if align_down(gicc, TWO_MIB) != block {
+        panic!("arm64: GIC windows are not in the same 2 MiB block");
+    }
+    let l1_index = (block >> 30) as usize;
+    let l2_index = ((block >> 21) & (ENTRIES_PER_TABLE as u64 - 1)) as usize;
+    if l1_index >= page_directories.len() {
+        panic!("arm64: GIC outside direct-map tables");
+    }
+    if read_entry(page_directories[l1_index], l2_index) != 0 {
+        panic!("arm64: GIC block already mapped as RAM");
+    }
+    write_entry(page_directories[l1_index], l2_index, l3 | DESC_TABLE);
+    write_entry(
+        l3,
+        ((gicd >> 12) & (ENTRIES_PER_TABLE as u64 - 1)) as usize,
+        (gicd & !(PAGE_SIZE_U64 - 1)) | device_page_flags(),
+    );
+    write_entry(
+        l3,
+        ((gicc >> 12) & (ENTRIES_PER_TABLE as u64 - 1)) as usize,
+        (gicc & !(PAGE_SIZE_U64 - 1)) | device_page_flags(),
+    );
+}
+
 fn check_direct_map(page_directories: &[u64; 4]) {
     let mut directory_index = 0usize;
     while directory_index < page_directories.len() {
@@ -399,6 +429,7 @@ pub fn enable_kernel_wx(info: &BootInfo) {
     }
     let kernel_l3 = alloc_page();
     let uart_l3 = alloc_page();
+    let gic_l3 = alloc_page();
 
     write_entry(l0, 0, l1 | DESC_TABLE);
     let mut index = 0usize;
@@ -425,6 +456,7 @@ pub fn enable_kernel_wx(info: &BootInfo) {
         kernel_end,
     );
     map_uart(&page_directories, uart_l3);
+    map_gic(&page_directories, gic_l3);
 
     // Self-checks run before translation is enabled; the old code is still
     // executing but the tables are complete and visible.
@@ -460,6 +492,24 @@ pub fn enable_kernel_wx(info: &BootInfo) {
     let uart_page = read_entry(uart_l3, ((UART_BASE >> 12) & 0x1ff) as usize);
     if uart_page & AF == 0 || uart_page & PXN == 0 || uart_page & UXN == 0 {
         panic!("arm64: UART page mapping is not valid");
+    }
+    let gic_block = align_down(GICD_BASE, TWO_MIB);
+    let gic_l1 = (gic_block >> 30) as usize;
+    let gic_l2 = ((gic_block >> 21) & (ENTRIES_PER_TABLE as u64 - 1)) as usize;
+    let gic_l3_entry = read_entry(page_directories[gic_l1], gic_l2);
+    if gic_l3_entry & 0b11 != DESC_TABLE {
+        panic!("arm64: GIC L3 table not installed");
+    }
+    let gicd_page = read_entry(gic_l3, ((GICD_BASE >> 12) & 0x1ff) as usize);
+    let gicc_page = read_entry(gic_l3, ((GICC_BASE >> 12) & 0x1ff) as usize);
+    if gicd_page & AF == 0
+        || gicd_page & PXN == 0
+        || gicd_page & UXN == 0
+        || gicc_page & AF == 0
+        || gicc_page & PXN == 0
+        || gicc_page & UXN == 0
+    {
+        panic!("arm64: GIC page mapping is not valid");
     }
 
     check_direct_map(&page_directories);
