@@ -1,0 +1,59 @@
+//! arm64 early boot for QEMU virt.
+//!
+//! QEMU direct-boots the ELF at 0x40000000 and passes the DTB pointer in x0.
+//! The MMU is off. The stub enables FP/SIMD (so target defaults are safe),
+//! clears BSS, establishes a stack, and calls Rust at EL1.
+
+use funos_abi::Arch;
+
+core::arch::global_asm!(
+    r#"
+.section .text.boot, "ax"
+.global _start
+.type _start, %function
+_start:
+    msr daifset, #0xf
+    mrs x1, cpacr_el1
+    orr x1, x1, #(3 << 20)
+    msr cpacr_el1, x1
+    isb
+
+    mov x19, x0
+    ldr x1, =__bss_start
+    ldr x2, =__bss_end
+    mov x3, #0
+1:
+    cmp x1, x2
+    b.hs 2f
+    str x3, [x1], #8
+    b 1b
+2:
+    ldr x1, =__stack_top
+    mov sp, x1
+    mov x0, x19
+    bl funos_boot
+3:
+    wfe
+    b 3b
+.size _start, . - _start
+"#
+);
+
+#[no_mangle]
+pub extern "C" fn funos_boot(dtb: u64) -> ! {
+    super::arm_serial::serial_init();
+    // Real ARM bootloaders pass the DTB pointer in x0. QEMU's ELF direct boot
+    // does not populate that register, so fall back to the QEMU virt layout
+    // where the DTB sits at the RAM base below the kernel image.
+    let dtb = if dtb == 0 {
+        crate::platform::qemu_virt::DTB_FALLBACK
+    } else {
+        dtb
+    };
+    // SAFETY: `dtb` is either the bootloader-supplied device tree pointer or
+    // the QEMU virt fallback; the parser validates the blob header before use.
+    let info = unsafe { crate::boot::parse_arm(dtb, Arch::Arm64) };
+    crate::kernel_main(info)
+}
+
+pub use super::arm_serial::{halt_forever, serial_init, serial_putc};

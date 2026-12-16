@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  all-targets:
+    runs-on: ubuntu-latest
+    env:
+      # rust-toolchain.toml names the local "stable" channel so the constrained
+      # development machine does not try to download a toolchain. CI selects
+      # the exact pinned compiler explicitly.
+      RUSTUP_TOOLCHAIN: 1.62.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust and rust-src
+        run: |
+          rustup toolchain install 1.62.0 --profile minimal \
+            --component rust-src,rustfmt,clippy
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-system-arm
+          # Some Ubuntu releases ship the AArch64 binary in qemu-system-arm;
+          # older/newer packaging may split it into qemu-system-aarch64.
+          if ! command -v qemu-system-aarch64 >/dev/null 2>&1; then
+            sudo apt-get install -y qemu-system-aarch64
+          fi
+
+      - name: Run full CI gate
+        run: make ci

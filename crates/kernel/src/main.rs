@@ -1,0 +1,102 @@
+//! funos microkernel entry and M1 boot summary.
+//!
+//! M1 only establishes boot, early serial output, a normalized boot summary,
+//! and a panic path. Scheduler, isolation, capabilities, and services begin in
+//! M2/M3 and are intentionally absent here.
+
+#![no_std]
+#![no_main]
+#![deny(unsafe_op_in_unsafe_fn)]
+
+mod arch;
+mod boot;
+mod console;
+mod platform;
+
+use funos_abi::{BootInfo, BootModule};
+
+#[panic_handler]
+fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+    use core::fmt::Write;
+
+    // The panic handler must not itself panic. Writes to the UART are polled
+    // and infallible from the kernel's point of view.
+    let _ = console::Writer.write_fmt(format_args!("\nfunos: PANIC: {}\nfunos: HALT\n", info));
+    arch::halt_forever()
+}
+
+fn kernel_main(info: BootInfo) -> ! {
+    // The serial UART is initialized by the arch entry before any parser runs,
+    // so this banner is reachable even when boot information is malformed.
+    console::print(format_args!("\nfunos: booting\n"));
+    console::print(format_args!(
+        "funos: arch={} protocol={}\n",
+        info.arch.as_str(),
+        info.protocol.as_str()
+    ));
+    console::print(format_args!(
+        "funos: memory_regions={} usable_bytes={} modules={}\n",
+        info.memory_map_len,
+        info.usable_memory_bytes(),
+        info.modules_len
+    ));
+
+    for (index, region) in info.memory().iter().enumerate() {
+        console::print(format_args!(
+            "funos: mem[{}] base={:#x} len={:#x} kind={}\n",
+            index,
+            region.base,
+            region.len,
+            region.kind.as_str()
+        ));
+    }
+
+    for (index, module) in info.modules().iter().enumerate() {
+        print_boot_module(index, module);
+    }
+
+    match info.dtb {
+        Some(dtb) => console::print(format_args!(
+            "funos: dtb address={:#x} len={:#x}\n",
+            dtb.address, dtb.len
+        )),
+        None => console::print(format_args!("funos: dtb=none\n")),
+    }
+
+    match info.framebuffer {
+        Some(fb) => console::print(format_args!(
+            "funos: framebuffer address={:#x} width={} height={} pitch={} bpp={} kind={:?}\n",
+            fb.address, fb.width, fb.height, fb.pitch, fb.bpp, fb.kind
+        )),
+        None => console::print(format_args!("funos: framebuffer=none\n")),
+    }
+
+    if info.command_line.is_empty() {
+        console::print(format_args!("funos: cmdline=\"\"\n"));
+    } else {
+        console::print(format_args!(
+            "funos: cmdline=\"{}\"\n",
+            info.command_line.as_str()
+        ));
+    }
+
+    console::print(format_args!("funos: boot OK\n"));
+
+    #[cfg(feature = "panic-smoke")]
+    {
+        console::print(format_args!("funos: panic smoke requested\n"));
+        panic!("funos panic-smoke test");
+    }
+
+    #[cfg(not(feature = "panic-smoke"))]
+    {
+        arch::halt_forever()
+    }
+}
+
+fn print_boot_module(index: usize, module: &BootModule) {
+    console::print(format_args!(
+        "funos: module[{}] start={:#x} len={:#x}\n",
+        index, module.start, module.len
+    ));
+}

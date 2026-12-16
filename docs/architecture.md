@@ -1,0 +1,279 @@
+# funos architecture
+
+Status: M0/M1 baseline implemented and verified on the four QEMU targets. This
+document records the architecture that the MVP is being built against and
+separates what exists today from what is planned. `docs/status.md` is the
+authoritative list of implemented and verified pieces.
+
+## Goals
+
+funos is a small capability-based microkernel with a native, asynchronous,
+non-blocking service model. The kernel supplies mechanisms only: address spaces,
+threads, capabilities, IPC endpoints, notifications, shared memory, interrupts,
+DMA/MMIO access, and timers. Device drivers, filesystems, networking, display,
+audio, and every POSIX policy live in user-space servers.
+
+The native model is primary. POSIX is an optional personality and C library on
+top of native services. A native-only image must boot, be usable, and be smaller
+than a POSIX-enabled image. The kernel and native APIs never expose POSIX paths,
+file descriptors, PIDs, UIDs, signals, sockets, or errno.
+
+## Non-negotiable constraints
+
+- No device or POSIX policy in the kernel. Only arch/platform essentials are
+  allowed there: interrupt controller, timer, MMU setup, entry/exit and early
+  debug UART.
+- One Rust workspace, small crates, no `std` in the kernel or native servers.
+- Every target boots in CI from M1 onward. An unsupported feature on one target
+  must compile and report a clear skip; it must not silently disappear.
+- No C in the kernel, native servers, native APIs, or drivers. C is confined to
+  the optional POSIX layer and requires provenance notes.
+- Unsafe code is narrow and carries a `SAFETY` comment. User-controlled input
+  must not panic the kernel.
+- KISS after correctness. New abstractions and dependencies must pay for
+  themselves.
+
+## Performance and security gates
+
+Correctness comes first; security is the next gate and performance is measured,
+not assumed (ADR-0005). M1 deliberately has no user mode: x86 images use
+temporary identity mappings and ARM boots with the MMU off. Those are boot
+bring-up aids, not a security boundary. M2 must remove the bootstrap mapping
+from the normal address-space model and establish W^X, guard pages, strict
+user/kernel separation, and fault containment. Capability checks, pointer and
+length validation, and "no kernel panic on user input" apply to every later
+interface.
+
+The data path is designed for few context switches and copies: small control
+messages inline, bulk data through shared-memory rings, coalesced IRQ
+notifications, bounded queues, and no kernel heap allocation in hot paths.
+Every headline metric has a baseline in `docs/metrics.md`; a performance change
+must be justified by measurement. When security and a shortcut conflict,
+security wins unless an ADR records the trade-off.
+
+## Trust boundary and kernel objects
+
+The kernel owns physical memory, address spaces, CPU state, and the capability
+table. A task can only affect objects for which it holds a capability handle.
+Init starts with the root capabilities and delegates them explicitly.
+
+The object model to be implemented in M2/M3 is:
+
+| Object | Purpose |
+| --- | --- |
+| Address space | Page tables and mappings for a task |
+| Thread | CPU context, stack, TLS convention, scheduling state |
+| Endpoint | Async message queue for small typed requests and replies |
+| Notification | Coalesced event word, waitable with a timeout |
+| Shared memory | Frames mapped into one or more address spaces |
+| IRQ | Driver-side interrupt delivery and rearm capability |
+| MMIO region | Mapped device register window |
+| DMA region | Frames usable by a device, with bounds and ownership |
+| Timer | One-shot/periodic timer object |
+
+Handles are portable integers, not raw pointers. Syscalls validate the handle,
+access rights, lengths, alignment, and user pointers. The syscall ABI is defined
+once in `crates/abi` and implemented per architecture. Close semantics are
+defined in M3; full revocation is deliberately deferred.
+
+## Execution model
+
+Threads are scheduled by a simple O(1) priority scheduler with round-robin within
+a priority. An idle thread always exists. The MVP is uniprocessor, but per-CPU
+state and IPI-shaped interfaces are designed in from the beginning so SMP is an
+extension rather than a rewrite.
+
+The native runtime is one event loop per server, driven by notifications. Work
+is submitted as async request/reply operations. Servers use bounded queues and
+explicit backpressure; there is no thread-per-request architecture, no polling by
+default, and no blocking data-path syscall. Every wait has a timeout and is
+event-driven.
+
+Messages of 64 bytes or less travel inline over endpoints. Larger transfers use
+shared-memory rings or explicit shared memory capabilities with ownership rules.
+Reply capabilities and ordering rules will be specified with the endpoint
+implementation in M3.
+
+## Faults and restart
+
+A user fault is converted into information delivered to the owning task's
+exception endpoint, or to init if there is no exception endpoint. Native tasks
+choose their own policy. The POSIX personality translates faults into POSIX
+signals when loaded. A faulting task can be torn down and restarted by init
+without taking down unrelated tasks. The kernel must survive a user fault and
+must not use a kernel panic for it.
+
+## Boot and normalized boot information
+
+Every architecture converts its firmware/bootloader handoff into the same
+`BootInfo` structure in `crates/abi`: architecture, boot protocol, physical
+memory map, command line, modules/initrd, device tree range, and optional
+framebuffer description. Bootloader memory is treated as read-only and only used
+during early boot; the boot data is copied or referenced with explicit bounds.
+
+Boot protocols:
+
+- x86_32 and x86_64: Multiboot2 is the primary protocol. Both kernels carry a
+  Multiboot2 header and parse Multiboot2 information.
+- The local QEMU build does not have a Multiboot2 loader. For QEMU direct boot
+  the x86_32 image also carries a Multiboot1 header and the kernel parses the
+  Multiboot1 info structure; the x86_64 image carries a PVH ELF note and parses
+  Xen HVM start information. QEMU tests therefore exercise those companion
+  paths. This is recorded in ADR-0002.
+- ARM32 and ARM64: QEMU `virt` direct ELF boot. QEMU's ELF loader does not run
+  its Linux boot stub and does not populate r2/x0 with the DTB pointer, so the
+  kernel is linked at 0x40200000 and the QEMU-virt platform fallback reads the
+  DTB at the 0x40000000 RAM base. Real bootloaders pass the pointer in r2/x0;
+  the FDT is parsed into the same `BootInfo`.
+- UEFI, U-Boot, and real boards are later work.
+
+The x86_64 image enters long mode in early assembly after setting up identity
+page tables sufficient for the early kernel. ARM images enter with the MMU off
+and will install stage-1 mappings in M2. M1 does not claim W^X or user/kernel
+isolation yet. The QEMU direct-boot paths are test handoffs; Multiboot2 remains
+the primary x86 bootloader contract, and no QEMU-only device is part of the
+kernel boundary.
+
+## Hardware abstraction and board direction
+
+The architecture is split so that CPU mechanisms and platform/board facts do
+not leak into each other. Arch modules own entry/exit, context switching, MMU
+primitives, exceptions, timers, and per-CPU state. Platform modules own early
+debug UART, interrupt controller, timer, boot handoff, and resource
+descriptions. QEMU-virt constants live behind the platform seam; a board port
+adds a platform module (and later a driver set) rather than branching the
+kernel core on "QEMU".
+
+The planned device model is capability-native, not a Linux clone (ADR-0006):
+
+- hardware is represented as a typed **resource graph** (compatible IDs,
+  parent/child and provider links, MMIO windows, IRQ lines, DMA constraints,
+  clocks/resets, IOMMU IDs);
+- a user-space **device manager** matches drivers and grants each driver a
+  **capability bundle** for only its resources;
+- drivers are async user-space tasks with probe/start/stop and no in-kernel
+  driver core, kobject, sysfs, or ioctl-shaped boundary;
+- IRQs are awaitable notifications, bulk data uses shared-memory rings/DMA
+  buffers, and driver death allows resource revocation and restart/rebind.
+
+QEMU is the first execution environment. QEMU 9.2.1 already models board-like
+`mcimx6ul-evk` (i.MX6UL, Cortex-A7) and `orangepi-pc` (Allwinner H3,
+Cortex-A7); those are the first board targets after the base, followed by real
+U-Boot/device-tree boards. TV boxes are attractive for SD-card boot but need a
+supported SoC boot chain; Android phones/tablets are last because of locked
+bootloaders and missing drivers. ARMv6 is a future ISA target beyond the four
+required targets; ARMv9 remains covered by the arm64 target with CPU feature
+detection. An Apple Silicon Mac is a build/QEMU host, not a bare-metal target;
+the M1 cannot be repurposed without the iBoot/Asahi/m1n1 boot chain and
+security-policy changes, and funos does not require dual boot.
+
+## Native services and drivers
+
+The intended service set is init, device manager, console, block, filesystem,
+network, framebuffer, audio (stretch), and the native shell. The init server
+reads a static manifest, spawns services, passes capabilities, and owns restart
+policy.
+
+Drivers are user-space components with an async lifecycle: probe, start, stop.
+Resources arrive only as capabilities (MMIO, IRQ, DMA, PCI config, clock/reset).
+The driver waits on an IRQ notification, acknowledges its device, and completes
+I/O through hardware queues such as virtqueues. Bus enumeration will use PCI on
+x86 and a device tree on ARM. The MVP may use a manifest for known QEMU devices,
+but the discovery interface must remain a real enumeration interface. The
+concrete driver/device-manager shape is the resource-graph/capability-bundle
+model described above and in ADR-0006; it will be built with M4, not faked with
+kernel-side Linux-style driver objects.
+
+VirtIO transport and VirtIO devices (console, block, net, framebuffer/gpu, and
+audio later) are the first driver family because QEMU exposes them on all four
+targets. POSIX never receives device privileges and never loads its own drivers.
+
+## Storage, network, and display direction
+
+- Storage: a handle-based native block API, a native filesystem service with
+  permissions, links, symlinks, and atomic rename, plus initramfs/ramfs.
+- Network: a native async network service over VirtIO-net, with TCP/IP provided
+  by smoltcp. POSIX sockets are a front end over this service.
+- Display: a native display API over a boot-provided linear framebuffer or a
+  user-space display/gpu driver, with software glyph/rectangle blitting. POSIX
+  applications use terminal/serial streams, not the display API directly. The
+  current QEMU handoffs do not supply a linear framebuffer, so M1 has no
+  framebuffer console; the first visual demo must come after user mode and a
+  display service.
+- Audio and SMP are stretch milestones. The capability and per-CPU designs must
+  not block them.
+
+## POSIX compatibility layer
+
+POSIX policy belongs to user space. A personality/process server owns PIDs,
+credentials, file descriptor tables, signal dispositions, and the process
+hierarchy. POSIX processes are backed by kernel address spaces and threads.
+The C library, headers, compiler wrapper, shell, and utilities are optional
+components of the POSIX image.
+
+The kernel mechanism set used for POSIX correctness (address-space clone/CoW,
+controlled context delivery, notifications/timers, shared memory) is
+capability-controlled. The POSIX profile, conformance matrix, and limitations
+will be in `docs/posix-profile.md`; this document does not claim POSIX support
+yet.
+
+Reuse is planned at the source level, not via a Linux binary ABI (ADR-0007).
+The preferred base is a permissively licensed libc (musl) and LLVM's C/C++
+runtime behind the optional POSIX personality, with `funos-cc`/toolchain files,
+a dynamic linker after the MVP, and optional source-level Linux-extension shims
+(epoll, eventfd, getrandom, ...) mapped onto native notifications/timers/shared
+memory. Large open-source C/C++ projects are compiled in that compatibility
+layer; kernel, native APIs, native servers, and drivers stay Rust. A modern
+browser or GUI stack remains a major port and requires a windowing/display
+strategy; it is not part of the MVP claim.
+
+## Build, artifacts, and verification
+
+The repository uses one Cargo workspace and a simple Makefile. Release builds use
+LTO, `panic=abort`, stripped output, and no debug info. Kernel and server code is
+`no_std`; allocation is restricted to where it is justified and never used in
+kernel hot paths.
+
+The current local toolchain constraint is important: the available compiler is
+Rust 1.62.0 with `rust-src` but without prebuilt bare-metal targets. No newer
+toolchain is required or installed. `tools/build-sysroot.sh` compiles `core`
+from the installed `rust-src` and `compiler_builtins` from the small vendored
+crate with the pinned compiler, producing per-target sysroots under `target/`
+that are ignored by git. Normal builds invoke Cargo with those sysroots and
+injected linker flags; `-Z build-std` is not used at build time and no network
+is needed. The target-specific details and the exact unstable features used are
+in ADR-0003. `rust-toolchain.toml` selects the local stable channel and
+`tools/check-toolchain.sh` enforces rustc 1.62.0 plus rust-src.
+
+Every milestone must compile and boot all four targets. Headless QEMU smoke
+tests assert expected serial output and fail with a non-zero exit on timeout or
+missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
+
+## Assumptions and deferred decisions
+
+- QEMU is the first execution environment, but architecture code must not depend
+  on QEMU-only devices for the kernel boundary. QEMU-specific boot paths are
+  explicitly labelled as test handoffs.
+- The MVP scheduler is UP. Data structures use per-CPU shaped state where it is
+  cheap, but no SMP guarantees are claimed.
+- The kernel image address and early identity map are architecture-specific
+  bootstrap details. M2 will replace eager bootstrap mappings with the real
+  per-process address-space design.
+- POSIX coverage will be defined by a documented profile and a passing test
+  suite. No compatibility claim is made from header presence alone.
+- Linux binary compatibility is a non-goal (parked). Source-level reuse of
+  open-source C/C++ code through the optional compatibility layer is the
+  strategy (ADR-0007). Dynamic linking is planned for that layer, not required
+  for the native MVP.
+- Board support is added behind the arch/platform seam. Apple Silicon Macs are
+  development hosts, not funos hardware targets in this plan.
+
+## Architecture decision records
+
+- ADR-0001: native-first microkernel with optional POSIX personality.
+- ADR-0002: x86/ARM boot protocols and QEMU direct-boot companion paths.
+- ADR-0003: constrained local Rust toolchain and offline sysroot.
+- ADR-0004: normalized BootInfo ABI and architecture boot modules.
+- ADR-0005: performance and security as first-class gates.
+- ADR-0006: capability-native hardware abstraction and board roadmap.
+- ADR-0007: source-compatible porting track for open-source software.

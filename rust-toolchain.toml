@@ -1,0 +1,8 @@
+# The local build environment has Rust 1.62.0 as the installed "stable"
+# toolchain. funos pins and validates that exact compiler version in
+# tools/check-toolchain.sh; the stable channel name is used here so rustup does
+# not attempt a network toolchain install. See docs/adr/0003-rust-toolchain.md.
+[toolchain]
+channel = "stable"
+components = ["rust-src", "rustfmt", "clippy"]
+profile = "minimal"

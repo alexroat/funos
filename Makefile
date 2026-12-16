@@ -1,0 +1,117 @@
+SHELL := /bin/sh
+.SUFFIXES:
+
+TARGETS := x86_32 x86_64 arm32 arm64
+BUILD_TARGETS := $(addprefix build-,$(TARGETS))
+PANIC_TARGETS := $(addprefix panic-,$(TARGETS))
+SMOKE_TARGETS := $(addprefix smoke-,$(TARGETS))
+SMOKE_PANIC_TARGETS := $(addprefix smoke-panic-,$(TARGETS))
+RUN_TARGETS := $(addprefix run-,$(TARGETS))
+
+ROOT := $(CURDIR)
+PYTHON ?= python3
+RUSTC ?= rustc
+RUSTC_SYSROOT := $(shell $(RUSTC) --print sysroot)
+HOST_TRIPLE := $(shell $(RUSTC) -vV | sed -n 's/^host: //p')
+RUST_LD := $(RUSTC_SYSROOT)/lib/rustlib/$(HOST_TRIPLE)/bin/rust-lld
+CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
+uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
+
+.PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
+        smoke smoke-panic run ci size-check metrics clean \
+        $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
+        $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS)
+
+all: build
+
+build: check-toolchain $(BUILD_TARGETS)
+
+check-toolchain:
+	@sh tools/check-toolchain.sh
+
+# Build the offline rust-src + compiler_builtins sysroot once per target.
+target/sysroot/%-funos/.stamp: tools/build-sysroot.sh tools/check-toolchain.sh \
+                               targets/%-funos.json $(CB_SOURCES)
+	@sh tools/build-sysroot.sh $*-funos targets/$*-funos.json
+	@touch $@
+
+$(BUILD_TARGETS): build-%: target/sysroot/%-funos/.stamp targets/%.ld
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target targets/$*-funos.json \
+	        -p funos-kernel --target-dir target/build/$*; \
+	    cp target/build/$*/$*-funos/release/funos-kernel out/$*/funos-kernel
+
+# Test-only images that panic after the boot summary, used to exercise the
+# shared panic handler path.
+$(PANIC_TARGETS): panic-%: target/sysroot/%-funos/.stamp targets/%.ld
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features panic-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-panic; \
+	    cp target/build/$*-panic/$*-funos/release/funos-kernel out/$*/funos-kernel-panic
+
+smoke: $(SMOKE_TARGETS)
+
+$(SMOKE_TARGETS): smoke-%: build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel --smoke
+
+smoke-panic: $(SMOKE_PANIC_TARGETS)
+
+$(SMOKE_PANIC_TARGETS): smoke-panic-%: panic-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-panic --smoke-panic
+
+run: run-x86_64
+
+$(RUN_TARGETS): run-%: build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel --interactive
+
+test-host:
+	@CARGO_NET_OFFLINE=true cargo test --quiet --target-dir target/host -p funos-abi
+
+# A missing marker must make the QEMU harness fail; this exercises the timeout
+# and failure path without touching the kernel images.
+runner-self-test: build-x86_64
+	@if $(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel \
+	        --smoke --timeout 1 --expect "funos: deliberately-missing-marker" \
+	        >/dev/null 2>&1; then \
+	    echo "funos: runner self-test failed (missing marker was accepted)" >&2; \
+	    exit 1; \
+	fi
+	@echo "funos: runner self-test ok (missing marker rejected on timeout)"
+
+clippy:
+	@CARGO_NET_OFFLINE=true cargo clippy --quiet --target-dir target/host \
+	    -p funos-abi --all-targets -- -D warnings
+
+fmt:
+	@cargo fmt --all
+
+fmt-check:
+	@cargo fmt --all -- --check
+
+size-check: build
+	@sh tools/check-size.sh
+
+metrics: build
+	@rm -rf target/metrics && mkdir -p target/metrics
+	@for target in $(TARGETS); do \
+	    for run in 1 2 3 4 5; do \
+	        $(PYTHON) tools/qemu.py --target $$target --kernel out/$$target/funos-kernel \
+	            --smoke --metrics-file target/metrics/$$target-$$run.json > /dev/null || exit 1; \
+	    done; \
+	done
+	@$(PYTHON) tools/metrics.py target/metrics/*.json
+
+# Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic runner-self-test size-check
+
+clean:
+	rm -rf target out

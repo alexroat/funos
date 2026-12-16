@@ -1,0 +1,138 @@
+# funos
+
+funos is a small, native-first, capability-based microkernel operating system
+written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
+kernel supplies mechanisms only; drivers, filesystems, networking, display,
+audio, and the optional POSIX personality are user-space services.
+
+**Current status: M0/M1 boot baseline.** All four targets boot headless QEMU to
+a serial boot summary, the headless smoke tests pass, and the panic path is
+tested. There is **no user mode, scheduler, IPC, filesystem, networking, or
+framebuffer yet**. See [docs/status.md](docs/status.md) for the exact verified
+state and known gaps.
+
+## Try it
+
+Requirements already present on the development host:
+
+- rustc/cargo 1.62.0 with the `rust-src` component (the installed local
+  toolchain; funos does **not** update or download a toolchain);
+- make, a POSIX shell, and Python 3;
+- QEMU 9.x: `qemu-system-x86_64`, `qemu-system-arm`, `qemu-system-aarch64`.
+
+No network access is needed for a build.
+
+```sh
+# Build the four stripped kernels (offline, from the local rust-src).
+make build
+
+# Headless QEMU smoke tests with timeout and marker assertions.
+make smoke
+
+# Boot one target interactively with its serial console attached.
+make run-x86_64
+make run-x86_32
+make run-arm32
+make run-arm64
+```
+
+`make run-*` prints a short “booting …” hint and then the guest's serial
+console; stop QEMU with `Ctrl-C`. The expected output ends with:
+
+```text
+funos: arch=x86_64 protocol=pvh
+funos: memory_regions=7 usable_bytes=133692416 modules=0
+...
+funos: boot OK
+```
+
+The QEMU direct-boot companion protocols are Multiboot1 (x86_32), PVH
+(x86_64), and QEMU-virt device tree (arm32/arm64). Multiboot2 headers/parsers
+exist for x86 but QEMU 9.2 cannot direct-load Multiboot2; see
+[ADR-0002](docs/adr/0002-boot-handoff.md).
+
+### About the framebuffer
+
+M1 deliberately has **no framebuffer console**. The current QEMU handoffs do
+not provide a linear framebuffer, and funos must not put a video driver in the
+kernel. The first visual demo requires user mode plus a display service/driver;
+it is planned after the security/isolation base. Until then the terminal serial
+console is the way to observe a boot.
+
+## Other useful targets
+
+| Command | What it does |
+| --- | --- |
+| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, runner self-test, size check |
+| `make smoke-panic` | builds test-only images that panic after the boot summary and checks the shared panic handler on all four targets |
+| `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
+| `make test-host` | pure `funos-abi` host tests |
+| `make fmt` / `make fmt-check` | format / verify formatting |
+| `make size-check` | enforce the 256 KiB stripped-kernel budget |
+| `make clean` | remove generated `target/` and `out/` |
+
+## What is implemented
+
+- Four target specs and linker scripts in `targets/`.
+- A `no_std` Rust kernel with architecture entry stubs: x86 32-bit and 64-bit
+  Multiboot/PVH paths, ARM ELF entry with DTB fallback.
+- Boot-protocol parsers that normalize data into `BootInfo` in `crates/abi`:
+  bounded memory map, modules, command line, DTB extent, optional framebuffer.
+- Architecture-independent panic handler that writes a marker and halts.
+- Offline build using the installed `rust-src` plus a small vendored copy of
+  `compiler_builtins` (see [docs/adr/0003-rust-toolchain.md](docs/adr/0003-rust-toolchain.md)).
+- QEMU runner/smoke harness in `tools/qemu.py`; Makefile and CI skeleton.
+
+Not implemented yet: user mode, kernel objects/capabilities, scheduler,
+interrupts, drivers, filesystems, network, framebuffer, POSIX/libc, C/C++
+toolchain, SMP, audio.
+
+## Direction
+
+- **Security and performance are gates** from M2 onward (W^X, isolation, fault
+  containment; measured IPC/copy/context-switch costs). M1's identity map and
+  MMU-off ARM boot are temporary debt. See
+  [ADR-0005](docs/adr/0005-performance-and-security.md).
+- **Device abstraction** is capability-native, not a Linux clone: a resource
+  graph plus per-driver capability bundles and async user-space driver
+  lifecycle, with a small arch/platform seam for future boards. See
+  [ADR-0006](docs/adr/0006-hardware-abstraction-and-board-roadmap.md).
+- **Compatibility** is source-level, not a Linux binary ABI: optional POSIX,
+  libc, LLVM C/C++ runtime and toolchain files to recompile open-source
+  projects; native Rust stays primary. See
+  [ADR-0007](docs/adr/0007-source-compatibility.md).
+- **Hardware:** QEMU first. QEMU 9.2 already models i.MX6UL (`mcimx6ul-evk`) and
+  Orange Pi PC (Allwinner H3) as board-like ARMv7 targets; real boards, TV
+  boxes, phones/tablets, ARMv6 and ARMv9 are later board/ISA work. The Apple
+  Silicon M1 Mac used for development is a host, not a bare-metal target; funos
+  does not replace macOS or dual-boot.
+
+## Repository layout
+
+```text
+crates/abi/          architecture-independent ABI and BootInfo
+crates/kernel/       microkernel (arch modules + boot parsers + common boot)
+targets/             custom target JSON specs and linker scripts
+tools/               sysroot builder, QEMU runner, smoke/metrics helpers
+vendor/compiler_builtins/  pinned compiler support crate source
+docs/                architecture, plan, status, metrics, ADRs, provenance
+Makefile             build/run/test/CI entry points
+```
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Plan](docs/plan.md)
+- [Status](docs/status.md)
+- [Metrics](docs/metrics.md)
+- [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
+- [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
+- [Provenance and licenses](docs/provenance.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md)
+
+## License
+
+New project code is licensed under **MIT OR Apache-2.0**; see
+[LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). Vendored
+components and their upstream licenses are listed in
+[docs/provenance.md](docs/provenance.md).

@@ -1,0 +1,19 @@
+[package]
+name = "funos-kernel"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "funos microkernel"
+publish = false
+
+[[bin]]
+name = "funos-kernel"
+path = "src/main.rs"
+
+[dependencies]
+funos-abi = { path = "../abi" }
+
+[features]
+# Test-only: deliberately panic after printing the boot summary so the panic
+# handler can be exercised by the QEMU smoke harness.
+panic-smoke = []

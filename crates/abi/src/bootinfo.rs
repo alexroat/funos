@@ -1,0 +1,364 @@
+//! Normalized boot information shared by all four architectures.
+//!
+//! The boot path is the only place that knows about firmware or bootloader
+//! formats. Everything after it consumes `BootInfo` and is arch-independent.
+//! All physical addresses are carried as `u64` so 32-bit targets do not truncate
+//! a memory region supplied by firmware.
+
+/// Maximum number of memory-map entries retained from the bootloader.
+pub const MAX_MEMORY_REGIONS: usize = 64;
+/// Maximum number of boot modules retained (initrd and future boot modules).
+pub const MAX_BOOT_MODULES: usize = 8;
+/// Maximum command-line length retained from the bootloader.
+pub const MAX_CMDLINE: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arch {
+    X86_32,
+    X86_64,
+    Arm32,
+    Arm64,
+}
+
+impl Arch {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Arch::X86_32 => "x86_32",
+            Arch::X86_64 => "x86_64",
+            Arch::Arm32 => "arm32",
+            Arch::Arm64 => "arm64",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BootProtocol {
+    Multiboot2,
+    Multiboot1,
+    Pvh,
+    DeviceTree,
+    Unknown,
+}
+
+impl BootProtocol {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            BootProtocol::Multiboot2 => "multiboot2",
+            BootProtocol::Multiboot1 => "multiboot1",
+            BootProtocol::Pvh => "pvh",
+            BootProtocol::DeviceTree => "device-tree",
+            BootProtocol::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryKind {
+    Usable,
+    Reserved,
+    AcpiReclaimable,
+    AcpiNvs,
+    Bad,
+    Bootloader,
+    Kernel,
+    Framebuffer,
+    Unknown,
+}
+
+impl MemoryKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            MemoryKind::Usable => "usable",
+            MemoryKind::Reserved => "reserved",
+            MemoryKind::AcpiReclaimable => "acpi-reclaimable",
+            MemoryKind::AcpiNvs => "acpi-nvs",
+            MemoryKind::Bad => "bad",
+            MemoryKind::Bootloader => "bootloader",
+            MemoryKind::Kernel => "kernel",
+            MemoryKind::Framebuffer => "framebuffer",
+            MemoryKind::Unknown => "unknown",
+        }
+    }
+
+    /// Translate a standard E820 / Multiboot memory-map type value.
+    pub const fn from_standard_type(value: u32) -> MemoryKind {
+        match value {
+            1 => MemoryKind::Usable,
+            2 => MemoryKind::Reserved,
+            3 => MemoryKind::AcpiReclaimable,
+            4 => MemoryKind::AcpiNvs,
+            5 => MemoryKind::Bad,
+            _ => MemoryKind::Unknown,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryRegion {
+    pub base: u64,
+    pub len: u64,
+    pub kind: MemoryKind,
+}
+
+impl MemoryRegion {
+    pub const EMPTY: MemoryRegion = MemoryRegion {
+        base: 0,
+        len: 0,
+        kind: MemoryKind::Unknown,
+    };
+
+    pub const fn new(base: u64, len: u64, kind: MemoryKind) -> MemoryRegion {
+        MemoryRegion { base, len, kind }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BootModule {
+    pub start: u64,
+    pub len: u64,
+}
+
+impl BootModule {
+    pub const EMPTY: BootModule = BootModule { start: 0, len: 0 };
+
+    pub const fn new(start: u64, len: u64) -> BootModule {
+        BootModule { start, len }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DtbInfo {
+    pub address: u64,
+    pub len: u64,
+}
+
+impl DtbInfo {
+    pub const fn new(address: u64, len: u64) -> DtbInfo {
+        DtbInfo { address, len }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FramebufferKind {
+    Rgb,
+    Bgr,
+    Text,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FramebufferInfo {
+    pub address: u64,
+    pub width: u32,
+    pub height: u32,
+    pub pitch: u32,
+    pub bpp: u8,
+    pub kind: FramebufferKind,
+}
+
+impl FramebufferInfo {
+    pub const fn new(
+        address: u64,
+        width: u32,
+        height: u32,
+        pitch: u32,
+        bpp: u8,
+        kind: FramebufferKind,
+    ) -> FramebufferInfo {
+        FramebufferInfo {
+            address,
+            width,
+            height,
+            pitch,
+            bpp,
+            kind,
+        }
+    }
+}
+
+/// Fixed-capacity copy of the boot command line. Bytes are copied as-is; the
+/// command line is not required to be valid UTF-8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommandLine {
+    bytes: [u8; MAX_CMDLINE],
+    len: usize,
+}
+
+impl CommandLine {
+    pub const fn empty() -> CommandLine {
+        CommandLine {
+            bytes: [0; MAX_CMDLINE],
+            len: 0,
+        }
+    }
+
+    /// Copy up to `MAX_CMDLINE` bytes. A trailing NUL, if present, is not
+    /// stored. Returns true if the input was truncated.
+    pub fn set(&mut self, input: &[u8]) -> bool {
+        let mut end = input.len();
+        while end > 0 && input[end - 1] == 0 {
+            end -= 1;
+        }
+        let copy_len = if end > MAX_CMDLINE { MAX_CMDLINE } else { end };
+        self.bytes[..copy_len].copy_from_slice(&input[..copy_len]);
+        self.bytes[copy_len..].fill(0);
+        self.len = copy_len;
+        end > copy_len
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(self.as_bytes()).unwrap_or("<non-utf8>")
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
+/// Architecture-independent boot result. Constructed once by the arch boot
+/// module and then read-only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BootInfo {
+    pub arch: Arch,
+    pub protocol: BootProtocol,
+    pub memory_map: [MemoryRegion; MAX_MEMORY_REGIONS],
+    pub memory_map_len: usize,
+    pub modules: [BootModule; MAX_BOOT_MODULES],
+    pub modules_len: usize,
+    pub dtb: Option<DtbInfo>,
+    pub framebuffer: Option<FramebufferInfo>,
+    pub command_line: CommandLine,
+}
+
+impl BootInfo {
+    pub const fn new(arch: Arch, protocol: BootProtocol) -> BootInfo {
+        BootInfo {
+            arch,
+            protocol,
+            memory_map: [MemoryRegion::EMPTY; MAX_MEMORY_REGIONS],
+            memory_map_len: 0,
+            modules: [BootModule::EMPTY; MAX_BOOT_MODULES],
+            modules_len: 0,
+            dtb: None,
+            framebuffer: None,
+            command_line: CommandLine::empty(),
+        }
+    }
+
+    pub fn push_memory(&mut self, region: MemoryRegion) -> bool {
+        if self.memory_map_len == MAX_MEMORY_REGIONS {
+            return false;
+        }
+        self.memory_map[self.memory_map_len] = region;
+        self.memory_map_len += 1;
+        true
+    }
+
+    pub fn push_module(&mut self, module: BootModule) -> bool {
+        if self.modules_len == MAX_BOOT_MODULES {
+            return false;
+        }
+        self.modules[self.modules_len] = module;
+        self.modules_len += 1;
+        true
+    }
+
+    pub fn memory(&self) -> &[MemoryRegion] {
+        &self.memory_map[..self.memory_map_len]
+    }
+
+    pub fn modules(&self) -> &[BootModule] {
+        &self.modules[..self.modules_len]
+    }
+
+    pub fn set_command_line(&mut self, input: &[u8]) -> bool {
+        self.command_line.set(input)
+    }
+
+    /// Total bytes in regions tagged `MemoryKind::Usable`.
+    pub fn usable_memory_bytes(&self) -> u64 {
+        let mut total = 0u64;
+        let mut i = 0;
+        while i < self.memory_map_len {
+            if matches!(self.memory_map[i].kind, MemoryKind::Usable) {
+                total = total.saturating_add(self.memory_map[i].len);
+            }
+            i += 1;
+        }
+        total
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_boot_info_is_empty() {
+        let info = BootInfo::new(Arch::X86_64, BootProtocol::Multiboot2);
+        assert_eq!(info.memory().len(), 0);
+        assert_eq!(info.modules().len(), 0);
+        assert!(info.command_line.is_empty());
+        assert_eq!(info.dtb, None);
+    }
+
+    #[test]
+    fn memory_map_pushes_until_capacity() {
+        let mut info = BootInfo::new(Arch::Arm64, BootProtocol::DeviceTree);
+        for i in 0..MAX_MEMORY_REGIONS {
+            assert!(info.push_memory(MemoryRegion::new(
+                (i as u64) << 32,
+                0x1000,
+                MemoryKind::Usable
+            )));
+        }
+        assert!(!info.push_memory(MemoryRegion::new(0, 0x1000, MemoryKind::Usable)));
+        assert_eq!(info.memory().len(), MAX_MEMORY_REGIONS);
+        assert_eq!(info.memory()[0].base, 0);
+        assert_eq!(
+            info.memory()[MAX_MEMORY_REGIONS - 1].base,
+            ((MAX_MEMORY_REGIONS - 1) as u64) << 32
+        );
+    }
+
+    #[test]
+    fn command_line_truncates_and_strips_nul() {
+        let mut info = BootInfo::new(Arch::Arm32, BootProtocol::DeviceTree);
+        let long = [b'a'; MAX_CMDLINE + 4];
+        assert!(info.set_command_line(&long));
+        assert_eq!(info.command_line.len(), MAX_CMDLINE);
+        assert!(!info.set_command_line(b"console=ttyS0\0"));
+        assert_eq!(info.command_line.as_str(), "console=ttyS0");
+    }
+
+    #[test]
+    fn usable_memory_sums_only_usable_regions() {
+        let mut info = BootInfo::new(Arch::X86_64, BootProtocol::Multiboot2);
+        info.push_memory(MemoryRegion::new(0, 0x9fc00, MemoryKind::Usable));
+        info.push_memory(MemoryRegion::new(0x100000, 0x7ee0000, MemoryKind::Usable));
+        info.push_memory(MemoryRegion::new(0x80000000, 0x1000, MemoryKind::Reserved));
+        assert_eq!(info.usable_memory_bytes(), 0x9fc00 + 0x7ee0000);
+        assert_eq!(info.usable_memory_bytes() % 1024, 0);
+    }
+
+    #[test]
+    fn standard_memory_types_map() {
+        assert_eq!(MemoryKind::from_standard_type(1), MemoryKind::Usable);
+        assert_eq!(MemoryKind::from_standard_type(2), MemoryKind::Reserved);
+        assert_eq!(
+            MemoryKind::from_standard_type(3),
+            MemoryKind::AcpiReclaimable
+        );
+        assert_eq!(MemoryKind::from_standard_type(4), MemoryKind::AcpiNvs);
+        assert_eq!(MemoryKind::from_standard_type(5), MemoryKind::Bad);
+        assert_eq!(MemoryKind::from_standard_type(99), MemoryKind::Unknown);
+    }
+}

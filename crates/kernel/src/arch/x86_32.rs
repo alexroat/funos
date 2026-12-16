@@ -1,0 +1,63 @@
+//! x86_32 early boot.
+//!
+//! The image carries both a Multiboot2 header (primary protocol) and a
+//! Multiboot1 header (QEMU direct boot). Entry is 32-bit protected mode with
+//! paging off. M1 uses a flat identity space; M2 introduces page tables.
+
+use crate::boot;
+
+core::arch::global_asm!(
+    r#"
+.section .multiboot2, "a"
+.align 8
+mb2_header_start:
+    .long 0xE85250D6
+    .long 0
+    .long mb2_header_end - mb2_header_start
+    .long -(0xE85250D6 + 0 + (mb2_header_end - mb2_header_start))
+mb2_header_end:
+    .short 0
+    .short 0
+    .long 8
+
+.section .multiboot, "a"
+.align 4
+mb1_header_start:
+    .long 0x1BADB002
+    .long 0x0000009B
+    .long -(0x1BADB002 + 0x0000009B)
+mb1_header_end:
+
+.section .text.boot, "ax"
+.code32
+.global _start
+.type _start, @function
+_start:
+    cli
+    cld
+    mov esp, offset __stack_top
+    # Stack alignment for the i386 SysV call: 8 bytes of padding, then the two
+    # cdecl arguments (magic in EAX, info in EBX), then CALL.
+    sub esp, 8
+    push ebx
+    push eax
+    call funos_boot
+
+1:
+    cli
+    hlt
+    jmp 1b
+.size _start, . - _start
+"#
+);
+
+#[no_mangle]
+pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
+    super::x86_serial::serial_init();
+    // SAFETY: the Multiboot2/Multiboot1 boot contract guarantees `info` points
+    // to the boot structure described by `magic`.
+    let boot_info = unsafe { boot::parse_x86_32(magic, info as u64) };
+    crate::kernel_main(boot_info)
+}
+
+pub use super::x86_serial::{halt_forever, serial_init, serial_putc};
