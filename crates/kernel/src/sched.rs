@@ -15,6 +15,13 @@ use crate::sync::IrqLock;
 const THREAD_STACK_PAGES: usize = 4;
 
 static SCHEDULER: IrqLock<Scheduler> = IrqLock::new(Scheduler::new());
+
+#[cfg(feature = "task-smoke")]
+fn activate(scheduler: &Scheduler, id: ThreadId) {
+    if let Some(stack_top) = scheduler.stack_top(id) {
+        crate::arch::sched_activate(stack_top);
+    }
+}
 static WORKER_ONE_STARTED: AtomicBool = AtomicBool::new(false);
 static WORKER_TWO_RAN: AtomicBool = AtomicBool::new(false);
 
@@ -131,6 +138,8 @@ pub fn terminate_current(context: usize) -> usize {
         Some(id) => id,
         None => crate::arch::halt_forever(),
     };
+    #[cfg(feature = "task-smoke")]
+    activate(&scheduler, next);
     match scheduler.context(next) {
         Some(context) => context,
         None => crate::arch::halt_forever(),
@@ -197,6 +206,8 @@ pub fn on_timer(context: usize) -> usize {
         Some(id) => id,
         None => crate::arch::halt_forever(),
     };
+    #[cfg(feature = "task-smoke")]
+    activate(&scheduler, next);
     match scheduler.context(next) {
         Some(context) => context,
         None => crate::arch::halt_forever(),
@@ -215,6 +226,8 @@ pub fn start() -> ! {
             Some(id) => id,
             None => crate::arch::halt_forever(),
         };
+        #[cfg(feature = "task-smoke")]
+        activate(&scheduler, next);
         match scheduler.context(next) {
             Some(context) => context,
             None => crate::arch::halt_forever(),

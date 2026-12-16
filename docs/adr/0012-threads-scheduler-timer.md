@@ -89,14 +89,15 @@ correctness environment, not a performance baseline.
 
 ## Implementation note (M2.5)
 
-arm64 now places user EL0 tasks in the same scheduler. A full 816-byte sync
-trap frame (x0-x30, FP/SIMD, ELR/SPSR/SP_EL0) is shared with kernel/IRQ frames.
-`exit` and user faults call `terminate_current`, mark the task dead, and
-reschedule immediately instead of halting. This first slice switches TTBR0
-once to the single user address space; per-thread address-space switching for
-multiple user tasks and stack/page reclamation remain. The standalone user
-smoke tests still use the halt path; `task-smoke` and `task-fault-smoke` are the
-first termination tests and are arm64-only until ported.
+arm64 and x86_64 now place user tasks in the same scheduler. A full user sync
+trap frame is shared with kernel/IRQ frames (816 bytes on arm64, the existing
+22-word frame on x86_64). `exit` and user faults call `terminate_current`, mark
+the task dead, and reschedule immediately instead of halting. x86_64 programs
+the per-thread TSS RSP0 from the scheduler activation hook. This first slice
+switches TTBR0/CR3 once to the single user address space; per-thread
+address-space switching for multiple user tasks and stack/page reclamation
+remain. The standalone user smoke tests still use the halt path; `task-smoke`
+and `task-fault-smoke` cover x86_64 and arm64.
 
 ## Consequences
 

@@ -162,6 +162,23 @@ pub fn sched_build_context(
     Some(context as usize)
 }
 
+/// Program per-thread ring-3 entry state before the next frame is restored.
+#[cfg(feature = "task-smoke")]
+pub fn sched_activate(stack_top: u64) {
+    user::set_tss_rsp0(stack_top);
+}
+
+/// Build the initial ring-3 task frame at the top of a new kernel stack.
+#[cfg(feature = "task-smoke")]
+pub fn sched_build_user_context(
+    _thread_id: usize,
+    user_entry: u64,
+    user_stack: u64,
+    stack_top: u64,
+) -> Option<usize> {
+    user::build_user_context(stack_top, user_entry, user_stack)
+}
+
 /// Jump into the first thread's saved frame. Never returns to the boot stack.
 pub fn sched_start_context(context: usize) -> ! {
     // SAFETY: the context was built by `sched_build_context` or saved by the

@@ -34,6 +34,8 @@ pub use arm64::run_task_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "aarch64"))]
 pub use arm64::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub use arm64::sched::sched_activate;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::sched::sched_build_user_context;
 #[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
 pub use arm64::sched::{
@@ -59,8 +61,12 @@ pub use x86_32::{
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_sched_smoke;
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_task_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_user_smoke;
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub use x86_64::sched::{sched_activate, sched_build_user_context};
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,

@@ -11,11 +11,11 @@ pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
 with per-process page tables, guard pages, `write`/`exit` syscalls, and a
 handled write-protection fault. M2.4 has a host-tested priority + round-robin
-scheduler and feature-gated timer preemption on all four targets. M2.5 has the
-first arm64 user-task termination slice: an exiting or faulting EL0 task dies
-and the kernel continues with idle. There is still **no general init/ELF loader,
-user-task termination on the other targets, capability/IPC layer, filesystem,
-networking, or framebuffer yet**. See
+scheduler and feature-gated timer preemption on all four targets. M2.5 has
+user-task termination on arm64 and x86_64: an exiting or faulting user task
+dies and the kernel continues with idle. There is still **no general init/ELF
+loader, user-task termination on arm32/x86_32, per-thread multi-task address
+spaces, capability/IPC layer, filesystem, networking, or framebuffer yet**. See
 [docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
 exact verified state and next increments. **Reference target: arm64 QEMU
 virt**; validation order is arm64 → x86_64 → arm32 → x86_32 (ADR-0014).
@@ -78,8 +78,8 @@ console is the way to observe a boot.
 | `make user-smoke` | all four feature images enter user mode, print `funos-user: hello`, and exit with code 42 |
 | `make user-fault-smoke` | all four feature images write to their read-only code page; the kernel handles the resulting fault |
 | `make sched-smoke` | all four feature images preempt two equal-priority kernel threads with a periodic timer, run idle, and report a non-zero tick count |
-| `make task-smoke` | arm64 feature image exits a scheduled user task and continues with idle |
-| `make task-fault-smoke` | arm64 feature image faults in user mode, terminates only the task, and continues with idle |
+| `make task-smoke` | arm64/x86_64 feature images exit a scheduled user task and continue with idle |
+| `make task-fault-smoke` | arm64/x86_64 feature images fault in user mode, terminate only the task, and continue with idle |
 | `make test-host` | pure `funos-abi` and `funos-kernel-core` host tests |
 | `make fmt` / `make fmt-check` | format / verify formatting |
 | `make size-check` | enforce the 256 KiB stripped-kernel budget |
@@ -103,10 +103,11 @@ console is the way to observe a boot.
   are self-checked before the switch; every target prints `funos: mmu=wx`.
   ARM32's 16 KiB L1 table uses the new contiguous aligned allocation primitive.
   See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
-- M2.5 arm64 user-task termination slice: scheduled EL0 task, full user sync
-  trap frame, `exit`/data-abort termination, immediate handoff to idle, and
-  feature-gated `task-smoke`/`task-fault-smoke` targets. This is an arm64-first
-  slice; the other targets explicitly skip it until ported (ADR-0014).
+- M2.5 user-task termination slices on arm64 and x86_64: scheduled user task,
+  full user interrupt frame, `exit`/fault termination, immediate handoff to
+  idle, per-thread TSS RSP0 on x86_64, and feature-gated `task-smoke`/
+  `task-fault-smoke` targets. arm32 and x86_32 explicitly skip this slice until
+  ported (ADR-0014).
 - M2.4 scheduler and timer on all four targets: fixed-capacity priority +
   round-robin policy in `funos-kernel-core` with 17 host tests, trap-frame
   context switching, IRQ-safe locks/console, PIT/PIC on x86, GICv2 plus generic

@@ -180,6 +180,12 @@ pub fn sched_build_context(
     Some(context as usize)
 }
 
+/// Activate a thread before its frame is restored. On arm64 the kernel stack
+/// pointer is part of the restored frame and a single user address space is
+/// active in this slice, so no extra CPU state must be programmed.
+#[cfg(feature = "task-smoke")]
+pub fn sched_activate(_stack_top: u64) {}
+
 /// Build the initial EL0 task frame at the top of a new kernel stack.
 #[cfg(feature = "task-smoke")]
 pub fn sched_build_user_context(

@@ -149,6 +149,57 @@ fn stack_top(stack: *mut Stack) -> u64 {
     stack as usize as u64 + STACK_SIZE as u64
 }
 
+/// Program the ring-3-to-ring-0 stack for the thread being activated.
+#[cfg(feature = "task-smoke")]
+pub(crate) fn set_tss_rsp0(stack_top: u64) {
+    write_tss_u64(TSS_RSP0_OFFSET, stack_top);
+}
+
+/// Build the initial ring-3 trap frame at the top of a new kernel stack. The
+/// TSS RSP0 is programmed separately when the scheduler activates the thread.
+#[cfg(feature = "task-smoke")]
+pub(crate) fn build_user_context(
+    kernel_stack_top: u64,
+    user_entry: u64,
+    user_stack: u64,
+) -> Option<usize> {
+    let size = core::mem::size_of::<InterruptFrame>() as u64;
+    if size != 176 || kernel_stack_top < size || kernel_stack_top & 0xf != 0 {
+        return None;
+    }
+    let context = kernel_stack_top - size;
+    let frame = InterruptFrame {
+        r15: 0,
+        r14: 0,
+        r13: 0,
+        r12: 0,
+        r11: 0,
+        r10: 0,
+        r9: 0,
+        r8: 0,
+        rdi: 0,
+        rsi: 0,
+        rbp: 0,
+        rbx: 0,
+        rdx: 0,
+        rcx: 0,
+        rax: 0,
+        vector: 0,
+        error: 0,
+        rip: user_entry,
+        cs: 0x23,
+        rflags: 0x202,
+        rsp: user_stack,
+        ss: 0x1b,
+    };
+    // SAFETY: the kernel stack was just allocated; the top frame area is unused
+    // and the layout matches the common ISR restore path.
+    unsafe {
+        (context as *mut InterruptFrame).write(frame);
+    }
+    Some(context as usize)
+}
+
 fn tss_descriptor(base: u64, limit: u64) -> (u64, u64) {
     let low = (limit & 0xffff)
         | ((base & 0x00ff_ffff) << 16)
@@ -257,7 +308,7 @@ fn read_cr2() -> u64 {
     value
 }
 
-fn user_exception(frame: &InterruptFrame) -> ! {
+fn report_user_exception(frame: &InterruptFrame) {
     if frame.vector == 14 {
         crate::console::print(format_args!(
             "funos: user exception vector=14 error={:#x} rip={:#x} cr2={:#x}\n",
@@ -275,7 +326,6 @@ fn user_exception(frame: &InterruptFrame) -> ! {
             frame.vector, frame.error, frame.rip,
         ));
     }
-    crate::arch::halt_forever()
 }
 
 fn syscall_write(frame: &mut InterruptFrame) {
@@ -299,11 +349,6 @@ fn syscall_write(frame: &mut InterruptFrame) {
 fn syscall_dispatch(frame: &mut InterruptFrame) {
     match frame.rax as u32 {
         SYSCALL_WRITE => syscall_write(frame),
-        SYSCALL_EXIT => {
-            let code = frame.rdi;
-            crate::console::print(format_args!("funos: user exit code={}\n", code));
-            crate::arch::halt_forever();
-        }
         _ => {
             frame.rax = SYSCALL_ERROR;
         }
@@ -325,21 +370,39 @@ pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
         return crate::sched::on_timer(frame as usize) as *mut InterruptFrame;
     }
     if selected.vector == 0x80 {
+        if selected.rax as u32 == SYSCALL_EXIT {
+            let code = selected.rdi;
+            #[cfg(feature = "task-smoke")]
+            {
+                crate::console::print(format_args!("funos: task exit code={}\n", code));
+                return crate::sched::terminate_current(frame as usize) as *mut InterruptFrame;
+            }
+            #[cfg(not(feature = "task-smoke"))]
+            {
+                crate::console::print(format_args!("funos: user exit code={}\n", code));
+                crate::arch::halt_forever()
+            }
+        }
         syscall_dispatch(selected);
-    } else {
-        // All synchronous exceptions are fatal to this single-user-process
-        // boot test until the fault-delivery increment wires them to task exit.
-        if selected.cs & 3 == 3 {
-            user_exception(selected);
-        } else {
-            crate::console::print(format_args!(
-                "funos: kernel exception vector={} error={:#x} rip={:#x}\n",
-                selected.vector, selected.error, selected.rip,
-            ));
-            crate::arch::halt_forever();
+        return frame;
+    }
+    if selected.cs & 3 == 3 {
+        report_user_exception(selected);
+        #[cfg(feature = "task-smoke")]
+        {
+            crate::console::print(format_args!("funos: task fault terminated\n"));
+            return crate::sched::terminate_current(frame as usize) as *mut InterruptFrame;
+        }
+        #[cfg(not(feature = "task-smoke"))]
+        {
+            crate::arch::halt_forever()
         }
     }
-    frame
+    crate::console::print(format_args!(
+        "funos: kernel exception vector={} error={:#x} rip={:#x}\n",
+        selected.vector, selected.error, selected.rip,
+    ));
+    crate::arch::halt_forever()
 }
 
 #[cfg(not(feature = "user-fault-smoke"))]
@@ -362,6 +425,14 @@ fn payload_bounds() -> (usize, usize) {
             core::ptr::addr_of!(funos_user_fault_end) as usize,
         )
     }
+}
+
+fn build_user_address_space() -> Option<mmu::UserAddressSpace> {
+    let mut aspace = mmu::UserAddressSpace::new()?;
+    if !build_user_image(&mut aspace) {
+        return None;
+    }
+    Some(aspace)
 }
 
 fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
@@ -401,13 +472,10 @@ fn build_user_image(aspace: &mut mmu::UserAddressSpace) -> bool {
 /// Create the user address space and enter ring 3. If the user test returns
 /// unexpectedly, halt rather than running a kernel path with user state.
 pub fn run() {
-    let mut aspace = match mmu::UserAddressSpace::new() {
+    let aspace = match build_user_address_space() {
         Some(aspace) => aspace,
         None => panic!("x86_64: failed to create user address space"),
     };
-    if !build_user_image(&mut aspace) {
-        panic!("x86_64: failed to build user test image");
-    }
     crate::console::print(format_args!("funos: user guards=ok\n"));
     init_gdt_tss();
     init_idt();
@@ -419,4 +487,31 @@ pub fn run() {
         x86_64_enter_user(aspace.root(), USER_CODE_64, USER_STACK_TOP_64);
     }
     crate::arch::halt_forever()
+}
+
+#[cfg(feature = "task-smoke")]
+fn switch_address_space(root: u64) {
+    // SAFETY: the root contains the shared supervisor kernel mappings plus the
+    // single user task's pages; the current kernel code/stack remain mapped.
+    unsafe {
+        asm!("mov cr3, {0}", in(reg) root, options(nostack, preserves_flags));
+    }
+}
+
+/// M2.5 feature-gated user-task smoke: one scheduled ring-3 task plus idle.
+#[cfg(feature = "task-smoke")]
+pub fn run_task_smoke() {
+    let aspace = build_user_address_space().expect("x86_64: failed to build user task image");
+    crate::arch::sched_prepare();
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("x86_64: failed to create task idle thread");
+    }
+    if crate::sched::create_user_thread(1, aspace.root() as usize, USER_CODE_64, USER_STACK_TOP_64)
+        .is_none()
+    {
+        panic!("x86_64: failed to create user task");
+    }
+    crate::console::print(format_args!("funos: task starting\n"));
+    switch_address_space(aspace.root());
+    crate::sched::start()
 }
