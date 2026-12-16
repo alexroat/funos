@@ -122,12 +122,10 @@ Observed markers (QEMU/TCG, one vCPU):
   continues after the fault; images are 37,732 bytes (x86_32), 38,296 bytes
   (x86_64), 110,916 bytes (arm32), and 111,088 bytes (arm64).
 - `task-smoke` does not claim timer preemption: its payload can exit or fault
-  before the first 100 Hz tick; clean CI reported one tick on x86_32/x86_64 and
-  zero on arm32/arm64. Timer preemption remains covered by `sched-smoke` (all
-  four targets). arm32 user tasks have interrupts masked, so user-mode timer
-  preemption is not yet exercised there. These task slices use one active user
-  address space; per-thread address-space switching for multiple user tasks is
-  not yet claimed.
+  before the first 100 Hz tick. Timer preemption of kernel threads remains
+  covered by `sched-smoke`; user-mode timer preemption is covered separately by
+  `task-timer-smoke`. Per-thread address-space switching is covered by
+  `task-multi-smoke`.
 
 ## M2.5 guard-page and invalid-pointer evidence (all four targets, 2026-12-16)
 
@@ -157,6 +155,18 @@ Observed markers (QEMU/TCG, one vCPU):
   a TLB-shootdown interface for modifying a live mapping.
 - Task image sizes remain 37,732/38,296/110,916/111,088 bytes
   (x86_32/x86_64/arm32/arm64).
+
+## M2.5 user-mode timer preemption evidence (all four targets, 2026-12-16)
+
+- `make task-timer-smoke` creates a long-loop user task and a same-priority
+  kernel worker. The ordered marker check requires `funos: timer worker` to
+  appear before `funos: task exit code=42`, then `funos: task idle` with a
+  non-zero tick count.
+- Independent runs observed 21/24/1/10 idle ticks on x86_32/x86_64/arm32/arm64.
+  On arm32 the IRQ entry saves the USR SP/LR bank and the restore path selects
+  USR or SVC based on the target CPSR.
+- The worker is a normal kernel thread; its execution before the user task exits
+  demonstrates timer preemption from user mode and resumption of the user task.
 
 ## Next metrics to add
 

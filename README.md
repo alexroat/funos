@@ -13,10 +13,10 @@ with per-process page tables, guard pages, `write`/`exit` syscalls, and a
 handled write-protection fault. M2.4 has a host-tested priority + round-robin
 scheduler and feature-gated timer preemption on all four targets. M2.5 has
 user-task termination, real top-guard-page fault tests, invalid-user-pointer
-syscall validation, and two user tasks with distinct address spaces on all four
-targets: an exiting or faulting user task dies and the kernel continues with
-idle. There is still **no general init/ELF loader, arm32 user-mode timer
-preemption, capability/IPC layer, filesystem, networking, or framebuffer yet**.
+syscall validation, two user tasks with distinct address spaces, and
+user-mode timer preemption on all four targets: an exiting or faulting user task
+dies and the kernel continues with idle. There is still **no general init/ELF
+loader, capability/IPC layer, filesystem, networking, or framebuffer yet**.
 See [docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
 exact verified state and next increments. **Reference target: arm64 QEMU
 virt**; validation order is arm64 → x86_64 → arm32 → x86_32 (ADR-0014).
@@ -73,7 +73,7 @@ console is the way to observe a boot.
 
 | Command | What it does |
 | --- | --- |
-| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, all-target user/fault/scheduler/task/task-fault/guard-page/bad-pointer/multi-task smoke tests, runner self-test, size check |
+| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, all-target user/fault/scheduler/task/task-fault/guard-page/bad-pointer/multi-task/timer smoke tests, runner self-test, size check |
 | `make smoke-panic` | builds test-only images that panic after the boot summary and checks the shared panic handler on all four targets |
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
 | `make user-smoke` | all four feature images enter user mode, print `funos-user: hello`, and exit with code 42 |
@@ -84,6 +84,7 @@ console is the way to observe a boot.
 | `make task-guard-smoke` | all four feature images read the top stack guard page, fault, terminate only the task, and continue with idle |
 | `make task-badptr-smoke` | all four feature images call `write` with a guard-page pointer and verify `SYSCALL_ERROR` by exiting with code 7 |
 | `make task-multi-smoke` | all four feature images run two user tasks with separate address spaces; one faults, the other exits 42, then idle |
+| `make task-timer-smoke` | all four feature images preempt a long-loop user task with a same-priority kernel worker before exit |
 | `make test-host` | pure `funos-abi` and `funos-kernel-core` host tests |
 | `make fmt` / `make fmt-check` | format / verify formatting |
 | `make size-check` | enforce the 256 KiB stripped-kernel budget |
@@ -107,12 +108,13 @@ console is the way to observe a boot.
   are self-checked before the switch; every target prints `funos: mmu=wx`.
   ARM32's 16 KiB L1 table uses the new contiguous aligned allocation primitive.
   See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
-- M2.5 user-task termination, pointer hardening, and multi-task address-space
-  isolation on all four targets: scheduled user tasks, user interrupt frames
-  where supported, `exit`/fault termination, immediate handoff to idle,
-  per-thread TTBR0/CR3 and TSS RSP0/ESP0, arm32 SVC→USR trampoline with masked
-  user interrupts, real top-guard-page fault tests, invalid-user-pointer
-  rejection on `write`, and a two-root multi-task isolation test.
+- M2.5 user-task termination, pointer hardening, multi-task address-space
+  isolation, and user-mode timer preemption on all four targets: scheduled user
+  tasks, user interrupt frames, `exit`/fault termination, immediate handoff to
+  idle, per-thread TTBR0/CR3 and TSS RSP0/ESP0, arm32 SVC→USR trampoline with
+  banked USR context save/restore, real top-guard-page fault tests,
+  invalid-user-pointer rejection on `write`, a two-root multi-task isolation
+  test, and an ordered user-timer preemption test.
 - M2.4 scheduler and timer on all four targets: fixed-capacity priority +
   round-robin policy in `funos-kernel-core` with 17 host tests, trap-frame
   context switching, IRQ-safe locks/console, PIT/PIC on x86, GICv2 plus generic

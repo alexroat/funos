@@ -416,3 +416,28 @@ funos_user_badptr_write:
     jmp funos_user_badptr_continue
 .global funos_user_badptr_end
 funos_user_badptr_end:
+
+.section .rodata.user_timer, "a"
+.global funos_user_timer_start
+funos_user_timer_start:
+    call funos_user_timer_write
+    .ascii "funos-user: timer loop\n"
+funos_user_timer_continue:
+    mov ecx, 100000000
+1:
+    dec ecx
+    jnz 1b
+    mov ebx, 42
+    mov eax, 2
+    int 0x80
+2:
+    jmp 2b
+funos_user_timer_write:
+    pop ecx
+    mov edx, 23
+    mov ebx, 1
+    mov eax, 1
+    int 0x80
+    jmp funos_user_timer_continue
+.global funos_user_timer_end
+funos_user_timer_end:

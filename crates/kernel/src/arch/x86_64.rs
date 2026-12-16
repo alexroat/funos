@@ -222,3 +222,9 @@ pub use super::x86_serial::{halt_forever, serial_init, serial_putc};
 pub fn run_task_multi_smoke() {
     user::run_task_multi_smoke();
 }
+
+/// M2.5 feature-gated user-timer preemption path.
+#[cfg(feature = "task-timer-smoke")]
+pub fn run_task_timer_smoke() {
+    user::run_task_timer_smoke();
+}

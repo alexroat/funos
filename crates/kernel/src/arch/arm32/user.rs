@@ -30,13 +30,15 @@ extern "C" {
     #[cfg(all(
         not(feature = "user-fault-smoke"),
         not(feature = "task-guard-smoke"),
-        not(feature = "task-badptr-smoke")
+        not(feature = "task-badptr-smoke"),
+        not(feature = "task-timer-smoke")
     ))]
     static funos_user_smoke_start: u8;
     #[cfg(all(
         not(feature = "user-fault-smoke"),
         not(feature = "task-guard-smoke"),
-        not(feature = "task-badptr-smoke")
+        not(feature = "task-badptr-smoke"),
+        not(feature = "task-timer-smoke")
     ))]
     static funos_user_smoke_end: u8;
     #[cfg(all(
@@ -59,6 +61,10 @@ extern "C" {
     static funos_user_badptr_start: u8;
     #[cfg(feature = "task-badptr-smoke")]
     static funos_user_badptr_end: u8;
+    #[cfg(feature = "task-timer-smoke")]
+    static funos_user_timer_start: u8;
+    #[cfg(feature = "task-timer-smoke")]
+    static funos_user_timer_end: u8;
 }
 
 fn kernel_stack_top() -> u32 {
@@ -249,7 +255,8 @@ pub extern "C" fn arm32_unhandled_dispatch() -> ! {
 #[cfg(all(
     not(feature = "user-fault-smoke"),
     not(feature = "task-guard-smoke"),
-    not(feature = "task-badptr-smoke")
+    not(feature = "task-badptr-smoke"),
+    not(feature = "task-timer-smoke")
 ))]
 fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled hello payload within .rodata.
@@ -294,6 +301,17 @@ fn payload_bounds() -> (usize, usize) {
         (
             core::ptr::addr_of!(funos_user_badptr_start) as usize,
             core::ptr::addr_of!(funos_user_badptr_end) as usize,
+        )
+    }
+}
+
+#[cfg(feature = "task-timer-smoke")]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled timer-loop payload.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_timer_start) as usize,
+            core::ptr::addr_of!(funos_user_timer_end) as usize,
         )
     }
 }
@@ -366,6 +384,26 @@ pub fn run() {
 }
 
 /// M2.5 feature-gated user-task termination smoke for arm32.
+
+#[cfg(feature = "task-timer-smoke")]
+pub fn run_task_timer_smoke() {
+    let aspace = build_user_address_space().expect("failed to build timer task image");
+    crate::arch::sched_prepare();
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create task idle thread");
+    }
+    if crate::sched::create_user_thread(1, aspace.root() as usize, USER_CODE_32, USER_STACK_TOP_32)
+        .is_none()
+    {
+        panic!("failed to create timer user task");
+    }
+    if crate::sched::create_timer_worker_thread().is_none() {
+        panic!("failed to create timer worker thread");
+    }
+    crate::console::print(format_args!("funos: task timer starting\n"));
+    crate::sched::start()
+}
+
 #[cfg(feature = "task-multi-smoke")]
 pub fn run_task_multi_smoke() {
     let guard_aspace = unsafe {

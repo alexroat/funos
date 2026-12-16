@@ -29,7 +29,7 @@ arm32_user_task_trampoline:
     mov lr, #0
     cps #0x13
     mov lr, r2
-    mov r4, #0xd0
+    mov r4, #0x50
     msr spsr_cxsf, r4
     mov r0, #0
     mov r1, #0

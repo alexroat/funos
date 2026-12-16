@@ -91,16 +91,18 @@ correctness environment, not a performance baseline.
 
 all four targets now place user tasks in the same scheduler. User trap frames
 are shared with kernel/IRQ frames (816 bytes on arm64, 22/14 words on
-x86_64/x86_32). arm32 starts a task through an SVC trampoline that enters USR
-with user interrupts masked. `exit` and user faults call `terminate_current`,
+x86_64/x86_32). arm32 starts a task through an SVC trampoline; its IRQ entry
+saves/restores the USR SP/LR bank and the user CPSR enables IRQ. `exit` and user
+faults call `terminate_current`,
 mark the task dead, and reschedule immediately instead of halting. x86_64/x86_32
 program the per-thread TSS RSP0/ESP0 from the scheduler activation hook. The
 activation hook now selects TTBR0/CR3 per thread (user root for user tasks,
 kernel root for kernel/idle threads) and skips a switch when that root is already
-active. A two-task test runs distinct user roots. Arm32 user-mode timer
-preemption, TLB shootdown, and stack/page reclamation remain. The standalone user
-smoke tests still use the halt path; `task-smoke`, `task-fault-smoke`,
-`task-guard-smoke`, `task-badptr-smoke`, and `task-multi-smoke` cover all four
+active. A two-task test runs distinct user roots, and a same-priority kernel
+worker proves user-mode timer preemption before the user task exits. TLB
+shootdown and stack/page reclamation remain. The standalone user smoke tests
+still use the halt path; `task-smoke`, `task-fault-smoke`, `task-guard-smoke`,
+`task-badptr-smoke`, `task-multi-smoke`, and `task-timer-smoke` cover all four
 targets.
 
 ## Consequences
@@ -121,9 +123,9 @@ targets.
   correctness bug, not a performance optimization.
 - QEMU PIT and generic-timer ticks are not evidence of real-time behavior.
   All four targets now pass timer preemption smoke and user exit/fault-to-idle
-  task termination, and two-root multi-task address spaces. Blocking/wakeup,
-  arm32 user-mode timer preemption, TLB shootdown, and task stack/page
-  reclamation remain open work.
+  task termination, two-root multi-task address spaces, and user-mode timer
+  preemption. Blocking/wakeup, TLB shootdown, and task stack/page reclamation
+  remain open work.
 - The GIC group/PPI configuration in the current ARM bring-up is specific to
   QEMU direct boot. Real firmware/platform data must provide the interrupt
   group, routing, and timer PPI.

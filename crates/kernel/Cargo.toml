@@ -32,3 +32,5 @@ task-guard-smoke = ["task-smoke"]
 task-badptr-smoke = ["task-smoke"]
 # Test-only: two user tasks with distinct address spaces; one faults, one exits.
 task-multi-smoke = ["task-smoke"]
+# Test-only: user task loops while a same-priority timer worker must preempt it.
+task-timer-smoke = ["task-smoke"]

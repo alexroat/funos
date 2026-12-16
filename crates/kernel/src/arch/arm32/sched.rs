@@ -36,7 +36,9 @@ struct TrapFrame {
     sp_svc: u32,
     pc: u32,
     cpsr: u32,
-    pad: [u32; 3],
+    lr_usr: u32,
+    sp_usr: u32,
+    pad: u32,
 }
 
 impl TrapFrame {
@@ -50,7 +52,8 @@ impl TrapFrame {
         let mut frame = TrapFrame::new_thread(trampoline, stack_top);
         frame.r[0] = user_entry;
         frame.r[1] = user_stack;
-        // The SVC trampoline starts with IRQ/FIQ masked and drops to USR.
+        // The SVC trampoline starts with IRQ/FIQ masked, then sets the user
+        // SPSR to USR with IRQ enabled (FIQ masked).
         frame.cpsr = 0xd3;
         frame
     }
@@ -62,7 +65,9 @@ impl TrapFrame {
             sp_svc: stack_top,
             pc: trampoline,
             cpsr: KERNEL_SVC_CPSR,
-            pad: [0; 3],
+            lr_usr: 0,
+            sp_usr: 0,
+            pad: 0,
         }
     }
 }

@@ -128,6 +128,20 @@ extern "C" fn task_idle_thread(_arg: usize) {
     }
 }
 
+/// Create the same-priority kernel worker used by the user-timer preemption
+/// test. The user task is created first, so it starts first and the timer must
+/// preempt it before this worker can run.
+#[cfg(feature = "task-timer-smoke")]
+pub fn create_timer_worker_thread() -> Option<ThreadId> {
+    create_thread(ThreadKind::Kernel, 1, timer_worker as usize, 0)
+}
+
+#[cfg(feature = "task-timer-smoke")]
+extern "C" fn timer_worker(_arg: usize) {
+    crate::console::print(format_args!("funos: timer worker\n"));
+    exit_current()
+}
+
 /// Terminate the current user thread while returning the next trap frame.
 /// Unlike `exit_current` (the kernel-thread exit path), this completes the
 /// switch in the current trap, so a user exit/fault does not wait for a tick.

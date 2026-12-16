@@ -328,3 +328,26 @@ funos_user_badptr_msg:
     .ascii "funos-user: about to bad pointer\n"
 .global funos_user_badptr_end
 funos_user_badptr_end:
+
+.section .rodata.user_timer, "a"
+.global funos_user_timer_start
+funos_user_timer_start:
+    adr x1, funos_user_timer_msg
+    mov w2, #23
+    mov w0, #1
+    mov x8, #1
+    svc #0
+    movz x0, #0xE100
+    movk x0, #0x05F5, lsl #16
+1:
+    subs x0, x0, #1
+    b.ne 1b
+    mov w0, #42
+    mov x8, #2
+    svc #0
+2:
+    b 2b
+funos_user_timer_msg:
+    .ascii "funos-user: timer loop\n"
+.global funos_user_timer_end
+funos_user_timer_end:

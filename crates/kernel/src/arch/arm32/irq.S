@@ -24,25 +24,40 @@ arm32_irq_entry:
     mrs r2, spsr
     str r1, [r0, #60]
     str r2, [r0, #64]
-    bl arm32_irq_dispatch
-    ldr lr, [r0, #60]
-    ldr r1, [r0, #64]
-    msr spsr_cxsf, r1
-    cps #0x13
-    ldr r1, [r0, #56]
-    mov sp, r1
-    ldr lr, [r0, #52]
+    mov r1, #0
+    str r1, [r0, #68]
+    str r1, [r0, #72]
+    and r3, r2, #0x1f
+    cmp r3, #0x10
+    bne 1f
+    cps #0x1f
+    mov r1, sp
+    mov r2, lr
     cps #0x12
-    ldmia r0, {{r0-r12}}
-    ldr sp, =arm32_irq_stack_top
-    movs pc, lr
+    str r1, [r0, #72]
+    str r2, [r0, #68]
+1:
+    bl arm32_irq_dispatch
+    b arm32_restore_frame
 
 .global arm32_restore_frame
 arm32_restore_frame:
     ldr lr, [r0, #60]
     ldr r1, [r0, #64]
     msr spsr_cxsf, r1
+    and r2, r1, #0x1f
+    cmp r2, #0x10
+    bne 1f
+    cps #0x1f
+    ldr r2, [r0, #72]
+    mov sp, r2
+    ldr r2, [r0, #68]
+    mov lr, r2
     cps #0x13
+    b 2f
+1:
+    cps #0x13
+2:
     ldr r1, [r0, #56]
     mov sp, r1
     ldr lr, [r0, #52]
