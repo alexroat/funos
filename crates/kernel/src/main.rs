@@ -83,6 +83,14 @@ fn kernel_main(info: BootInfo) -> ! {
 
     memory::init(&info);
 
+    #[cfg(any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64"
+    ))]
+    arch::protect_kernel_memory(&info);
+
     console::print(format_args!("funos: boot OK\n"));
 
     #[cfg(feature = "panic-smoke")]

@@ -1,13 +1,13 @@
 # funos plan
 
-Status: M0 and M1 are implemented and verified; M2 is in progress (M2.1
-foundations done). Later milestones are directional and are refined only after
-the previous one is verified.
+Status: M0 and M1 are implemented and verified; M2 is in progress (increments
+A and B done). Later milestones are directional and are refined only after the
+previous one is verified.
 Security and measured performance are gating priorities from M2 onward
 (ADR-0005). The hardware abstraction/board direction is ADR-0006 and the
 source-compatible open-source porting track is ADR-0007. User-space module
 layering/visual-first ordering is ADR-0008; the multicore design and the M3.5
-SMP gate are ADR-0009.
+SMP gate are ADR-0009; kernel W^X and direct-map policy are ADR-0010.
 
 ## Working rules
 

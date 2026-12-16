@@ -7,6 +7,8 @@
 
 use crate::boot;
 
+mod mmu;
+
 core::arch::global_asm!(
     r#"
 .section .multiboot2, "a"
@@ -152,6 +154,12 @@ pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
     // boot structure described by `magic` (or by the PVH start magic).
     let boot_info = unsafe { boot::parse_x86_64(magic, info as u64) };
     crate::kernel_main(boot_info)
+}
+
+/// Replace the M1 bootstrap identity map with the W^X kernel mapping.
+/// M2.2 currently does this for x86_64 only; other targets follow later.
+pub fn protect_kernel_memory(_info: &funos_abi::BootInfo) {
+    mmu::enable_kernel_wx();
 }
 
 pub use super::x86_serial::{halt_forever, serial_init, serial_putc};

@@ -1,8 +1,8 @@
 # M2 implementation plan
 
-Status: in progress (started 2026-12-16); increment A is complete. This is the
-working plan for the kernel core and security-boundary milestone. M0/M1 are
-complete; M2 is not.
+Status: in progress (started 2026-12-16); increments A and B are complete.
+This is the working plan for the kernel core and security-boundary milestone.
+M0/M1 are complete; M2 is not.
 
 ## Objective
 
@@ -33,9 +33,11 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   allocator, SMP-ready spinlock, linker symbols, BootInfo memory-map
   integration. All four kernels initialize the allocator and report free
   frames; M1 boot remains green.
-- **B. Kernel MMU/W^X:** architecture page-table builders, supervisor direct
-  map, section permissions, NX/XN, MMU enable for x86_64, x86_32 (PAE+NX),
-  arm64, arm32. Self-check page-table permissions; no RWX.
+- **B. Kernel MMU/W^X (complete 2026-12-16):** architecture page-table
+  builders, supervisor direct map, section permissions, NX/XN, MMU enable for
+  x86_64, x86_32 (PAE+NX), arm64, arm32. Boot-time self-check verifies all
+  kernel leaf permissions and the direct-map policy; all four targets print
+  `funos: mmu=wx`. Mapping policy is recorded in ADR-0010.
 - **C. Address spaces and user mode:** per-process roots, user mappings,
   guard pages, ELF or embedded test payload, user/kernel transition and a
   minimal syscall ABI. First isolation/fault test.
@@ -65,7 +67,9 @@ require it; the acceptance above does not.
   later scalable allocator change, not a 32-bit assumption.
 - 4 KiB pages are the minimum mapping granularity. Huge-page/direct-map
   fast paths may be used for non-executable memory; kernel text/rodata/data use
-  page-granular permissions.
+  page-granular permissions. Kernel W^X and direct-map decisions are in
+  ADR-0010; MMIO cacheability caveats must be resolved before drivers rely on
+  the x86 direct map.
 - No POSIX, drivers, display, filesystem, network, or active SMP bring-up in
   M2. Those remain M3/M4/M3.5 work.
 - Keep boot independent of initrd for M2 isolation tests unless a test needs
@@ -94,4 +98,18 @@ require it; the acceptance above does not.
   exclusion. `crates/kernel` initializes the allocator from BootInfo after
   reserving the first 1 MiB, the kernel image, DTB, and boot modules. All four
   QEMU smoke tests now require a positive `frames free` report. Image sizes and
-  boot times are updated in `docs/metrics.md`. Next increment: B (kernel MMU/W^X).
+  boot times are updated in `docs/metrics.md`. The next increment was B (kernel
+  MMU/W^X).
+- 2026-12-16: M2.2 kernel W^X complete on all four targets. x86_64 uses a
+  4-level 4 GiB supervisor direct map with 2 MiB NX pages and a 4 KiB split for
+  the kernel image. x86_32 uses PAE with NX and the same first-2-MiB split; its
+  QEMU CPU model is now `qemu64` (PAE+NX requirement). arm64 uses a 48-bit,
+  4 KiB-granule stage-1 tree in TTBR0, mapping usable RAM plus a Device UART
+  page and splitting the kernel's 2 MiB block. arm32 uses ARMv7 short
+  descriptors (no LPAE), a 16 KiB aligned L1 table from the new contiguous
+  aligned frame allocator, a kernel 1 MiB section split into 4 KiB pages, and
+  a Device UART section. Text is RX, rodata RO/NX, data/BSS RW/NX, and the
+  direct maps are supervisor-only NX. Smoke tests require `mmu=wx`; host tests
+  for the allocator/synchronization crates are now 11. Image sizes and boot
+  times are updated in `docs/metrics.md`. Next increment: C (address spaces and
+  user mode), preceded by the user/kernel virtual-layout ADR.

@@ -37,13 +37,13 @@ file descriptors, PIDs, UIDs, signals, sockets, or errno.
 ## Performance and security gates
 
 Correctness comes first; security is the next gate and performance is measured,
-not assumed (ADR-0005). M1 deliberately has no user mode: x86 images use
-temporary identity mappings and ARM boots with the MMU off. Those are boot
-bring-up aids, not a security boundary. M2 must remove the bootstrap mapping
-from the normal address-space model and establish W^X, guard pages, strict
-user/kernel separation, and fault containment. Capability checks, pointer and
-length validation, and "no kernel panic on user input" apply to every later
-interface.
+not assumed (ADR-0005). M1 deliberately had no user mode and used temporary
+identity mappings (x86) or an MMU-off boot (ARM); those remain only as early
+boot windows. M2.2 now installs W^X kernel mappings before `boot OK`, with a
+boot-time page-table self-check. The remaining M2 security work is guard pages,
+per-process address spaces, strict user/kernel separation, and fault
+containment. Capability checks, pointer and length validation, and "no kernel
+panic on user input" apply to every later interface.
 
 The data path is designed for few context switches and copies: small control
 messages inline, bulk data through shared-memory rings, coalesced IRQ
@@ -77,7 +77,7 @@ access rights, lengths, alignment, and user pointers. The syscall ABI is defined
 once in `crates/abi` and implemented per architecture. Close semantics are
 defined in M3; full revocation is deliberately deferred.
 
-## Physical memory (M2.1)
+## Physical memory and kernel mappings (M2.1/M2.2)
 
 A physical frame allocator in `crates/kernel-core` manages 4 KiB frames. The
 first version uses a fixed bitmap covering up to 4 GiB of physical address
@@ -85,8 +85,20 @@ space (64-bit frame addresses, independent of `usize` width). BootInfo `Usable`
 regions are opened, then the first 1 MiB, the linked kernel image, the DTB and
 boot modules are reserved. The allocator is protected by an SMP-ready spinlock;
 callers must keep interrupts disabled until an IRQ-safe wrapper is introduced.
-Extending beyond the 4 GiB cap requires a scalable allocator change. The M1
-bootstrap identity/MMU-off mappings remain active until the W^X increment.
+Extending beyond the 4 GiB cap requires a scalable allocator change.
+
+M2.2 (ADR-0010) replaces the M1 bootstrap mappings with W^X kernel page tables
+before `boot OK`. Kernel text is RX, rodata is RO/NX, data/BSS are RW/NX, and no
+normal kernel mapping is simultaneously writable and executable. x86_64 uses
+4-level paging and x86_32 uses PAE; both map 4 GiB supervisor identity/direct
+space with 2 MiB NX pages and split the first 2 MiB into 4 KiB kernel pages.
+arm64 uses a 48-bit, 4 KiB-granule stage-1 tree in TTBR0, maps usable RAM blocks
+and the UART Device page, and splits the kernel's 2 MiB block. arm32 uses ARMv7
+short descriptors (no LPAE), a 16 KiB aligned first-level table from the
+contiguous aligned frame allocator, 1 MiB RAM sections, a split kernel section,
+and a Device UART section. Every target self-checks leaf permissions and prints
+`funos: mmu=wx`. The bootstrap mapping remains only as an early-boot window; the
+kernel is supervisor-mapped and there is no user-mode isolation yet.
 
 ## Execution model
 
@@ -167,11 +179,12 @@ Boot protocols:
 - UEFI, U-Boot, and real boards are later work.
 
 The x86_64 image enters long mode in early assembly after setting up identity
-page tables sufficient for the early kernel. ARM images enter with the MMU off
-and will install stage-1 mappings in M2. M1 does not claim W^X or user/kernel
-isolation yet. The QEMU direct-boot paths are test handoffs; Multiboot2 remains
-the primary x86 bootloader contract, and no QEMU-only device is part of the
-kernel boundary.
+page tables sufficient for the early kernel, then switches to the M2.2 W^X
+tables. ARM images enter with the MMU off and install their stage-1 mappings
+before `boot OK`. Kernel W^X is now enforced, but there is still no user mode or
+user/kernel isolation. The QEMU direct-boot paths are test handoffs; Multiboot2
+remains the primary x86 bootloader contract, and no QEMU-only device is part of
+the kernel boundary.
 
 ## Hardware abstraction and board direction
 

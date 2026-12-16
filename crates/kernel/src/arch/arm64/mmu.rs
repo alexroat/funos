@@ -1,0 +1,455 @@
+//! arm64 stage-1 MMU and kernel W^X mapping.
+//!
+//! The M1 kernel executes with the MMU off. This module builds a 4 KiB-granule,
+//! 48-bit-VA stage-1 table tree for the boot CPU:
+//!
+//! * usable RAM regions are identity/direct mapped as Normal memory, RW/NX;
+//! * the PL011 UART page is mapped Device-nGnRnE, supervisor-only;
+//! * the 2 MiB block containing the kernel image is split into 4 KiB pages so
+//!   text is RO/X, rodata is RO/NX, and data/BSS are RW/NX.
+//!
+//! Only the boot CPU is active in M2; per-process roots and ASIDs come with the
+//! address-space increment. The kernel is mapped supervisor-only in TTBR0 for
+//! now; TTBR1 is disabled (EPD1).
+
+use core::arch::asm;
+
+use funos_abi::{BootInfo, MemoryKind};
+use funos_kernel_core::alloc::MAX_PHYS_BYTES;
+
+const PAGE_SIZE_U64: u64 = 4096;
+const TWO_MIB: u64 = 2 * 1024 * 1024;
+const ENTRIES_PER_TABLE: usize = 512;
+
+// Descriptor low-bit types.
+const DESC_TABLE: u64 = 0b11;
+const DESC_BLOCK: u64 = 0b01;
+const DESC_PAGE: u64 = 0b11;
+
+// MAIR attrs: index 0 = Device-nGnRnE, index 1 = Normal WB/WA.
+const ATTR_NORMAL: u64 = 1 << 2;
+const SH_INNER: u64 = 0b11 << 8;
+const AF: u64 = 1 << 10;
+const AP_RO_EL1: u64 = 0b10 << 6;
+const AP_MASK: u64 = 0b11 << 6;
+const PXN: u64 = 1 << 53;
+const UXN: u64 = 1 << 54;
+
+// TCR_EL1: 48-bit TTBR0 VA, 4 KiB granule, inner-shareable WB/WA walks,
+// TTBR1 walks disabled (EPD1=1). IPS is filled from ID_AA64MMFR0_EL1.
+const TCR_T0SZ_48BIT: u64 = 16;
+const TCR_IRGN0_WBWA: u64 = 1 << 8;
+const TCR_ORGN0_WBWA: u64 = 1 << 10;
+const TCR_SH0_INNER: u64 = 0b11 << 12;
+const TCR_EPD1: u64 = 1 << 23;
+
+const MAIR_EL1_VALUE: u64 = 0x0000_0000_0000_FF00;
+
+const UART_BASE: u64 = crate::platform::qemu_virt::UART0_BASE as u64;
+
+extern "C" {
+    static __kernel_start: u8;
+    static __text_end: u8;
+    static __rodata_start: u8;
+    static __rodata_end: u8;
+    static __data_start: u8;
+    static __kernel_end: u8;
+}
+
+fn text_page_flags() -> u64 {
+    DESC_PAGE | ATTR_NORMAL | SH_INNER | AF | AP_RO_EL1 | UXN
+}
+
+fn rodata_page_flags() -> u64 {
+    text_page_flags() | PXN
+}
+
+fn rw_page_flags() -> u64 {
+    DESC_PAGE | ATTR_NORMAL | SH_INNER | AF | PXN | UXN
+}
+
+fn direct_block_flags() -> u64 {
+    DESC_BLOCK | ATTR_NORMAL | SH_INNER | AF | PXN | UXN
+}
+
+fn device_page_flags() -> u64 {
+    // AttrIndx 0 (Device-nGnRnE), AP=00, no shareability, AF, execute-never.
+    DESC_PAGE | AF | PXN | UXN
+}
+
+fn write_entry(table: u64, index: usize, value: u64) {
+    // SAFETY: every table is a page-aligned 4 KiB frame allocated for page
+    // tables and index is < 512. Before MMU enable the frames are identity
+    // accessible; afterwards they remain covered by the direct map. Volatile
+    // stores keep page-table writes ordered before the MMU/TLB sequence.
+    unsafe {
+        (table as *mut u64).add(index).write_volatile(value);
+    }
+}
+
+fn read_entry(table: u64, index: usize) -> u64 {
+    // SAFETY: same table contract as write_entry.
+    unsafe { (table as *mut u64).add(index).read_volatile() }
+}
+
+fn align_up(value: u64, align: u64) -> u64 {
+    (value + align - 1) & !(align - 1)
+}
+
+fn align_down(value: u64, align: u64) -> u64 {
+    value & !(align - 1)
+}
+
+fn alloc_page() -> u64 {
+    match crate::memory::alloc_zeroed_page() {
+        Some(address) => address,
+        None => panic!("arm64: out of physical frames for kernel page tables"),
+    }
+}
+
+fn link_addr(symbol: *const u8) -> u64 {
+    symbol as u64
+}
+
+fn physical_address_limit() -> u64 {
+    let mmfr0: u64;
+    // SAFETY: ID_AA64MMFR0_EL1 is a read-only EL1 identification register.
+    unsafe {
+        asm!(
+            "mrs {0}, id_aa64mmfr0_el1",
+            out(reg) mmfr0,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    let parange = mmfr0 & 0xF;
+    // IPS uses the same encoding for 32..48-bit PA. Our first allocator and
+    // page tables only cover 4 GiB, so clamping to 48-bit is sufficient.
+    if parange > 5 {
+        5
+    } else {
+        parange
+    }
+}
+
+fn map_usable_ranges(page_directories: &[u64; 4], info: &BootInfo) -> usize {
+    // L1 entries point at the four L2 tables; they were installed by the
+    // caller. This function only fills L2 entries.
+    let mut mapped_blocks = 0usize;
+    for region in info.memory() {
+        if !matches!(region.kind, MemoryKind::Usable) || region.len == 0 {
+            continue;
+        }
+        let end = region.base.saturating_add(region.len).min(MAX_PHYS_BYTES);
+        let mut block = align_down(region.base, TWO_MIB);
+        while block < end {
+            let l1_index = (block >> 30) as usize;
+            if l1_index >= page_directories.len() {
+                break;
+            }
+            let l2_index = ((block >> 21) & (ENTRIES_PER_TABLE as u64 - 1)) as usize;
+            let table = page_directories[l1_index];
+            if read_entry(table, l2_index) == 0 {
+                write_entry(table, l2_index, block | direct_block_flags());
+                mapped_blocks += 1;
+            }
+            block += TWO_MIB;
+        }
+    }
+    mapped_blocks
+}
+
+fn map_kernel_block(
+    l2: &mut [u64; 4],
+    kernel_block: u64,
+    l3: u64,
+    kernel_start: u64,
+    text_end: u64,
+    rodata_start: u64,
+    rodata_end: u64,
+    data_start: u64,
+    kernel_end: u64,
+) {
+    let l1_index = (kernel_block >> 30) as usize;
+    let l2_index = ((kernel_block >> 21) & (ENTRIES_PER_TABLE as u64 - 1)) as usize;
+    write_entry(l2[l1_index], l2_index, l3 | DESC_TABLE);
+
+    // The full 2 MiB block is direct-mapped RW/NX first; section ranges then
+    // receive stricter permissions.
+    let mut page = 0usize;
+    while page < ENTRIES_PER_TABLE {
+        let address = kernel_block + (page as u64) * PAGE_SIZE_U64;
+        write_entry(l3, page, address | rw_page_flags());
+        page += 1;
+    }
+
+    map_kernel_range(l3, kernel_block, kernel_start, text_end, text_page_flags());
+    map_kernel_range(
+        l3,
+        kernel_block,
+        rodata_start,
+        rodata_end,
+        rodata_page_flags(),
+    );
+    map_kernel_range(l3, kernel_block, data_start, kernel_end, rw_page_flags());
+}
+
+fn map_kernel_range(l3: u64, block_base: u64, start: u64, end: u64, flags: u64) {
+    if end <= start {
+        return;
+    }
+    let first = ((align_down(start, PAGE_SIZE_U64) - block_base) / PAGE_SIZE_U64) as usize;
+    let last = ((align_up(end, PAGE_SIZE_U64) - block_base) / PAGE_SIZE_U64) as usize;
+    if last > ENTRIES_PER_TABLE {
+        panic!("arm64: kernel image exceeds its 2 MiB mapping block");
+    }
+    let mut page = first;
+    while page < last {
+        let address = block_base + (page as u64) * PAGE_SIZE_U64;
+        write_entry(l3, page, address | flags);
+        page += 1;
+    }
+}
+
+fn check_kernel_range(
+    l3: u64,
+    block_base: u64,
+    start: u64,
+    end: u64,
+    writable: bool,
+    executable: bool,
+) {
+    if end <= start {
+        panic!("arm64: empty W^X section");
+    }
+    let first = ((align_down(start, PAGE_SIZE_U64) - block_base) / PAGE_SIZE_U64) as usize;
+    let last = ((align_up(end, PAGE_SIZE_U64) - block_base) / PAGE_SIZE_U64) as usize;
+    let mut page = first;
+    while page < last {
+        let entry = read_entry(l3, page);
+        if entry & 0b11 != DESC_PAGE {
+            panic!("arm64: kernel page missing from W^X mapping");
+        }
+        if entry & AF == 0 {
+            panic!("arm64: kernel page lacks AF");
+        }
+        let ap = entry & AP_MASK;
+        if writable {
+            if ap != 0 {
+                panic!("arm64: kernel data page is not EL1-writable");
+            }
+        } else if ap != AP_RO_EL1 {
+            panic!("arm64: kernel text/rodata page is writable");
+        }
+        let is_executable = entry & PXN == 0;
+        if is_executable != executable {
+            panic!("arm64: kernel execute permission mismatch");
+        }
+        if entry & UXN == 0 {
+            panic!("arm64: kernel page is user-executable");
+        }
+        page += 1;
+    }
+}
+
+fn map_uart(page_directories: &[u64; 4], l3: u64) {
+    let uart = UART_BASE;
+    let block = align_down(uart, TWO_MIB);
+    let l1_index = (block >> 30) as usize;
+    let l2_index = ((block >> 21) & (ENTRIES_PER_TABLE as u64 - 1)) as usize;
+    if l1_index >= page_directories.len() {
+        panic!("arm64: UART outside direct-map tables");
+    }
+    if read_entry(page_directories[l1_index], l2_index) != 0 {
+        panic!("arm64: UART block already mapped as RAM");
+    }
+    write_entry(page_directories[l1_index], l2_index, l3 | DESC_TABLE);
+    let page_index = ((uart >> 12) & (ENTRIES_PER_TABLE as u64 - 1)) as usize;
+    write_entry(
+        l3,
+        page_index,
+        (uart & !(PAGE_SIZE_U64 - 1)) | device_page_flags(),
+    );
+}
+
+fn check_direct_map(page_directories: &[u64; 4]) {
+    let mut directory_index = 0usize;
+    while directory_index < page_directories.len() {
+        let table = page_directories[directory_index];
+        let mut entry_index = 0usize;
+        while entry_index < ENTRIES_PER_TABLE {
+            let entry = read_entry(table, entry_index);
+            let kind = entry & 0b11;
+            if kind == DESC_BLOCK {
+                if entry & AF == 0 || entry & PXN == 0 || entry & UXN == 0 {
+                    panic!("arm64: direct-map block is not AF/NX");
+                }
+                if entry & AP_MASK != 0 {
+                    panic!("arm64: direct-map block is not EL1-RW");
+                }
+            } else if kind != 0 && kind != DESC_TABLE {
+                panic!("arm64: unexpected L2 descriptor");
+            }
+            entry_index += 1;
+        }
+        directory_index += 1;
+    }
+}
+
+fn enable_mmu(page_table_root: u64, ips: u64) {
+    let tcr = TCR_T0SZ_48BIT
+        | (TCR_T0SZ_48BIT << 16)
+        | TCR_IRGN0_WBWA
+        | TCR_ORGN0_WBWA
+        | TCR_SH0_INNER
+        | TCR_EPD1
+        | (ips << 32);
+
+    // SAFETY: TTBR0/TCR/MAIR are EL1 system registers. The tables are fully
+    // populated and visible; the DSB/ISB and TLB invalidation sequence makes
+    // them visible before SCTLR_EL1.M enables translation. The kernel identity
+    // mapping covers the following instructions and stack.
+    unsafe {
+        asm!("dsb ishst", options(nostack));
+        asm!(
+            "msr mair_el1, {0}",
+            in(reg) MAIR_EL1_VALUE,
+            options(nostack, preserves_flags),
+        );
+        asm!(
+            "msr tcr_el1, {0}",
+            in(reg) tcr,
+            options(nostack, preserves_flags),
+        );
+        asm!(
+            "msr ttbr0_el1, {0}",
+            in(reg) page_table_root,
+            options(nostack, preserves_flags),
+        );
+        asm!("isb", options(nostack));
+        asm!("tlbi vmalle1", options(nostack));
+        asm!("dsb sy", options(nostack));
+        asm!("isb", options(nostack));
+
+        let mut sctlr: u64;
+        asm!(
+            "mrs {0}, sctlr_el1",
+            out(reg) sctlr,
+            options(nomem, nostack, preserves_flags),
+        );
+        sctlr |= 1; // M: enable stage-1 translation.
+        asm!(
+            "msr sctlr_el1, {0}",
+            in(reg) sctlr,
+            options(nostack, preserves_flags),
+        );
+        asm!("isb", options(nostack));
+    }
+}
+
+/// Build and install the W^X kernel page tables from the boot memory map.
+pub fn enable_kernel_wx(info: &BootInfo) {
+    // SAFETY: linker symbols are addresses; no reference to their contents is
+    // created, and the linker script page-aligns the relevant sections.
+    let (kernel_start, text_end, rodata_start, rodata_end, data_start, kernel_end) = unsafe {
+        (
+            link_addr(core::ptr::addr_of!(__kernel_start)),
+            link_addr(core::ptr::addr_of!(__text_end)),
+            link_addr(core::ptr::addr_of!(__rodata_start)),
+            link_addr(core::ptr::addr_of!(__rodata_end)),
+            link_addr(core::ptr::addr_of!(__data_start)),
+            link_addr(core::ptr::addr_of!(__kernel_end)),
+        )
+    };
+
+    if kernel_start % TWO_MIB != 0 {
+        panic!("arm64: kernel image is not 2 MiB aligned");
+    }
+    if kernel_end > kernel_start + TWO_MIB {
+        panic!("arm64: kernel image exceeds its 2 MiB mapping block");
+    }
+    if !(kernel_start <= text_end
+        && text_end <= rodata_start
+        && rodata_start <= rodata_end
+        && rodata_end <= data_start
+        && data_start <= kernel_end)
+    {
+        panic!("arm64: unexpected kernel section order");
+    }
+
+    let l0 = alloc_page();
+    let l1 = alloc_page();
+    let mut page_directories = [0u64; 4];
+    for table in &mut page_directories {
+        *table = alloc_page();
+    }
+    let kernel_l3 = alloc_page();
+    let uart_l3 = alloc_page();
+
+    write_entry(l0, 0, l1 | DESC_TABLE);
+    let mut index = 0usize;
+    while index < page_directories.len() {
+        write_entry(l1, index, page_directories[index] | DESC_TABLE);
+        index += 1;
+    }
+
+    let mapped_blocks = map_usable_ranges(&page_directories, info);
+    if mapped_blocks == 0 {
+        panic!("arm64: no usable RAM block to map");
+    }
+
+    let kernel_block = align_down(kernel_start, TWO_MIB);
+    map_kernel_block(
+        &mut page_directories,
+        kernel_block,
+        kernel_l3,
+        kernel_start,
+        text_end,
+        rodata_start,
+        rodata_end,
+        data_start,
+        kernel_end,
+    );
+    map_uart(&page_directories, uart_l3);
+
+    // Self-checks run before translation is enabled; the old code is still
+    // executing but the tables are complete and visible.
+    check_kernel_range(kernel_l3, kernel_block, kernel_start, text_end, false, true);
+    check_kernel_range(
+        kernel_l3,
+        kernel_block,
+        rodata_start,
+        rodata_end,
+        false,
+        false,
+    );
+    check_kernel_range(kernel_l3, kernel_block, data_start, kernel_end, true, false);
+
+    let first = ((kernel_start - kernel_block) / PAGE_SIZE_U64) as usize;
+    let last = ((align_up(kernel_end, PAGE_SIZE_U64) - kernel_block) / PAGE_SIZE_U64) as usize;
+    let mut page = first;
+    while page < last {
+        let entry = read_entry(kernel_l3, page);
+        if entry & AP_MASK == 0 && entry & PXN == 0 {
+            panic!("arm64: RWX kernel mapping detected");
+        }
+        page += 1;
+    }
+
+    let uart_block = align_down(UART_BASE, TWO_MIB);
+    let uart_l1 = (uart_block >> 30) as usize;
+    let uart_l2 = ((uart_block >> 21) & (ENTRIES_PER_TABLE as u64 - 1)) as usize;
+    let uart_l3_entry = read_entry(page_directories[uart_l1], uart_l2);
+    if uart_l3_entry & 0b11 != DESC_TABLE {
+        panic!("arm64: UART L3 table not installed");
+    }
+    let uart_page = read_entry(uart_l3, ((UART_BASE >> 12) & 0x1ff) as usize);
+    if uart_page & AF == 0 || uart_page & PXN == 0 || uart_page & UXN == 0 {
+        panic!("arm64: UART page mapping is not valid");
+    }
+
+    check_direct_map(&page_directories);
+
+    let ips = physical_address_limit();
+    enable_mmu(l0, ips);
+    crate::console::print(format_args!("funos: mmu=wx\n"));
+}

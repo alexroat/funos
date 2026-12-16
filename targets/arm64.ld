@@ -13,18 +13,24 @@ SECTIONS {
     }
 
     .text : ALIGN(4096) {
+        __text_start = .;
         *(.text .text.*)
     }
+    __text_end = .;
 
     .rodata : ALIGN(4096) {
+        __rodata_start = .;
         *(.rodata .rodata.*)
         *(.data.rel.ro .data.rel.ro.*)
     }
+    __rodata_end = .;
 
     .data : ALIGN(4096) {
+        __data_start = .;
         *(.data .data.*)
         *(.got .got.*)
     }
+    __data_end = .;
 
     .bss (NOLOAD) : ALIGN(4096) {
         __bss_start = .;
@@ -38,6 +44,8 @@ SECTIONS {
     }
 
     __kernel_end = .;
+
+    ASSERT(__kernel_end <= 0x40400000, "ARM kernel image exceeds the 2 MiB W^X block")
 
     /DISCARD/ : {
         *(.eh_frame*)

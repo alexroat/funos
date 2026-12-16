@@ -23,27 +23,27 @@ import time
 TARGETS = {
     "x86_32": {
         "qemu": "qemu-system-x86_64",
-        "machine": ["-M", "pc", "-cpu", "qemu32", "-m", "128M"],
+        "machine": ["-M", "pc", "-cpu", "qemu64", "-m", "128M"],
         "protocol": "multiboot1",
-        "smoke_extra": [],
+        "smoke_extra": ["funos: mmu=wx"],
     },
     "x86_64": {
         "qemu": "qemu-system-x86_64",
         "machine": ["-M", "pc", "-cpu", "qemu64", "-m", "128M"],
         "protocol": "pvh",
-        "smoke_extra": [],
+        "smoke_extra": ["funos: mmu=wx"],
     },
     "arm32": {
         "qemu": "qemu-system-arm",
         "machine": ["-M", "virt", "-cpu", "cortex-a15", "-m", "128M"],
         "protocol": "device-tree",
-        "smoke_extra": ["funos: dtb address=0x40000000"],
+        "smoke_extra": ["funos: dtb address=0x40000000", "funos: mmu=wx"],
     },
     "arm64": {
         "qemu": "qemu-system-aarch64",
         "machine": ["-M", "virt", "-cpu", "cortex-a57", "-m", "128M"],
         "protocol": "device-tree",
-        "smoke_extra": ["funos: dtb address=0x40000000"],
+        "smoke_extra": ["funos: dtb address=0x40000000", "funos: mmu=wx"],
     },
 }
 

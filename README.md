@@ -5,13 +5,15 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1 complete; M2 in progress.** All four targets boot
-headless QEMU to a serial boot summary, the headless smoke tests pass, and the
-panic path is tested. M2.1 has added a host-tested physical frame allocator and
-an SMP-ready spinlock. There is **no MMU/W^X enforcement, user mode, scheduler,
-IPC, filesystem, networking, or framebuffer yet**. See
-[docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
-exact verified state and next increments.
+**Current status: M0/M1 complete; M2 in progress (M2.1 and M2.2 done).** All
+four targets boot headless QEMU to a serial boot summary, the smoke tests pass,
+and the panic path is tested. M2.1 added a host-tested physical frame allocator
+and SMP-ready spinlock; M2.2 installs W^X kernel page tables (RX text, RO/NX
+rodata, RW/NX data, NX direct map) before `boot OK`. There is still **no user
+mode, per-process address space, scheduler, IPC, filesystem, networking, or
+framebuffer yet**. See [docs/status.md](docs/status.md) and
+[docs/m2-plan.md](docs/m2-plan.md) for the exact verified state and next
+increments.
 
 ## Try it
 
@@ -68,7 +70,7 @@ console is the way to observe a boot.
 | `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, runner self-test, size check |
 | `make smoke-panic` | builds test-only images that panic after the boot summary and checks the shared panic handler on all four targets |
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
-| `make test-host` | pure `funos-abi` host tests |
+| `make test-host` | pure `funos-abi` and `funos-kernel-core` host tests |
 | `make fmt` / `make fmt-check` | format / verify formatting |
 | `make size-check` | enforce the 256 KiB stripped-kernel budget |
 | `make clean` | remove generated `target/` and `out/` |
@@ -86,18 +88,26 @@ console is the way to observe a boot.
 - M2.1: host-tested physical frame allocator (4 KiB frames, 4 GiB bitmap cap)
   initialized from BootInfo on all four targets, with kernel/DTB/module/low-memory
   reservations; SMP-ready spinlock in `crates/kernel-core`.
+- M2.2: kernel W^X/MMU on x86_64, x86_32 (PAE+NX), arm64, and arm32
+  (short descriptors, no LPAE). Page tables come from the frame allocator and
+  are self-checked before the switch; every target prints `funos: mmu=wx`.
+  ARM32's 16 KiB L1 table uses the new contiguous aligned allocation primitive.
+  See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
 - QEMU runner/smoke harness in `tools/qemu.py`; Makefile and CI skeleton.
 
-Not implemented yet: user mode, kernel objects/capabilities, scheduler,
-interrupts, drivers, filesystems, network, framebuffer, POSIX/libc, C/C++
-toolchain, SMP, audio.
+Not implemented yet: user mode, per-process address spaces, guard pages,
+kernel objects/capabilities, scheduler, interrupts, drivers, filesystems,
+network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
 
 ## Direction
 
 - **Security and performance are gates** from M2 onward (W^X, isolation, fault
-  containment; measured IPC/copy/context-switch costs). M1's identity map and
-  MMU-off ARM boot are temporary debt. See
-  [ADR-0005](docs/adr/0005-performance-and-security.md).
+  containment; measured IPC/copy/context-switch costs). The M1 identity map and
+  ARM MMU-off boot remain only as a short early-boot window; M2.2 replaces them
+  with W^X mappings before `boot OK` (ADR-0010). Per-process user address spaces
+  and user/kernel isolation are the next security step. See
+  [ADR-0005](docs/adr/0005-performance-and-security.md) and
+  [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
 - **Device abstraction** is capability-native, not a Linux clone: a resource
   graph plus per-driver capability bundles and async user-space driver
   lifecycle, with a small arch/platform seam for future boards. See
@@ -143,7 +153,7 @@ Makefile             build/run/test/CI entry points
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
 - [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
 - [Provenance and licenses](docs/provenance.md)
-- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md)
 
 ## License
 

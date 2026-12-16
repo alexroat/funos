@@ -6,6 +6,8 @@
 
 use funos_abi::Arch;
 
+mod mmu;
+
 core::arch::global_asm!(
     r#"
 .section .text.boot, "ax"
@@ -47,6 +49,11 @@ pub extern "C" fn funos_boot(dtb: u32) -> ! {
     // the QEMU virt fallback; the parser validates the blob header before use.
     let info = unsafe { crate::boot::parse_arm(dtb, Arch::Arm32) };
     crate::kernel_main(info)
+}
+
+/// Replace the MMU-off boot view with the W^X kernel mapping.
+pub fn protect_kernel_memory(info: &funos_abi::BootInfo) {
+    mmu::enable_kernel_wx(info);
 }
 
 pub use super::arm_serial::{halt_forever, serial_init, serial_putc};

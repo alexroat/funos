@@ -22,6 +22,14 @@ a standalone license file. The license terms are the standard MIT/Apache-2.0
 terms in this repository; the upstream project should be consulted for the
 canonical per-file notices.
 
+## Architecture references
+
+Page-table formats and permission bits were derived from the architecture
+manuals (for example the ARM Architecture Reference Manual ARMv7-A/R edition
+DDI 0406B for short descriptors, and the Intel/AMD manuals for PAE, NX, and
+x86_64 paging). No Linux kernel or QEMU source was copied into the kernel;
+QEMU remains the test environment and is not a code donor.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

@@ -21,23 +21,29 @@ SECTIONS {
     } :text
 
     .text : ALIGN(4096) {
+        __text_start = .;
         KEEP(*(.text.boot))
         *(.text .text.*)
     } :text
+    __text_end = .;
 
     .rodata : ALIGN(4096) {
+        __rodata_start = .;
         *(.rodata .rodata.*)
         *(.data.rel.ro .data.rel.ro.*)
     } :text
+    __rodata_end = .;
 
     .note : ALIGN(4) {
         KEEP(*(.note.pvh))
     } :note
 
     .data : ALIGN(4096) {
+        __data_start = .;
         *(.data .data.*)
         *(.got .got.*)
     } :text
+    __data_end = .;
 
     .bss (NOLOAD) : ALIGN(4096) {
         __bss_start = .;
@@ -51,6 +57,8 @@ SECTIONS {
     } :text
 
     __kernel_end = .;
+
+    ASSERT(__kernel_end <= 0x00200000, "x86_64 kernel image exceeds the 2 MiB W^X bootstrap window")
 
     /DISCARD/ : {
         *(.eh_frame*)

@@ -127,6 +127,52 @@ impl FrameAllocator {
         None
     }
 
+    /// Allocate `count` physically contiguous frames with the first frame
+    /// aligned to `align` frames (both are frame counts, not addresses).
+    ///
+    /// This is used for translation-table roots that hardware requires to be
+    /// physically contiguous and aligned (for example the 16 KiB ARMv7
+    /// first-level table with TTBCR.N = 0). DMA/IOMMU users can build on the
+    /// same primitive later.
+    pub fn alloc_contiguous_aligned(&mut self, count: usize, align: usize) -> Option<Frame> {
+        if !self.initialized
+            || count == 0
+            || align == 0
+            || !align.is_power_of_two()
+            || self.free_frames < count
+        {
+            return None;
+        }
+        let mut start = 0usize;
+        while start.saturating_add(count) <= MAX_FRAMES {
+            let mut offset = 0usize;
+            let mut all_free = true;
+            while offset < count {
+                let frame = start + offset;
+                if self.bitmap[frame / FRAMES_PER_WORD] & (1u64 << (frame % FRAMES_PER_WORD)) != 0 {
+                    all_free = false;
+                    break;
+                }
+                offset += 1;
+            }
+            if all_free {
+                let mut offset = 0usize;
+                while offset < count {
+                    if !self.mark_used(start + offset) {
+                        // Unreachable while the allocator lock is held and the
+                        // run was checked above; fail closed if invariants ever
+                        // diverge.
+                        return None;
+                    }
+                    offset += 1;
+                }
+                return Some(Frame((start as u64) * PAGE_SIZE_U64));
+            }
+            start += align;
+        }
+        None
+    }
+
     pub fn free_frame(&mut self, frame: Frame) -> Result<(), FrameError> {
         if !self.initialized {
             return Err(FrameError::NotInitialized);
@@ -301,5 +347,28 @@ mod tests {
         assert!(allocator.alloc_frame().is_none());
         let frame = Frame::from_addr(PAGE_SIZE_U64).expect("valid aligned frame");
         assert_eq!(allocator.free_frame(frame), Err(FrameError::NotInitialized));
+    }
+    #[test]
+    fn contiguous_alignment_is_respected() {
+        let info = boot_info(&[(0x0010_0000, 0x0004_0000, MemoryKind::Usable)]);
+        let mut allocator = FrameAllocator::new();
+        allocator.init(&info);
+        assert_eq!(allocator.reserve_range(0x0010_0000, 0x1000), 1);
+        let frame = allocator
+            .alloc_contiguous_aligned(2, 4)
+            .expect("aligned contiguous frames");
+        assert_eq!(frame.addr(), 0x0010_4000);
+        assert_eq!(allocator.free_frames(), 64 - 1 - 2);
+    }
+
+    #[test]
+    fn contiguous_allocation_rejects_impossible_alignment() {
+        let info = boot_info(&[(0x0010_1000, 0x2000, MemoryKind::Usable)]);
+        let mut allocator = FrameAllocator::new();
+        allocator.init(&info);
+        assert!(allocator.alloc_contiguous_aligned(2, 4).is_none());
+        assert!(allocator.alloc_contiguous_aligned(0, 1).is_none());
+        assert!(allocator.alloc_contiguous_aligned(1, 3).is_none());
+        assert_eq!(allocator.free_frames(), 2);
     }
 }

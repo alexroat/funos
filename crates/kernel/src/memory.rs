@@ -43,3 +43,48 @@ pub fn init(info: &BootInfo) -> usize {
     crate::console::print(format_args!("funos: frames free={}\n", free));
     free
 }
+
+/// Allocate one zeroed 4 KiB physical frame and return its physical address.
+///
+/// The kernel currently identity/direct-maps physical memory, so the returned
+/// address is usable for page-table writes. The frame remains owned by the
+/// allocator until explicitly freed.
+///
+/// All architectures use page tables from M2.2 onward.
+pub fn alloc_zeroed_page() -> Option<u64> {
+    let frame = {
+        let mut frames = FRAME_ALLOCATOR.lock();
+        frames.alloc_frame()?
+    };
+    let address = frame.addr();
+    // SAFETY: the frame was just reserved by the allocator and physical memory
+    // is identity/direct mapped for the kernel. No other CPU or task owns it.
+    unsafe {
+        core::ptr::write_bytes(
+            (address as usize) as *mut u8,
+            0,
+            funos_kernel_core::alloc::PAGE_SIZE,
+        );
+    }
+    Some(address)
+}
+
+/// Allocate `count` contiguous, aligned, zeroed frames for a translation-table
+/// root that hardware requires to be physically contiguous and aligned (for
+/// example, the 16 KiB ARMv7 first-level table with TTBCR.N = 0).
+#[cfg(target_arch = "arm")]
+pub fn alloc_zeroed_pages_aligned(count: usize, align_frames: usize) -> Option<u64> {
+    let frame = {
+        let mut frames = FRAME_ALLOCATOR.lock();
+        frames.alloc_contiguous_aligned(count, align_frames)?
+    };
+    let address = frame.addr();
+    let bytes = count.checked_mul(funos_kernel_core::alloc::PAGE_SIZE)?;
+    // SAFETY: the frames were just reserved by the allocator as one contiguous
+    // run and physical memory is identity mapped before the MMU is enabled. No
+    // other CPU or task owns them.
+    unsafe {
+        core::ptr::write_bytes((address as usize) as *mut u8, 0, bytes);
+    }
+    Some(address)
+}

@@ -1,16 +1,18 @@
 # funos metrics
 
-This file stores the current measured baseline. M2.1 numbers are still
+This file stores the current measured baseline. M2.2 numbers are still
 bootstrap measurements (kernel entry to serial `boot OK`, including frame
-allocator initialization); they are not IPC, I/O, or POSIX performance claims.
-See ADR-0005 for the performance/security policy.
+allocation, kernel page-table construction and W^X self-checks); they are not
+IPC, I/O, or POSIX performance claims. See ADR-0005 for the performance/security
+policy and ADR-0010 for the mapping rules.
 
-## M2.1 boot baseline (2026-12-16)
+## M2.2 boot baseline (2026-12-16)
 
 Environment:
 
 - Host: Apple M1 (arm64), macOS 26.6.2; QEMU 9.2.1 with TCG; one vCPU;
   128 MiB guest RAM. x86 guests are TCG-emulated on the Apple Silicon host.
+  The x86_32 target uses the `qemu64` CPU model because M2.2 requires PAE+NX.
 - Compiler: rustc/cargo 1.62.0 (`stable-aarch64-apple-darwin`) with `rust-src`.
 - Serial console output; QEMU started by `tools/qemu.py` with the target
   machine/CPU listed in that file.
@@ -21,20 +23,25 @@ Environment:
 
 | Target | Kernel bytes (stripped) | Median boot to `boot OK` | Min | Max |
 | --- | ---: | ---: | ---: | ---: |
-| x86_32 | 23,580 | 112 ms | 111 ms | 212 ms |
-| x86_64 | 25,064 | 113 ms | 111 ms | 114 ms |
-| arm32 | 90,388 | 44 ms | 42 ms | 49 ms |
-| arm64 | 86,440 | 42 ms | 41 ms | 44 ms |
+| x86_32 | 28,996 | 107 ms | 106 ms | 107 ms |
+| x86_64 | 33,328 | 107 ms | 106 ms | 112 ms |
+| arm32 | 98,628 | 42 ms | 42 ms | 55 ms |
+| arm64 | 94,704 | 39 ms | 39 ms | 47 ms |
 
-Budget check (M2.1 scope):
+Budget check (M2.2 scope):
 
-- Stripped kernel image hard budget: <= 256 KiB. All four are 23-91 KiB and
+- Stripped kernel image hard budget: <= 256 KiB. All four are 28-97 KiB and
   pass `make size-check`; all are also below the 128 KiB stretch target.
 - Bootstrap boot marker target: <= 1 s, aim <= 300 ms. The measured median is
-  42-113 ms including QEMU startup. This is not the final boot-to-native-shell
+  39-107 ms including QEMU startup. This is not the final boot-to-native-shell
   metric, which will include user space and services.
 - The 4 GiB frame-allocator bitmap lives in BSS (not file-backed image size);
   kernel, DTB, modules and the first 1 MiB are reserved before allocations.
+  Page-table frames are allocated after that point; the `frames free` marker is
+  printed before those allocations.
+- The kernel page-table self-checks (W^X leaf permissions and direct-map
+  policy) run before the MMU switch; the boot marker requires `mmu=wx` on every
+  target. Kernel image growth from the policy is included in these numbers.
 - No idle-RAM, IPC, context-switch, copy, throughput, pthread, fork/exec, POSIX
   image, or POSIX boot metrics exist yet.
 
@@ -48,9 +55,9 @@ timing is reported and compared manually against this baseline.
 
 The smoke assertions cover, for each target: architecture/protocol marker,
 `memory_regions` > 0, `usable_bytes` > 0, DTB address for ARM, a positive
-physical-frame count (`frames free`), and the final `funos: boot OK` marker.
-Missing markers or a QEMU timeout exits non-zero; the failure path is checked
-by `make runner-self-test`.
+physical-frame count (`frames free`), `funos: mmu=wx`, and the final
+`funos: boot OK` marker. Missing markers or a QEMU timeout exits non-zero; the
+failure path is checked by `make runner-self-test`.
 
 ## Next metrics to add
 

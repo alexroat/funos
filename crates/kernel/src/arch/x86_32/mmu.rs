@@ -1,0 +1,348 @@
+//! x86_32 PAE page tables and W^X enforcement.
+//!
+//! The M1 kernel runs with paging disabled and a flat identity view. This
+//! module installs a 32-bit PAE mapping with NX enabled:
+//!
+//! * a supervisor 4 GiB identity map using 2 MiB pages, non-executable;
+//! * the first 2 MiB split into 4 KiB pages for page-granular kernel
+//!   permissions;
+//! * kernel boot/text RX, rodata RO/NX, data/BSS RW/NX.
+//!
+//! PAE plus NX is a hard requirement of the x86_32 target. The QEMU test CPU is
+//! therefore `qemu64` (a 64-bit-capable CPU running the 32-bit kernel) rather
+//! than an early 32-bit-only model without NX.
+
+use core::arch::asm;
+use core::arch::x86::__cpuid;
+
+use funos_kernel_core::alloc::PAGE_SIZE;
+
+const PAGE_SIZE_U64: u64 = PAGE_SIZE as u64;
+const TWO_MIB: u64 = 2 * 1024 * 1024;
+const ENTRIES_PER_TABLE: usize = 512;
+
+const PTE_PRESENT: u64 = 1 << 0;
+const PTE_WRITE: u64 = 1 << 1;
+const PTE_HUGE: u64 = 1 << 7;
+const PTE_NX: u64 = 1 << 63;
+
+const CPUID_BASIC_FEATURES: u32 = 1;
+const CPUID_PAE: u32 = 1 << 6;
+const CPUID_EXTENDED_MAX: u32 = 0x8000_0000;
+const CPUID_EXTENDED_FEATURES: u32 = 0x8000_0001;
+const CPUID_EXTENDED_NX: u32 = 1 << 20;
+
+const MSR_EFER: u32 = 0xC000_0080;
+const EFER_NXE: u64 = 1 << 11;
+
+const CR0_WP: u32 = 1 << 16;
+const CR0_PG: u32 = 1 << 31;
+const CR4_PSE: u32 = 1 << 4;
+const CR4_PAE: u32 = 1 << 5;
+
+extern "C" {
+    static __kernel_start: u8;
+    static __text_end: u8;
+    static __rodata_start: u8;
+    static __rodata_end: u8;
+    static __data_start: u8;
+    static __kernel_end: u8;
+}
+
+fn pae_nx_supported() -> bool {
+    // SAFETY: CPUID is available on the target CPUs and has no memory side
+    // effects. Basic leaf 1 always exists; extended leaf 0x8000_0001 is only
+    // queried after checking the maximum extended leaf.
+    let basic = unsafe { __cpuid(CPUID_BASIC_FEATURES) }.edx;
+    // SAFETY: same CPUID contract.
+    let max = unsafe { __cpuid(CPUID_EXTENDED_MAX) }.eax;
+    if max < CPUID_EXTENDED_FEATURES {
+        return false;
+    }
+    // SAFETY: verified against the extended maximum above.
+    let extended = unsafe { __cpuid(CPUID_EXTENDED_FEATURES) }.edx;
+    basic & CPUID_PAE != 0 && extended & CPUID_EXTENDED_NX != 0
+}
+
+fn read_msr(msr: u32) -> u64 {
+    let low: u32;
+    let high: u32;
+    // SAFETY: ring-0 MSR read in kernel boot; RDMSR does not touch ordinary
+    // memory.
+    unsafe {
+        asm!(
+            "rdmsr",
+            in("ecx") msr,
+            out("eax") low,
+            out("edx") high,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    ((high as u64) << 32) | low as u64
+}
+
+fn write_msr(msr: u32, value: u64) {
+    // SAFETY: ring-0 EFER update in kernel boot; caller sets only NXE.
+    unsafe {
+        asm!(
+            "wrmsr",
+            in("ecx") msr,
+            in("eax") value as u32,
+            in("edx") (value >> 32) as u32,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+}
+
+fn read_cr0() -> u32 {
+    let value: u32;
+    // SAFETY: privileged control-register read in kernel boot.
+    unsafe {
+        asm!("mov {0}, cr0", out(reg) value, options(nostack, preserves_flags));
+    }
+    value
+}
+
+fn write_cr0(value: u32) {
+    // SAFETY: paging is enabled only after the new tables are complete; the
+    // value is built from the current CR0 with PG/WP added.
+    unsafe {
+        asm!("mov cr0, {0}", in(reg) value, options(nostack, preserves_flags));
+    }
+}
+
+fn read_cr4() -> u32 {
+    let value: u32;
+    // SAFETY: privileged control-register read in kernel boot.
+    unsafe {
+        asm!("mov {0}, cr4", out(reg) value, options(nostack, preserves_flags));
+    }
+    value
+}
+
+fn write_cr4(value: u32) {
+    // SAFETY: sets PSE and PAE for the PAE mapping and 2 MiB pages.
+    unsafe {
+        asm!("mov cr4, {0}", in(reg) value, options(nostack, preserves_flags));
+    }
+}
+
+fn enable_pae_nx() {
+    write_cr4(read_cr4() | CR4_PAE | CR4_PSE);
+    write_msr(MSR_EFER, read_msr(MSR_EFER) | EFER_NXE);
+    if read_msr(MSR_EFER) & EFER_NXE == 0 {
+        panic!("x86_32: failed to enable EFER.NXE");
+    }
+}
+
+fn alloc_page() -> u64 {
+    match crate::memory::alloc_zeroed_page() {
+        Some(address) => address,
+        None => panic!("x86_32: out of physical frames for kernel page tables"),
+    }
+}
+
+fn write_entry(table: u64, index: usize, value: u64) {
+    // SAFETY: tables are page-aligned 4 KiB frames allocated for page tables;
+    // callers keep index < 512. The physical window is below 4 GiB, so the
+    // usize cast is intentional on this 32-bit target. Volatile stores order
+    // page-table updates before the CR3 switch.
+    unsafe {
+        ((table as usize) as *mut u64)
+            .add(index)
+            .write_volatile(value);
+    }
+}
+
+fn read_entry(table: u64, index: usize) -> u64 {
+    // SAFETY: same table contract as write_entry.
+    unsafe { ((table as usize) as *mut u64).add(index).read_volatile() }
+}
+
+fn align_up(value: u64) -> u64 {
+    (value + PAGE_SIZE_U64 - 1) & !(PAGE_SIZE_U64 - 1)
+}
+
+fn align_down(value: u64) -> u64 {
+    value & !(PAGE_SIZE_U64 - 1)
+}
+
+fn map_range_4k(pt: u64, start: u64, end: u64, flags: u64) {
+    if end <= start {
+        return;
+    }
+    let first_page = (align_down(start) / PAGE_SIZE_U64) as usize;
+    let last_page = (align_up(end) / PAGE_SIZE_U64) as usize;
+    if last_page > ENTRIES_PER_TABLE {
+        panic!("x86_32: kernel image exceeds the 2 MiB W^X bootstrap window");
+    }
+    let mut page = first_page;
+    while page < last_page {
+        let address = (page as u64) * PAGE_SIZE_U64;
+        write_entry(pt, page, address | flags);
+        page += 1;
+    }
+}
+
+fn check_range(pt: u64, start: u64, end: u64, writable: bool, executable: bool) {
+    if end <= start {
+        panic!("x86_32: empty W^X section");
+    }
+    let first_page = (align_down(start) / PAGE_SIZE_U64) as usize;
+    let last_page = (align_up(end) / PAGE_SIZE_U64) as usize;
+    let mut page = first_page;
+    while page < last_page {
+        let entry = read_entry(pt, page);
+        if entry & PTE_PRESENT == 0 {
+            panic!("x86_32: kernel page missing from W^X mapping");
+        }
+        let actual_writable = entry & PTE_WRITE != 0;
+        let actual_executable = entry & PTE_NX == 0;
+        if actual_writable != writable || actual_executable != executable {
+            panic!("x86_32: kernel W^X self-check failed");
+        }
+        page += 1;
+    }
+}
+
+fn link_addr(symbol: *const u8) -> u64 {
+    symbol as u64
+}
+
+/// Replace the flat, paging-off boot view with a W^X PAE mapping.
+pub fn enable_kernel_wx() {
+    if !pae_nx_supported() {
+        panic!("x86_32: CPU lacks PAE or NX; W^X cannot be enforced");
+    }
+    enable_pae_nx();
+
+    // SAFETY: linker symbols are addresses; no reference to their contents is
+    // created, and the linker script page-aligns the relevant output sections.
+    let (kernel_start, text_end, rodata_start, rodata_end, data_start, kernel_end) = unsafe {
+        (
+            link_addr(core::ptr::addr_of!(__kernel_start)),
+            link_addr(core::ptr::addr_of!(__text_end)),
+            link_addr(core::ptr::addr_of!(__rodata_start)),
+            link_addr(core::ptr::addr_of!(__rodata_end)),
+            link_addr(core::ptr::addr_of!(__data_start)),
+            link_addr(core::ptr::addr_of!(__kernel_end)),
+        )
+    };
+
+    if kernel_end > TWO_MIB {
+        panic!("x86_32: kernel image exceeds the 2 MiB W^X bootstrap window");
+    }
+    if !(kernel_start <= text_end
+        && text_end <= rodata_start
+        && rodata_start <= rodata_end
+        && rodata_end <= data_start
+        && data_start <= kernel_end)
+    {
+        panic!("x86_32: unexpected kernel section order");
+    }
+
+    let pdpt = alloc_page();
+    let mut page_directories = [0u64; 4];
+    for directory in &mut page_directories {
+        *directory = alloc_page();
+    }
+    let first_two_mib_pt = alloc_page();
+
+    let mut pd_index = 0usize;
+    while pd_index < page_directories.len() {
+        write_entry(
+            pdpt,
+            pd_index,
+            page_directories[pd_index] | PTE_PRESENT | PTE_WRITE,
+        );
+        pd_index += 1;
+    }
+
+    let mut physical = 0u64;
+    for &directory in page_directories.iter() {
+        let mut index = 0usize;
+        while index < ENTRIES_PER_TABLE {
+            write_entry(
+                directory,
+                index,
+                physical | PTE_PRESENT | PTE_WRITE | PTE_HUGE | PTE_NX,
+            );
+            physical += TWO_MIB;
+            index += 1;
+        }
+    }
+
+    write_entry(
+        page_directories[0],
+        0,
+        first_two_mib_pt | PTE_PRESENT | PTE_WRITE,
+    );
+    let mut index = 0usize;
+    while index < ENTRIES_PER_TABLE {
+        let address = (index as u64) * PAGE_SIZE_U64;
+        write_entry(
+            first_two_mib_pt,
+            index,
+            address | PTE_PRESENT | PTE_WRITE | PTE_NX,
+        );
+        index += 1;
+    }
+
+    map_range_4k(first_two_mib_pt, kernel_start, text_end, PTE_PRESENT);
+    map_range_4k(
+        first_two_mib_pt,
+        rodata_start,
+        rodata_end,
+        PTE_PRESENT | PTE_NX,
+    );
+    map_range_4k(
+        first_two_mib_pt,
+        data_start,
+        kernel_end,
+        PTE_PRESENT | PTE_WRITE | PTE_NX,
+    );
+
+    check_range(first_two_mib_pt, kernel_start, text_end, false, true);
+    check_range(first_two_mib_pt, rodata_start, rodata_end, false, false);
+    check_range(first_two_mib_pt, data_start, kernel_end, true, false);
+
+    let first_kernel_page = (kernel_start / PAGE_SIZE_U64) as usize;
+    let last_kernel_page = (align_up(kernel_end) / PAGE_SIZE_U64) as usize;
+    let mut page = first_kernel_page;
+    while page < last_kernel_page {
+        let entry = read_entry(first_two_mib_pt, page);
+        if entry & PTE_WRITE != 0 && entry & PTE_NX == 0 {
+            panic!("x86_32: RWX kernel mapping detected");
+        }
+        page += 1;
+    }
+
+    let mut directory_index = 0usize;
+    while directory_index < page_directories.len() {
+        let mut entry_index = 0usize;
+        while entry_index < ENTRIES_PER_TABLE {
+            if directory_index == 0 && entry_index == 0 {
+                entry_index += 1;
+                continue; // entry points at first_two_mib_pt
+            }
+            let entry = read_entry(page_directories[directory_index], entry_index);
+            let required = PTE_PRESENT | PTE_WRITE | PTE_HUGE | PTE_NX;
+            if entry & required != required {
+                panic!("x86_32: direct-map entry is not RW/NX");
+            }
+            entry_index += 1;
+        }
+        directory_index += 1;
+    }
+
+    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    // SAFETY: all page-table entries are populated and the kernel remains
+    // identity mapped. CR0.PG transitions from no paging to the new PAE root;
+    // CR0.WP enforces read-only pages for supervisor writes.
+    unsafe {
+        asm!("mov cr3, {0}", in(reg) pdpt as u32, options(nostack, preserves_flags));
+        write_cr0(read_cr0() | CR0_PG | CR0_WP);
+    }
+
+    crate::console::print(format_args!("funos: mmu=wx\n"));
+}
