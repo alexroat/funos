@@ -38,6 +38,8 @@ mod platform;
 ))]
 mod sched;
 mod sync;
+#[cfg(feature = "task-tlb-smoke")]
+mod tlb_test;
 
 use funos_abi::{BootInfo, BootModule};
 
@@ -135,7 +137,19 @@ fn kernel_main(info: BootInfo) -> ! {
     #[cfg(not(feature = "panic-smoke"))]
     {
         #[cfg(all(
+            feature = "task-tlb-smoke",
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64"
+            )
+        ))]
+        arch::run_task_tlb_smoke();
+
+        #[cfg(all(
             feature = "task-timer-smoke",
+            not(feature = "task-tlb-smoke"),
             any(
                 target_arch = "x86",
                 target_arch = "x86_64",
@@ -148,6 +162,7 @@ fn kernel_main(info: BootInfo) -> ! {
         #[cfg(all(
             feature = "task-multi-smoke",
             not(feature = "task-timer-smoke"),
+            not(feature = "task-tlb-smoke"),
             any(
                 target_arch = "x86",
                 target_arch = "x86_64",
@@ -161,6 +176,7 @@ fn kernel_main(info: BootInfo) -> ! {
             feature = "task-smoke",
             not(feature = "task-multi-smoke"),
             not(feature = "task-timer-smoke"),
+            not(feature = "task-tlb-smoke"),
             any(
                 target_arch = "x86",
                 target_arch = "x86_64",

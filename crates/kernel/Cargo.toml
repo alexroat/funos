@@ -34,3 +34,6 @@ task-badptr-smoke = ["task-smoke"]
 task-multi-smoke = ["task-smoke"]
 # Test-only: user task loops while a same-priority timer worker must preempt it.
 task-timer-smoke = ["task-smoke"]
+# Test-only: unmap the user stack page while the task loops and require a fault
+# after the local TLB shootdown.
+task-tlb-smoke = ["task-timer-smoke"]

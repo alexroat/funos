@@ -383,6 +383,9 @@ funos_user_timer_start:
     int 0x80
     mov ecx, 100000000
 1:
+    sub rsp, 16
+    mov [rsp], rax
+    add rsp, 16
     dec ecx
     jnz 1b
     mov edi, 42

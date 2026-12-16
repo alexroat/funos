@@ -112,6 +112,14 @@ guard-faults and the other exits 42, so per-thread TTBR0/CR3 switching is
 exercised. A TLB-shootdown interface for modifying a live mapping remains
 pending.
 
+### Local TLB-shootdown interface (M2.5)
+
+`task-tlb-smoke` unmaps a live user stack page and requires a fault in that page
+after the local TLB invalidation. The M2 interface is single-CPU: it invalidates
+the local TLB only when the modified root is active. Cross-CPU IPI shootdown is
+deferred to the SMP gate (ADR-0009). The test also fixed the arm32 IRQ return PC
+to `LR_irq - 4`, matching the standard IRQ return sequence.
+
 ## Consequences
 
 - The user virtual layout is fixed and non-relocatable and has no ASLR in M2.

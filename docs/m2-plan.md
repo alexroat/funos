@@ -61,8 +61,9 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   targets terminate exiting or faulting user tasks and continue with idle; real
   guard-page faults and invalid-user-pointer rejection on `write` are covered,
   and two user tasks with distinct address spaces run together. User-mode timer
-  preemption is exercised on all four targets. TLB shootdown and stress tests
-  remain.
+  preemption is exercised on all four targets, and a local single-CPU
+  TLB-shootdown interface/test is covered. Stress tests remain; cross-CPU TLB
+  IPIs are deferred to the M3.5 SMP gate.
   BootInfo truncation is fail-closed; proposed ADR-0013 records M3
   thread-handle/capability constraints, and ADR-0014 sets arm64 as reference
   target. Kernel VA/KPTI/MMIO layout remains an M3 precondition.
@@ -105,8 +106,9 @@ require it; the acceptance above does not.
   user write-to-readonly fault containment, scheduler/timer preemption, and
   user-task termination and guard-page/invalid-pointer validation tests.
   All-target hello/exit, read-only write-fault, timer preemption, idle, task
-  exit/fault, guard-page fault, bad-pointer, two-root multi-task, and ordered
-  user-timer preemption markers pass; TLB shootdown remains.
+  exit/fault, guard-page fault, bad-pointer, two-root multi-task, ordered
+  user-timer preemption, and target-page TLB-shootdown markers pass; stress
+  tests remain.
 - Advisory metrics: physical memory reserved/free at boot, page-table memory,
   syscall/context-switch counts once syscalls exist. QEMU/TCG timings are not
   performance baselines.
@@ -168,3 +170,4 @@ require it; the acceptance above does not.
 - 2026-12-16: M2.5 guard-page and invalid-pointer hardening: top-stack guard read faults with explicit guard marker and task termination; `write` with a guard-page pointer returns `SYSCALL_ERROR` and the user task exits with code 7. Both tests cover all four targets; clean-tree `make ci` passed in 90 s with 30 host tests.
 - 2026-12-16: M2.5 multi-task isolation: per-thread TTBR0/CR3 switching in the scheduler activation hook, kernel root for idle/kernel threads, same-root switch elision, and a two-process test where one guard-faults while the other exits 42. Clean-tree `make ci` passed in 95 s with 30 host tests.
 - 2026-12-16: M2.5 user-mode timer preemption: arm32 IRQ entry now saves/restores the USR SP/LR bank, user CPSR enables IRQ, and a long-loop user task is preempted by a same-priority kernel worker before exit on all four targets. Clean-tree `make ci` passed in 89 s with 30 host tests.
+- 2026-12-16: M2.5 local TLB-shootdown interface/test: unmap a live user stack page and require a fault in that page after local invalidation; fixed arm32 IRQ return PC (`LR_irq - 4`). Clean-tree `make ci` passed in 94 s with 30 host tests.

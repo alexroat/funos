@@ -686,6 +686,63 @@ pub(crate) fn switch_root(root: u64) {
 
 /// Copy a byte range from the current user address space after validating
 /// every page. The caller must be running with the user address space active.
+
+#[cfg(feature = "task-tlb-smoke")]
+pub(crate) fn unmap_user_page(root: usize, vaddr: usize) -> bool {
+    let vaddr = vaddr as u64;
+    if vaddr < USER_SPACE_BASE_64
+        || vaddr >= USER_SPACE_END_64
+        || vaddr % USER_PAGE_SIZE != 0
+        || user_guard_page_64(vaddr)
+        || ((vaddr >> 39) & 0x1ff) as usize != USER_L0_INDEX
+    {
+        return false;
+    }
+    let l1_entry = read_entry(root as u64, USER_L0_INDEX);
+    if l1_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l1 = l1_entry & ADDRESS_MASK;
+    let l2_entry = read_entry(l1, ((vaddr >> 30) & 0x1ff) as usize);
+    if l2_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l2 = l2_entry & ADDRESS_MASK;
+    let l3_entry = read_entry(l2, ((vaddr >> 21) & 0x1ff) as usize);
+    if l3_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l3 = l3_entry & ADDRESS_MASK;
+    let index = ((vaddr >> 12) & 0x1ff) as usize;
+    let leaf = read_entry(l3, index);
+    if leaf & DESC_PAGE != DESC_PAGE {
+        return false;
+    }
+    write_entry(l3, index, 0);
+    true
+}
+
+/// Invalidate the local TLB for a modified mapping. M2 is single-CPU; the
+/// cross-CPU IPI part of a real shootdown belongs to the M3.5 SMP gate.
+#[cfg(feature = "task-tlb-smoke")]
+pub(crate) fn tlb_shootdown(root: usize, _vaddr: usize, _length: usize) {
+    if current_root() != root as u64 {
+        return;
+    }
+    // SAFETY: the page tables were modified by the caller and the target root
+    // is the active one. A full local flush is conservative and correct for the
+    // current single-CPU test path.
+    unsafe {
+        asm!(
+            "dsb ishst",
+            "tlbi vmalle1",
+            "dsb sy",
+            "isb",
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
 #[cfg(feature = "user-smoke")]
 pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     if dst.is_empty() {

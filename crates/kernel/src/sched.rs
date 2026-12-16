@@ -217,6 +217,12 @@ pub fn exit_current() -> ! {
 pub fn on_timer(context: usize) -> usize {
     let mut scheduler = SCHEDULER.lock();
     scheduler.tick();
+    #[cfg(feature = "task-tlb-smoke")]
+    if let Some(current) = scheduler.current() {
+        if let Some(root) = scheduler.address_space(current) {
+            crate::tlb_test::after_tick(root);
+        }
+    }
     let next = match scheduler.preempt(context) {
         Some(id) => id,
         None => crate::arch::halt_forever(),

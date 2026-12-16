@@ -425,6 +425,9 @@ funos_user_timer_start:
 funos_user_timer_continue:
     mov ecx, 100000000
 1:
+    sub esp, 4
+    mov [esp], eax
+    add esp, 4
     dec ecx
     jnz 1b
     mov ebx, 42

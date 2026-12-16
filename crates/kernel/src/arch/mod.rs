@@ -14,6 +14,8 @@ mod arm64;
 #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
 mod arm_serial;
 
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "arm"))]
+pub(crate) use arm32::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "sched-smoke", target_arch = "arm"))]
 pub use arm32::run_sched_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "arm"))]
@@ -22,6 +24,8 @@ pub use arm32::run_task_multi_smoke;
 pub use arm32::run_task_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "arm"))]
 pub use arm32::run_task_timer_smoke;
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "arm"))]
+pub use arm32::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "arm"))]
 pub use arm32::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
@@ -35,6 +39,8 @@ pub use arm32::{
     halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
     serial_putc,
 };
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
 pub use arm64::run_sched_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "aarch64"))]
@@ -43,6 +49,8 @@ pub use arm64::run_task_multi_smoke;
 pub use arm64::run_task_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "aarch64"))]
 pub use arm64::run_task_timer_smoke;
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "aarch64"))]
+pub use arm64::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "aarch64"))]
 pub use arm64::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
@@ -58,6 +66,8 @@ pub use arm64::{
     halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
     serial_putc,
 };
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "x86"))]
+pub(crate) use x86_32::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
 pub use x86_32::run_sched_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "x86"))]
@@ -66,6 +76,8 @@ pub use x86_32::run_task_multi_smoke;
 pub use x86_32::run_task_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "x86"))]
 pub use x86_32::run_task_timer_smoke;
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "x86"))]
+pub use x86_32::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86"))]
 pub use x86_32::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
@@ -79,6 +91,8 @@ pub use x86_32::{
     halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
     serial_putc,
 };
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_sched_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "x86_64"))]
@@ -87,6 +101,8 @@ pub use x86_64::run_task_multi_smoke;
 pub use x86_64::run_task_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_task_timer_smoke;
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]

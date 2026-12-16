@@ -15,8 +15,9 @@ preemption on all four targets. M2.5/E is in progress: on all four targets a
 scheduled user task now exits or faults without halting the kernel, and the
 idle kernel thread continues. Real guard-page faults and invalid user-pointer
 syscall validation are covered on all four targets, and two user tasks with
-distinct address spaces can run together. TLB-shootdown interfaces, per-CPU
-scheduler replication, and task stack/page reclamation remain. **The reference
+distinct address spaces can run together. A local single-CPU TLB-shootdown
+interface and fault test are covered; cross-CPU IPI shootdown is deferred to the
+SMP gate, and stress tests plus final M2 evidence remain. **The reference
 target for M3/M4a is arm64 QEMU virt** (ADR-0014); validation order is arm64 → x86_64 →
 arm32 → x86_32, while all four targets keep booting in CI. There is still no
 general init/ELF loader, capability, IPC, general interrupt framework, driver,
@@ -57,7 +58,14 @@ start.
   worker. The ordered marker check requires the worker to run before the user
   task exits, proving user-mode timer preemption and the return to the user
   task. It passes on all four targets, including arm32 after the IRQ entry
-  learned to save/restore the USR SP/LR bank.
+  learned to save/restore the USR SP/LR bank. The arm32 IRQ frame also stores
+  `LR_irq - 4`, the standard IRQ return PC, which the stack-touching test
+  exposed.
+- `make task-tlb-smoke` unmaps the user stack page on a timer tick, performs the
+  local TLB shootdown, and requires `funos: tlb fault observed` in that exact
+  page before the task terminates. Without invalidation the task would keep
+  using a stale translation. The interface is currently single-CPU; cross-CPU
+  IPI shootdown belongs to the M3.5 SMP gate.
 - Existing standalone `user-smoke`/`user-fault-smoke` paths remain as the
   halt-on-exit/fault isolation tests. `sched-smoke` remains the timer preemption
   test; `task-smoke` does not claim a timer tick because the payload may exit
@@ -239,7 +247,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 89 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, and `task-timer-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 94 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, and `task-tlb-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -253,6 +261,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 | `make task-badptr-smoke` | all four feature images call `write` with a guard-page pointer, receive `SYSCALL_ERROR`, exit with code 7, and continue with idle |
 | `make task-multi-smoke` | all four feature images run two user tasks with distinct address spaces; one guard-faults, the other exits 42, then idle |
 | `make task-timer-smoke` | all four feature images preempt a long-loop user task with a same-priority kernel worker before the user task exits |
+| `make task-tlb-smoke` | all four feature images unmap the user stack page, perform a local TLB shootdown, and require a fault in that page |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -303,7 +312,8 @@ Observed boot-info evidence per target:
   lifecycle/teardown yet. The 32-bit direct-map restriction and frame reservation
   from ADR-0011 are implemented. Guard-page fault delivery and
   invalid-user-pointer syscall validation are covered by dedicated feature-gated
-  tests; TLB shootdown remains.
+  tests. A local single-CPU TLB-shootdown test is covered; cross-CPU IPI
+  shootdown belongs to the SMP gate.
 - Direct-map caveats: x86_64 maps all 4 GiB identity (including non-RAM
   regions) as supervisor RW/NX, so MMIO cacheability must be revisited before
   kernel or driver use. x86_32 maps below 3 GiB and ARM maps usable RAM below
@@ -318,8 +328,9 @@ Observed boot-info evidence per target:
   before the M2.2 switch. It is not the normal address-space model, but it is
   still a small piece of boot code to reduce later.
 - All four slices verify guard-page absence structurally, a read-only write fault,
-  a real top-guard-page fault, and invalid-user-pointer rejection on `write`;
-  TLB shootdown and task stack/page reclamation remain pending.
+  a real top-guard-page fault, invalid-user-pointer rejection on `write`, and a
+  local TLB-shootdown test; cross-CPU IPI shootdown and task stack/page
+  reclamation remain pending.
 - The QEMU direct paths are not Multiboot2: x86_32 uses the Multiboot1 companion
   header and x86_64 uses PVH. Multiboot2 headers/parsers exist and share the
   boot path but are not boot-tested by the local QEMU harness.
@@ -364,8 +375,9 @@ targets. Increment E has user-task termination on all four targets: `exit` and
 user faults terminate the task and continue with idle. Real guard-page faults,
 invalid user-pointer syscall validation, and two distinct user address spaces
 are covered on all four targets; user-mode timer preemption is also covered by
-`task-timer-smoke`. The remaining E work is TLB-shootdown interfaces, stress
-tests, and final M2 evidence. The M2 acceptance gate is security first
+`task-timer-smoke`, and a local single-CPU TLB-shootdown test is covered by
+`task-tlb-smoke`. The remaining E work is stress tests and final M2 evidence;
+cross-CPU TLB IPIs belong to the M3.5 SMP gate. The M2 acceptance gate is security first
 (ADR-0005); no new service work should outrun it. After M3 (including the first
 text shell), the M3.5 SMP gate must pass before M4 device services.
 
@@ -419,3 +431,4 @@ text shell), the M3.5 SMP gate must pass before M4 device services.
 - 2026-12-16: M2.5 guard-page and invalid-pointer tests on all four targets: real top-stack guard-page read faults with an explicit guard marker and task termination; `write` with a guard-page pointer returns `SYSCALL_ERROR` and the user task exits with code 7. Clean-tree `make ci` passed in 90 s with 30 host tests.
 - 2026-12-16: M2.5 multi-task address-space isolation: per-thread TTBR0/CR3 switching in the scheduler activation hook, kernel root for idle/kernel threads, same-root switch elision, and a two-process test where one guard-faults and the other exits 42. Covers all four targets; clean-tree `make ci` passed in 95 s with 30 host tests.
 - 2026-12-16: M2.5 user-mode timer preemption: arm32 IRQ entry saves/restores the USR SP/LR bank, user CPSR enables IRQ, and a long-loop user task is preempted by a same-priority kernel worker before exit on all four targets. Clean-tree `make ci` passed in 89 s with 30 host tests.
+- 2026-12-16: M2.5 local TLB-shootdown interface and test: unmap the user stack page during a timer tick, invalidate the local TLB, and require a fault in that page (`tlb fault observed`). Also fixed the arm32 IRQ frame to store `LR_irq - 4`. Clean-tree `make ci` passed in 94 s with 30 host tests.

@@ -488,6 +488,57 @@ pub(crate) fn switch_root(root: u64) {
 
 /// Copy a byte range from the current user address space after validating
 /// every page. The caller must be running with the user address space active.
+
+#[cfg(feature = "task-tlb-smoke")]
+pub(crate) fn unmap_user_page(root: usize, vaddr: usize) -> bool {
+    let vaddr = vaddr as u64;
+    if vaddr < USER_SPACE_BASE_64
+        || vaddr >= USER_SPACE_END_64
+        || vaddr % USER_PAGE_SIZE != 0
+        || user_guard_page_64(vaddr)
+    {
+        return false;
+    }
+    let mut table = root as u64;
+    let levels = [
+        ((vaddr >> 39) & 0x1ff) as usize,
+        ((vaddr >> 30) & 0x1ff) as usize,
+        ((vaddr >> 21) & 0x1ff) as usize,
+    ];
+    for level in levels {
+        let entry = read_entry(table, level);
+        if entry & PTE_PRESENT == 0 || entry & PTE_USER == 0 || entry & PTE_HUGE != 0 {
+            return false;
+        }
+        table = entry & PTE_ADDRESS_MASK;
+    }
+    let index = ((vaddr >> 12) & 0x1ff) as usize;
+    let leaf = read_entry(table, index);
+    if leaf & PTE_PRESENT == 0 || leaf & PTE_USER == 0 {
+        return false;
+    }
+    write_entry(table, index, 0);
+    true
+}
+
+/// Invalidate the local TLB for a modified mapping. M2 is single-CPU; the
+/// cross-CPU IPI part of a real shootdown belongs to the M3.5 SMP gate.
+#[cfg(feature = "task-tlb-smoke")]
+pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) {
+    if length == 0 || current_root() != root as u64 {
+        return;
+    }
+    let mut va = vaddr & !(USER_PAGE_SIZE as usize - 1);
+    let end = va.saturating_add(length);
+    while va < end {
+        // SAFETY: INVLPG is a privileged instruction invalidating one page entry.
+        unsafe {
+            asm!("invlpg [{0}]", in(reg) va, options(nostack, preserves_flags));
+        }
+        va += USER_PAGE_SIZE as usize;
+    }
+}
+
 #[cfg(feature = "user-smoke")]
 pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     if dst.is_empty() {

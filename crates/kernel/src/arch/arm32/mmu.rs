@@ -670,6 +670,60 @@ pub(crate) fn switch_root(root: u32) {
     }
 }
 
+#[cfg(feature = "task-tlb-smoke")]
+pub(crate) fn unmap_user_page(root: usize, vaddr: usize) -> bool {
+    let vaddr = vaddr as u64;
+    if vaddr < USER_SPACE_BASE_32 as u64
+        || vaddr >= USER_SPACE_END_32
+        || vaddr % USER_PAGE_SIZE != 0
+        || user_guard_page_32(vaddr)
+    {
+        return false;
+    }
+    let l1_index = (vaddr >> 20) as usize;
+    if l1_index < USER_L1_INDEX || l1_index >= L1_ENTRIES {
+        return false;
+    }
+    let l1 = read_entry(root as u32, l1_index);
+    if l1 & 0b11 != DESC_PAGE_TABLE {
+        return false;
+    }
+    let l2 = l1 & PAGE_TABLE_ADDRESS_MASK;
+    let index = ((vaddr >> 12) & 0xff) as usize;
+    let leaf = read_entry(l2, index);
+    if leaf & DESC_SMALL_PAGE == 0 {
+        return false;
+    }
+    write_entry(l2, index, 0);
+    true
+}
+
+/// Invalidate the local TLB for a modified mapping. M2 is single-CPU; the
+/// cross-CPU IPI part of a real shootdown belongs to the M3.5 SMP gate.
+#[cfg(feature = "task-tlb-smoke")]
+pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) {
+    if length == 0 || current_root() != root as u32 {
+        return;
+    }
+    let mut va = (vaddr & !(USER_PAGE_SIZE as usize - 1)) as u32;
+    let pages = (length + USER_PAGE_SIZE as usize - 1) / USER_PAGE_SIZE as usize;
+    // SAFETY: page tables were modified by the caller; TLBIMVA invalidates the
+    // local unified TLB entry for each page.
+    unsafe {
+        asm!("dsb", options(nostack));
+        for _ in 0..pages {
+            asm!(
+                "mcr p15, 0, {0}, c8, c7, 1",
+                in(reg) va,
+                options(nostack, preserves_flags),
+            );
+            va = va.wrapping_add(USER_PAGE_SIZE as u32);
+        }
+        asm!("dsb", options(nostack));
+        asm!("isb", options(nostack));
+    }
+}
+
 #[cfg(feature = "user-smoke")]
 pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     if dst.is_empty() {

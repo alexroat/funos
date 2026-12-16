@@ -92,8 +92,9 @@ correctness environment, not a performance baseline.
 all four targets now place user tasks in the same scheduler. User trap frames
 are shared with kernel/IRQ frames (816 bytes on arm64, 22/14 words on
 x86_64/x86_32). arm32 starts a task through an SVC trampoline; its IRQ entry
-saves/restores the USR SP/LR bank and the user CPSR enables IRQ. `exit` and user
-faults call `terminate_current`,
+saves/restores the USR SP/LR bank and the user CPSR enables IRQ. The arm32 IRQ
+frame stores `LR_irq - 4` as the return PC, matching the standard IRQ return
+sequence. `exit` and user faults call `terminate_current`,
 mark the task dead, and reschedule immediately instead of halting. x86_64/x86_32
 program the per-thread TSS RSP0/ESP0 from the scheduler activation hook. The
 activation hook now selects TTBR0/CR3 per thread (user root for user tasks,
@@ -123,9 +124,9 @@ targets.
   correctness bug, not a performance optimization.
 - QEMU PIT and generic-timer ticks are not evidence of real-time behavior.
   All four targets now pass timer preemption smoke and user exit/fault-to-idle
-  task termination, two-root multi-task address spaces, and user-mode timer
-  preemption. Blocking/wakeup, TLB shootdown, and task stack/page reclamation
-  remain open work.
+  task termination, two-root multi-task address spaces, user-mode timer
+  preemption, and local TLB shootdown. Blocking/wakeup, cross-CPU TLB IPI
+  shootdown, and task stack/page reclamation remain open work.
 - The GIC group/PPI configuration in the current ARM bring-up is specific to
   QEMU direct boot. Real firmware/platform data must provide the interrupt
   group, routing, and timer PPI.

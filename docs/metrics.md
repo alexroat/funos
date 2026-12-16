@@ -168,6 +168,19 @@ Observed markers (QEMU/TCG, one vCPU):
 - The worker is a normal kernel thread; its execution before the user task exits
   demonstrates timer preemption from user mode and resumption of the user task.
 
+## M2.5 local TLB-shootdown evidence (all four targets, 2026-12-16)
+
+- `make task-tlb-smoke` unmaps the user stack page on a timer tick and performs
+  the local TLB shootdown. The ordered check requires `tlb shootdown`, then
+  `tlb fault observed`, then `task fault terminated`, then idle.
+- Fault addresses in the unmapped page: `cr2=0xffffeffc` (x86_32),
+  `cr2=0x1003fffeff0` (x86_64), `dfar=0xffffefec` (arm32),
+  `far=0x1003fffeff0` (arm64). Clean CI reported five idle ticks on all four.
+- The interface is single-CPU: invalidate local TLB entries for the modified
+  root. Cross-CPU IPI shootdown is deferred to the M3.5 SMP gate.
+- The stack-touching timer payload exposed and led to the fix of the arm32 IRQ
+  return PC: the frame stores `LR_irq - 4`, the standard IRQ return address.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

@@ -8,7 +8,7 @@ use core::arch::asm;
 
 use crate::boot;
 
-mod mmu;
+pub(crate) mod mmu;
 #[cfg(feature = "sched-smoke")]
 pub mod sched;
 #[cfg(feature = "user-smoke")]
@@ -131,4 +131,10 @@ pub fn run_task_multi_smoke() {
 #[cfg(feature = "task-timer-smoke")]
 pub fn run_task_timer_smoke() {
     user::run_task_timer_smoke();
+}
+
+/// M2.5 feature-gated local TLB-shootdown path.
+#[cfg(feature = "task-tlb-smoke")]
+pub fn run_task_tlb_smoke() {
+    user::run_task_tlb_smoke();
 }

@@ -136,6 +136,10 @@ fn report_user_exception(esr: u64, far: u64, elr: u64, write_protection: bool) {
     if far == USER_STACK_TOP_64 {
         crate::console::print(format_args!("funos: user guard-page fault\n"));
     }
+    #[cfg(feature = "task-tlb-smoke")]
+    if crate::tlb_test::fault_in_target(far as usize) {
+        crate::console::print(format_args!("funos: tlb fault observed\n"));
+    }
     if write_protection {
         crate::console::print(format_args!("funos: user write-protection fault\n"));
     }
@@ -176,8 +180,11 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
             }
         },
         0x24 => {
-            // Data abort from a lower EL. ESR.ISS.WnR is bit 6.
-            report_user_exception(esr, read_far(), read_elr(), esr & (1 << 6) != 0);
+            // Data abort from a lower EL. ESR.ISS.WnR is bit 6; permission
+            // faults have DFSC 0x0d..0x0f, while translation faults do not.
+            let fs = esr & 0x3f;
+            let write_protection = esr & (1 << 6) != 0 && fs >= 0x0d && fs <= 0x0f;
+            report_user_exception(esr, read_far(), read_elr(), write_protection);
             #[cfg(feature = "task-smoke")]
             {
                 crate::console::print(format_args!("funos: task fault terminated\n"));
@@ -392,6 +399,23 @@ pub fn run() {
 /// M2.5 feature-gated user-task smoke: one scheduled EL0 task plus idle. The
 /// user task exits or faults and the scheduler continues with the idle kernel
 /// thread instead of halting the kernel.
+
+#[cfg(feature = "task-tlb-smoke")]
+pub fn run_task_tlb_smoke() {
+    let aspace = build_user_address_space().expect("failed to build tlb task image");
+    crate::arch::sched_prepare();
+    crate::tlb_test::arm((USER_STACK_TOP_64 - USER_PAGE_SIZE) as usize);
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create task idle thread");
+    }
+    if crate::sched::create_user_thread(1, aspace.root() as usize, USER_CODE_64, USER_STACK_TOP_64)
+        .is_none()
+    {
+        panic!("failed to create tlb user task");
+    }
+    crate::console::print(format_args!("funos: task tlb starting\n"));
+    crate::sched::start()
+}
 
 #[cfg(feature = "task-timer-smoke")]
 pub fn run_task_timer_smoke() {

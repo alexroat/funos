@@ -21,6 +21,7 @@ arm32_irq_entry:
     mov r0, sp
     cps #0x12
     mov r1, lr
+    sub r1, r1, #4
     mrs r2, spsr
     str r1, [r0, #60]
     str r2, [r0, #64]

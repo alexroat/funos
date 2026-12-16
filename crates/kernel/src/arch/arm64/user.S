@@ -340,6 +340,9 @@ funos_user_timer_start:
     movz x0, #0xE100
     movk x0, #0x05F5, lsl #16
 1:
+    sub sp, sp, #16
+    str x0, [sp]
+    add sp, sp, #16
     subs x0, x0, #1
     b.ne 1b
     mov w0, #42

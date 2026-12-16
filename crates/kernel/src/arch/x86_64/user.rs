@@ -348,6 +348,10 @@ fn report_user_exception(frame: &InterruptFrame) {
         if cr2 == USER_STACK_TOP_64 {
             crate::console::print(format_args!("funos: user guard-page fault\n"));
         }
+        #[cfg(feature = "task-tlb-smoke")]
+        if crate::tlb_test::fault_in_target(cr2 as usize) {
+            crate::console::print(format_args!("funos: tlb fault observed\n"));
+        }
         if frame.error & 0x3 == 0x3 {
             crate::console::print(format_args!("funos: user write-protection fault\n"));
         }
@@ -568,6 +572,23 @@ pub fn run() {
 }
 
 /// M2.5 feature-gated user-task smoke: one scheduled ring-3 task plus idle.
+
+#[cfg(feature = "task-tlb-smoke")]
+pub fn run_task_tlb_smoke() {
+    let aspace = build_user_address_space().expect("failed to build tlb task image");
+    crate::arch::sched_prepare();
+    crate::tlb_test::arm((USER_STACK_TOP_64 - USER_PAGE_SIZE) as usize);
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create task idle thread");
+    }
+    if crate::sched::create_user_thread(1, aspace.root() as usize, USER_CODE_64, USER_STACK_TOP_64)
+        .is_none()
+    {
+        panic!("failed to create tlb user task");
+    }
+    crate::console::print(format_args!("funos: task tlb starting\n"));
+    crate::sched::start()
+}
 
 #[cfg(feature = "task-timer-smoke")]
 pub fn run_task_timer_smoke() {

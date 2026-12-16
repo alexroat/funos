@@ -508,6 +508,55 @@ pub(crate) fn switch_root(root: u32) {
     }
 }
 
+#[cfg(feature = "task-tlb-smoke")]
+pub(crate) fn unmap_user_page(root: usize, vaddr: usize) -> bool {
+    let vaddr = vaddr as u64;
+    if vaddr < USER_SPACE_BASE_32
+        || vaddr >= USER_SPACE_END_32
+        || vaddr % USER_PAGE_SIZE != 0
+        || user_guard_page_32(vaddr)
+        || ((vaddr >> 30) & 0x3) as usize != USER_PDPT_INDEX
+    {
+        return false;
+    }
+    let pdpt_entry = read_entry(root as u64, USER_PDPT_INDEX);
+    if pdpt_entry & PTE_PRESENT == 0 || pdpt_entry & PTE_USER == 0 {
+        return false;
+    }
+    let page_directory = pdpt_entry & PTE_ADDRESS_MASK;
+    let pd_index = ((vaddr >> 21) & 0x1ff) as usize;
+    let pd_entry = read_entry(page_directory, pd_index);
+    if pd_entry & PTE_PRESENT == 0 || pd_entry & PTE_USER == 0 || pd_entry & PTE_HUGE != 0 {
+        return false;
+    }
+    let page_table = pd_entry & PTE_ADDRESS_MASK;
+    let index = ((vaddr >> 12) & 0x1ff) as usize;
+    let leaf = read_entry(page_table, index);
+    if leaf & PTE_PRESENT == 0 || leaf & PTE_USER == 0 {
+        return false;
+    }
+    write_entry(page_table, index, 0);
+    true
+}
+
+/// Invalidate the local TLB for a modified mapping. M2 is single-CPU; the
+/// cross-CPU IPI part of a real shootdown belongs to the M3.5 SMP gate.
+#[cfg(feature = "task-tlb-smoke")]
+pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) {
+    if length == 0 || current_root() != root as u64 {
+        return;
+    }
+    let mut va = (vaddr & !(USER_PAGE_SIZE as usize - 1)) as u32;
+    let pages = (length + USER_PAGE_SIZE as usize - 1) / USER_PAGE_SIZE as usize;
+    for _ in 0..pages {
+        // SAFETY: INVLPG is a privileged instruction invalidating one page entry.
+        unsafe {
+            asm!("invlpg [{0}]", in(reg) va, options(nostack, preserves_flags));
+        }
+        va = va.wrapping_add(USER_PAGE_SIZE as u32);
+    }
+}
+
 #[cfg(feature = "user-smoke")]
 pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     if dst.is_empty() {

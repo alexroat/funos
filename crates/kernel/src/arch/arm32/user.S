@@ -166,6 +166,7 @@ funos_user_badptr_end:
 .section .rodata.user_timer, "a"
 .global funos_user_timer_start
 funos_user_timer_start:
+    sub sp, sp, #16
     adr r1, funos_user_timer_msg
     mov r2, #23
     mov r0, #1
@@ -174,6 +175,9 @@ funos_user_timer_start:
     movw r0, #0xE100
     movt r0, #0x05F5
 1:
+    sub sp, sp, #4
+    str r0, [sp]
+    add sp, sp, #4
     subs r0, r0, #1
     bne 1b
     mov r0, #42
