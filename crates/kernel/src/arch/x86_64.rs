@@ -8,6 +8,8 @@
 use crate::boot;
 
 mod mmu;
+#[cfg(feature = "user-smoke")]
+mod user;
 
 core::arch::global_asm!(
     r#"
@@ -160,6 +162,12 @@ pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
 /// M2.2 currently does this for x86_64 only; other targets follow later.
 pub fn protect_kernel_memory(_info: &funos_abi::BootInfo) {
     mmu::enable_kernel_wx();
+}
+
+/// M2.3 feature-gated user-mode smoke path. Called after boot OK.
+#[cfg(feature = "user-smoke")]
+pub fn run_user_smoke() {
+    user::run();
 }
 
 pub use super::x86_serial::{halt_forever, serial_init, serial_putc};

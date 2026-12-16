@@ -20,5 +20,7 @@ pub use arm32::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
 pub use arm64::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
 #[cfg(target_arch = "x86")]
 pub use x86_32::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
+#[cfg(all(feature = "user-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_user_smoke;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{halt_forever, protect_kernel_memory, serial_init, serial_putc};

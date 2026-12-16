@@ -39,11 +39,12 @@ file descriptors, PIDs, UIDs, signals, sockets, or errno.
 Correctness comes first; security is the next gate and performance is measured,
 not assumed (ADR-0005). M1 deliberately had no user mode and used temporary
 identity mappings (x86) or an MMU-off boot (ARM); those remain only as early
-boot windows. M2.2 now installs W^X kernel mappings before `boot OK`, with a
-boot-time page-table self-check. The remaining M2 security work is guard pages,
-per-process address spaces, strict user/kernel separation, and fault
-containment. Capability checks, pointer and length validation, and "no kernel
-panic on user input" apply to every later interface.
+boot windows. M2.2 installs W^X kernel mappings before `boot OK`, with a
+boot-time page-table self-check. M2.3 adds the first x86_64 user-mode slice with
+per-process page tables, guard pages, and a handled user permission fault. User
+mode on the remaining targets, task termination, and full user/kernel isolation
+remain. Capability checks, pointer and length validation, and "no kernel panic
+on user input" apply to every later interface.
 
 The data path is designed for few context switches and copies: small control
 messages inline, bulk data through shared-memory rings, coalesced IRQ
@@ -98,7 +99,27 @@ short descriptors (no LPAE), a 16 KiB aligned first-level table from the
 contiguous aligned frame allocator, 1 MiB RAM sections, a split kernel section,
 and a Device UART section. Every target self-checks leaf permissions and prints
 `funos: mmu=wx`. The bootstrap mapping remains only as an early-boot window; the
-kernel is supervisor-mapped and there is no user-mode isolation yet.
+kernel is supervisor-mapped. M2.3 adds a feature-gated x86_64 user-mode slice;
+the other targets and the scheduler/task model are still pending.
+
+## User address spaces (M2.3, x86_64 slice)
+
+ADR-0011 fixes a 1 GiB per-process user window at 1 TiB on 64-bit targets and
+at 3 GiB on 32-bit targets. The window's first and last pages are unmapped
+guard pages; user code is RX and user stack/data are RW/NX. Kernel mappings stay
+supervisor-only in every process root. On 32-bit targets the identity direct map
+must be restricted below the user window and physical frames above 3 GiB are
+reserved; that restriction is specified but not implemented yet.
+
+The implemented x86_64 slice creates a private PML4 root, copies the supervisor
+kernel mappings, and uses PML4 entry 2 for the user branch. It installs a GDT,
+TSS, and IDT, enters ring 3 with `iretq`, and handles `int 0x80` for the initial
+`write` and `exit` syscalls. User memory is validated against the active page
+tables before a kernel copy. The test harness uses a feature-gated embedded
+payload; normal kernels do not run user mode yet. A user write to a read-only
+code page is caught as #PF and reported by the kernel; the test path currently
+halts after exit or fault. x86_32, arm64, and arm32 user-mode paths, guard-page
+fault delivery, invalid-pointer tests, and task termination are still pending.
 
 ## Execution model
 
@@ -181,10 +202,12 @@ Boot protocols:
 The x86_64 image enters long mode in early assembly after setting up identity
 page tables sufficient for the early kernel, then switches to the M2.2 W^X
 tables. ARM images enter with the MMU off and install their stage-1 mappings
-before `boot OK`. Kernel W^X is now enforced, but there is still no user mode or
-user/kernel isolation. The QEMU direct-boot paths are test handoffs; Multiboot2
-remains the primary x86 bootloader contract, and no QEMU-only device is part of
-the kernel boundary.
+before `boot OK`. Kernel W^X is enforced on all four targets. A feature-gated
+x86_64 test enters ring 3 with per-process mappings and guard pages; the other
+targets still lack user mode, and there is no general process/scheduler model
+yet. The QEMU direct-boot paths are test handoffs; Multiboot2 remains the
+primary x86 bootloader contract, and no QEMU-only device is part of the kernel
+boundary.
 
 ## Hardware abstraction and board direction
 
@@ -322,8 +345,9 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - The MVP scheduler is UP. Data structures use per-CPU shaped state where it is
   cheap, but no SMP guarantees are claimed.
 - The kernel image address and early identity map are architecture-specific
-  bootstrap details. M2 will replace eager bootstrap mappings with the real
-  per-process address-space design.
+  bootstrap details. M2.2 replaces eager bootstrap mappings with W^X kernel
+  tables, and M2.3 introduces the first per-process user roots; the remaining
+  targets follow in the same milestone.
 - POSIX coverage will be defined by a documented profile and a passing test
   suite. No compatibility claim is made from header presence alone.
 - Linux binary compatibility is a non-goal (parked). Source-level reuse of
@@ -344,3 +368,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0007: source-compatible porting track for open-source software.
 - ADR-0008: user-space module layering and the first visual stack.
 - ADR-0009: SMP-ready design and the M3.5 SMP gate.
+- ADR-0010: kernel W^X mappings and direct-map policy.
+- ADR-0011: user address-space layout, guard pages, and the first syscall ABI.

@@ -1,0 +1,105 @@
+//! User virtual-address layout shared by the kernel and future user ABI code.
+//!
+//! The layout is deliberately fixed (no ASLR) for M2. The first and last page
+//! of each process window are guard pages and must never be mapped. See
+//! ADR-0011 for the cross-architecture rationale and the M2 32-bit direct-map
+//! limitation.
+
+/// User mapping granularity.
+pub const USER_PAGE_SIZE: u64 = 4096;
+
+/// Size of one process's user window (1 GiB on both 32-bit and 64-bit targets).
+pub const USER_WINDOW_SIZE: u64 = 1 << 30;
+
+/// 64-bit user window base (1 TiB), safely above the 4 GiB kernel direct map.
+pub const USER_SPACE_BASE_64: u64 = 0x0000_0100_0000_0000;
+/// Exclusive end of the 64-bit user window.
+pub const USER_SPACE_END_64: u64 = USER_SPACE_BASE_64 + USER_WINDOW_SIZE;
+
+/// 32-bit user window base (3 GiB). The 3-4 GiB range is reserved for user
+/// mappings; the M2 32-bit kernel direct map is restricted to below 3 GiB.
+pub const USER_SPACE_BASE_32: u64 = 0xC000_0000;
+/// Exclusive end of the 32-bit user window (4 GiB).
+pub const USER_SPACE_END_32: u64 = USER_SPACE_BASE_32 + USER_WINDOW_SIZE;
+
+/// Offset of the first user code page, leaving the window-base guard page
+/// unmapped.
+pub const USER_CODE_OFFSET: u64 = USER_PAGE_SIZE;
+
+/// Test-loader code address on 64-bit targets.
+pub const USER_CODE_64: u64 = USER_SPACE_BASE_64 + USER_CODE_OFFSET;
+/// Test-loader code address on 32-bit targets.
+pub const USER_CODE_32: u64 = USER_SPACE_BASE_32 + USER_CODE_OFFSET;
+
+/// Top of the usable 64-bit user stack. This is the start of the top guard
+/// page; mapped stack pages lie immediately below it.
+pub const USER_STACK_TOP_64: u64 = USER_SPACE_END_64 - USER_PAGE_SIZE;
+/// Top of the usable 32-bit user stack (0xFFFF_F000).
+pub const USER_STACK_TOP_32: u64 = USER_SPACE_END_32 - USER_PAGE_SIZE;
+
+/// Whether `address` falls in a 64-bit user-window guard page.
+pub const fn user_guard_page_64(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page == USER_SPACE_BASE_64 || page == USER_SPACE_END_64 - USER_PAGE_SIZE
+}
+
+/// Whether `address` falls in a 32-bit user-window guard page.
+pub const fn user_guard_page_32(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page == USER_SPACE_BASE_32 || page == USER_SPACE_END_32 - USER_PAGE_SIZE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sixty_four_bit_window_is_one_gib_above_four_gib() {
+        assert_eq!(USER_SPACE_BASE_64, 0x0000_0100_0000_0000);
+        assert_eq!(USER_SPACE_END_64 - USER_SPACE_BASE_64, USER_WINDOW_SIZE);
+        assert_eq!(USER_SPACE_BASE_64, 1u64 << 40);
+        assert_eq!(USER_SPACE_END_64, (1u64 << 40) + (1u64 << 30));
+    }
+
+    #[test]
+    fn thirty_two_bit_window_is_the_top_gib() {
+        assert_eq!(USER_SPACE_BASE_32, 0xC000_0000);
+        assert_eq!(USER_SPACE_END_32, 0x1_0000_0000);
+        assert_eq!(USER_STACK_TOP_32, 0xFFFF_F000);
+    }
+
+    #[test]
+    fn code_and_stack_are_inside_the_window_and_not_guards() {
+        for (base, end, code, stack_top, guard) in [
+            (
+                USER_SPACE_BASE_64,
+                USER_SPACE_END_64,
+                USER_CODE_64,
+                USER_STACK_TOP_64,
+                user_guard_page_64 as fn(u64) -> bool,
+            ),
+            (
+                USER_SPACE_BASE_32,
+                USER_SPACE_END_32,
+                USER_CODE_32,
+                USER_STACK_TOP_32,
+                user_guard_page_32 as fn(u64) -> bool,
+            ),
+        ] {
+            assert!(code >= base + USER_PAGE_SIZE && code < end);
+            assert!(stack_top > base && stack_top <= end - USER_PAGE_SIZE);
+            assert!(!guard(code));
+            assert!(!guard(stack_top - USER_PAGE_SIZE));
+            assert!(guard(base));
+            assert!(guard(end - USER_PAGE_SIZE));
+        }
+    }
+
+    #[test]
+    fn guard_pages_cover_the_full_page_for_unaligned_addresses() {
+        assert!(user_guard_page_64(USER_SPACE_BASE_64 + 123));
+        assert!(user_guard_page_64(USER_SPACE_END_64 - 1));
+        assert!(user_guard_page_32(USER_SPACE_BASE_32 + 4095));
+        assert!(user_guard_page_32(USER_SPACE_END_32 - 1));
+    }
+}

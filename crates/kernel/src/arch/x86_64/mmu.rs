@@ -14,8 +14,12 @@
 
 use core::arch::asm;
 use core::arch::x86_64::__cpuid;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use funos_kernel_core::alloc::PAGE_SIZE;
+
+#[cfg(feature = "user-smoke")]
+use funos_abi::{user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64};
 
 const PAGE_SIZE_U64: u64 = PAGE_SIZE as u64;
 const TWO_MIB: u64 = 2 * 1024 * 1024;
@@ -23,8 +27,19 @@ const ENTRIES_PER_TABLE: usize = 512;
 
 const PTE_PRESENT: u64 = 1 << 0;
 const PTE_WRITE: u64 = 1 << 1;
+#[cfg(feature = "user-smoke")]
+const PTE_USER: u64 = 1 << 2;
 const PTE_HUGE: u64 = 1 << 7;
 const PTE_NX: u64 = 1 << 63;
+#[cfg(feature = "user-smoke")]
+const PTE_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
+
+#[cfg(feature = "user-smoke")]
+const USER_PML4_INDEX: usize = ((USER_SPACE_BASE_64 >> 39) & 0x1ff) as usize;
+#[cfg(feature = "user-smoke")]
+const MAX_PHYS_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
 
 const CPUID_EXTENDED_MAX: u32 = 0x8000_0000;
 const CPUID_EXTENDED_FEATURES: u32 = 0x8000_0001;
@@ -302,9 +317,11 @@ pub fn enable_kernel_wx() {
         directory_index += 1;
     }
 
+    KERNEL_ROOT.store(pml4, Ordering::Release);
+
     // Publish the new page-table writes before the CPU can observe them
     // through CR3. The full 4 KiB frames are already zeroed and populated.
-    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    core::sync::atomic::fence(Ordering::SeqCst);
     // SAFETY: the new PML4 is fully populated; CR3 is loaded with a valid
     // physical root and the following code remains identity mapped. This
     // flushes non-global TLB entries from the bootstrap map.
@@ -313,4 +330,176 @@ pub fn enable_kernel_wx() {
     }
 
     crate::console::print(format_args!("funos: mmu=wx\n"));
+}
+
+/// A private user address space. The root includes the supervisor kernel
+/// mappings and a private user subtree in the architecture-defined PML4 slot.
+#[cfg(feature = "user-smoke")]
+pub struct UserAddressSpace {
+    root: u64,
+}
+
+#[cfg(feature = "user-smoke")]
+impl UserAddressSpace {
+    pub fn new() -> Option<UserAddressSpace> {
+        let kernel_root = KERNEL_ROOT.load(Ordering::Acquire);
+        if kernel_root == 0 {
+            return None;
+        }
+        let root = alloc_page();
+        let mut index = 0usize;
+        while index < ENTRIES_PER_TABLE {
+            write_entry(root, index, read_entry(kernel_root, index));
+            index += 1;
+        }
+        // The kernel root must not contain a user subtree; clear the slot so a
+        // new process always starts with an empty private user branch.
+        write_entry(root, USER_PML4_INDEX, 0);
+        Some(UserAddressSpace { root })
+    }
+
+    pub fn root(&self) -> u64 {
+        self.root
+    }
+
+    /// Map one 4 KiB user page. Guard pages, non-user addresses, overlapping
+    /// mappings, and non-page-aligned arguments are rejected.
+    pub fn map_page(&mut self, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
+        if vaddr < USER_SPACE_BASE_64
+            || vaddr >= USER_SPACE_END_64
+            || vaddr % USER_PAGE_SIZE != 0
+            || paddr % USER_PAGE_SIZE != 0
+            || paddr >= MAX_PHYS_BYTES
+            || user_guard_page_64(vaddr)
+        {
+            return false;
+        }
+        let pml4_index = ((vaddr >> 39) & 0x1ff) as usize;
+        if pml4_index != USER_PML4_INDEX {
+            return false;
+        }
+        let pdpt_index = ((vaddr >> 30) & 0x1ff) as usize;
+        let pd_index = ((vaddr >> 21) & 0x1ff) as usize;
+        let pt_index = ((vaddr >> 12) & 0x1ff) as usize;
+
+        let mut table = self.root;
+        let indices = [pml4_index, pdpt_index, pd_index];
+        let mut depth = 0usize;
+        while depth < indices.len() {
+            match next_user_table(table, indices[depth]) {
+                Some(next) => {
+                    table = next;
+                    depth += 1;
+                }
+                None => return false,
+            }
+        }
+        let leaf = read_entry(table, pt_index);
+        if leaf & PTE_PRESENT != 0 {
+            return false;
+        }
+        let mut flags = PTE_PRESENT | PTE_USER;
+        if writable {
+            flags |= PTE_WRITE;
+        }
+        if !executable {
+            flags |= PTE_NX;
+        }
+        write_entry(table, pt_index, paddr | flags);
+        true
+    }
+
+    /// True when the page is present, user-accessible, and mapped as a 4 KiB
+    /// page in this address space.
+    pub fn page_present(&self, vaddr: u64) -> bool {
+        user_page_present(self.root, vaddr)
+    }
+}
+
+#[cfg(feature = "user-smoke")]
+fn next_user_table(table: u64, index: usize) -> Option<u64> {
+    let entry = read_entry(table, index);
+    if entry & PTE_PRESENT == 0 {
+        let next = alloc_page();
+        write_entry(table, index, next | PTE_PRESENT | PTE_WRITE | PTE_USER);
+        return Some(next);
+    }
+    if entry & PTE_USER == 0 || entry & PTE_HUGE != 0 {
+        return None;
+    }
+    Some(entry & PTE_ADDRESS_MASK)
+}
+
+#[cfg(feature = "user-smoke")]
+fn user_page_present(root: u64, vaddr: u64) -> bool {
+    if vaddr < USER_SPACE_BASE_64 || vaddr >= USER_SPACE_END_64 || user_guard_page_64(vaddr) {
+        return false;
+    }
+    let mut table = root;
+    let levels = [
+        ((vaddr >> 39) & 0x1ff) as usize,
+        ((vaddr >> 30) & 0x1ff) as usize,
+        ((vaddr >> 21) & 0x1ff) as usize,
+    ];
+    let mut depth = 0usize;
+    while depth < levels.len() {
+        let entry = read_entry(table, levels[depth]);
+        if entry & PTE_PRESENT == 0 || entry & PTE_USER == 0 || entry & PTE_HUGE != 0 {
+            return false;
+        }
+        table = entry & PTE_ADDRESS_MASK;
+        depth += 1;
+    }
+    let leaf = read_entry(table, ((vaddr >> 12) & 0x1ff) as usize);
+    leaf & PTE_PRESENT != 0 && leaf & PTE_USER != 0
+}
+
+#[cfg(feature = "user-smoke")]
+fn current_root() -> u64 {
+    let root: u64;
+    // SAFETY: reading CR3 is a privileged but side-effect-free operation.
+    unsafe {
+        asm!(
+            "mov {0}, cr3",
+            out(reg) root,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    root & !(USER_PAGE_SIZE - 1)
+}
+
+/// Copy a byte range from the current user address space after validating
+/// every page. The caller must be running with the user address space active.
+#[cfg(feature = "user-smoke")]
+pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
+    if dst.is_empty() {
+        return true;
+    }
+    let len = dst.len() as u64;
+    let end = match src.checked_add(len) {
+        Some(end) => end,
+        None => return false,
+    };
+    if src < USER_SPACE_BASE_64 || end > USER_SPACE_END_64 {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut page = src & !(USER_PAGE_SIZE - 1);
+    let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+    while page < last {
+        if !user_page_present(root, page) {
+            return false;
+        }
+        page += USER_PAGE_SIZE;
+    }
+    // SAFETY: every page in the range was verified present, user-accessible,
+    // and inside the user window; kernel page tables cannot change concurrently
+    // in the current single-threaded M2 test path.
+    unsafe {
+        core::ptr::copy_nonoverlapping(src as *const u8, dst.as_mut_ptr(), dst.len());
+    }
+    true
 }

@@ -5,13 +5,14 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1 complete; M2 in progress (M2.1 and M2.2 done).** All
-four targets boot headless QEMU to a serial boot summary, the smoke tests pass,
-and the panic path is tested. M2.1 added a host-tested physical frame allocator
-and SMP-ready spinlock; M2.2 installs W^X kernel page tables (RX text, RO/NX
-rodata, RW/NX data, NX direct map) before `boot OK`. There is still **no user
-mode, per-process address space, scheduler, IPC, filesystem, networking, or
-framebuffer yet**. See [docs/status.md](docs/status.md) and
+**Current status: M0/M1 complete; M2 in progress (M2.1/M2.2 done; M2.3
+x86_64 slice).** All four targets boot headless QEMU to a serial boot summary,
+the smoke tests pass, and the panic path is tested. M2.2 installs W^X kernel
+page tables on all four targets. M2.3 has a feature-gated x86_64 ring-3 test
+path with per-process page tables, guard pages, `write`/`exit` syscalls, and a
+handled write-protection fault; x86_32, arm32, and arm64 still lack user mode.
+There is still **no general init/ELF loader, scheduler, IPC, filesystem,
+networking, or framebuffer yet**. See [docs/status.md](docs/status.md) and
 [docs/m2-plan.md](docs/m2-plan.md) for the exact verified state and next
 increments.
 
@@ -67,9 +68,11 @@ console is the way to observe a boot.
 
 | Command | What it does |
 | --- | --- |
-| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, runner self-test, size check |
+| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, x86_64 user/fault smoke tests, runner self-test, size check |
 | `make smoke-panic` | builds test-only images that panic after the boot summary and checks the shared panic handler on all four targets |
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
+| `make user-smoke` | x86_64 feature image enters ring 3, prints `funos-user: hello`, and exits with code 42 |
+| `make user-fault-smoke` | x86_64 feature image writes to its read-only code page; the kernel handles the resulting #PF |
 | `make test-host` | pure `funos-abi` and `funos-kernel-core` host tests |
 | `make fmt` / `make fmt-check` | format / verify formatting |
 | `make size-check` | enforce the 256 KiB stripped-kernel budget |
@@ -93,21 +96,28 @@ console is the way to observe a boot.
   are self-checked before the switch; every target prints `funos: mmu=wx`.
   ARM32's 16 KiB L1 table uses the new contiguous aligned allocation primitive.
   See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
+- M2.3 x86_64 slice (feature-gated): per-process PML4 root, a 1 GiB user window
+  at 1 TiB with guard pages, ring-3 entry via GDT/TSS/IDT, `int 0x80` write and
+  exit syscalls, user-pointer validation, and a handled read-only write #PF.
+  See [ADR-0011](docs/adr/0011-user-address-space.md). Other targets do not yet
+  have user mode.
 - QEMU runner/smoke harness in `tools/qemu.py`; Makefile and CI skeleton.
 
-Not implemented yet: user mode, per-process address spaces, guard pages,
-kernel objects/capabilities, scheduler, interrupts, drivers, filesystems,
-network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
+Not implemented yet: user mode on x86_32/arm32/arm64 and a general init/ELF
+loader (the x86_64 path is a feature-gated test), kernel objects/capabilities,
+scheduler, interrupts, drivers, filesystems, network, framebuffer, POSIX/libc,
+C/C++ toolchain, SMP, audio.
 
 ## Direction
 
 - **Security and performance are gates** from M2 onward (W^X, isolation, fault
-  containment; measured IPC/copy/context-switch costs). The M1 identity map and
-  ARM MMU-off boot remain only as a short early-boot window; M2.2 replaces them
-  with W^X mappings before `boot OK` (ADR-0010). Per-process user address spaces
-  and user/kernel isolation are the next security step. See
-  [ADR-0005](docs/adr/0005-performance-and-security.md) and
-  [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
+  containment; measured IPC/copy/context-switch costs). M2.2 replaces the M1
+  bootstrap maps with kernel W^X; M2.3 has the first x86_64 user-mode slice with
+  per-process page tables and a handled permission fault. User mode on the
+  remaining targets, guard-page fault tests, and task termination are next. See
+  [ADR-0005](docs/adr/0005-performance-and-security.md),
+  [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md), and
+  [ADR-0011](docs/adr/0011-user-address-space.md).
 - **Device abstraction** is capability-native, not a Linux clone: a resource
   graph plus per-driver capability bundles and async user-space driver
   lifecycle, with a small arch/platform seam for future boards. See
@@ -153,7 +163,7 @@ Makefile             build/run/test/CI entry points
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
 - [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
 - [Provenance and licenses](docs/provenance.md)
-- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md)
 
 ## License
 

@@ -18,3 +18,7 @@ funos-kernel-core = { path = "../kernel-core" }
 # Test-only: deliberately panic after printing the boot summary so the panic
 # handler can be exercised by the QEMU smoke harness.
 panic-smoke = []
+# Test-only M2.3 path: enter one embedded user-mode test process after boot.
+user-smoke = []
+# Test-only variant of user-smoke whose payload touches a guard page.
+user-fault-smoke = ["user-smoke"]

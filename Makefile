@@ -7,6 +7,12 @@ PANIC_TARGETS := $(addprefix panic-,$(TARGETS))
 SMOKE_TARGETS := $(addprefix smoke-,$(TARGETS))
 SMOKE_PANIC_TARGETS := $(addprefix smoke-panic-,$(TARGETS))
 RUN_TARGETS := $(addprefix run-,$(TARGETS))
+USER_SMOKE_TARGETS := x86_64
+USER_SMOKE_BUILD_TARGETS := $(addprefix user-smoke-build-,$(USER_SMOKE_TARGETS))
+USER_SMOKE_RUN_TARGETS := $(addprefix user-smoke-,$(USER_SMOKE_TARGETS))
+USER_FAULT_SMOKE_TARGETS := x86_64
+USER_FAULT_SMOKE_BUILD_TARGETS := $(addprefix user-fault-smoke-build-,$(USER_FAULT_SMOKE_TARGETS))
+USER_FAULT_SMOKE_RUN_TARGETS := $(addprefix user-fault-smoke-,$(USER_FAULT_SMOKE_TARGETS))
 
 ROOT := $(CURDIR)
 PYTHON ?= python3
@@ -18,9 +24,11 @@ CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
-        smoke smoke-panic run ci size-check metrics clean \
+        smoke smoke-panic user-smoke user-fault-smoke run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
-        $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS)
+        $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
+        $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
+        $(USER_FAULT_SMOKE_RUN_TARGETS)
 
 all: build
 
@@ -68,6 +76,45 @@ smoke-panic: $(SMOKE_PANIC_TARGETS)
 $(SMOKE_PANIC_TARGETS): smoke-panic-%: panic-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-panic --smoke-panic
 
+user-smoke: $(USER_SMOKE_RUN_TARGETS)
+
+$(USER_SMOKE_BUILD_TARGETS): user-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features user-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-user; \
+	    cp target/build/$*-user/$*-funos/release/funos-kernel out/$*/funos-kernel-user-smoke
+
+$(USER_SMOKE_RUN_TARGETS): user-smoke-%: user-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-user-smoke \
+	        --smoke --expect "funos: user guards=ok" \
+	        --expect "funos-user: hello" --expect "funos: user exit code=42"
+
+user-fault-smoke: $(USER_FAULT_SMOKE_RUN_TARGETS)
+
+$(USER_FAULT_SMOKE_BUILD_TARGETS): user-fault-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features user-fault-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-user-fault; \
+	    cp target/build/$*-user-fault/$*-funos/release/funos-kernel out/$*/funos-kernel-user-fault-smoke
+
+$(USER_FAULT_SMOKE_RUN_TARGETS): user-fault-smoke-%: user-fault-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-user-fault-smoke \
+	        --smoke --expect "funos: user guards=ok" \
+	        --expect "funos-user: about to fault" \
+	        --expect "funos: user exception vector=14" \
+	        --expect "funos: user write-protection fault" \
+	        --expect "funos: user fault handled"
+
 run: run-x86_64
 
 $(RUN_TARGETS): run-%: build-%
@@ -111,7 +158,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

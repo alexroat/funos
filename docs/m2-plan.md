@@ -1,8 +1,9 @@
 # M2 implementation plan
 
-Status: in progress (started 2026-12-16); increments A and B are complete.
-This is the working plan for the kernel core and security-boundary milestone.
-M0/M1 are complete; M2 is not.
+Status: in progress (started 2026-12-16); increments A and B are complete and
+increment C is in progress (x86_64 user-mode slice complete). This is the
+working plan for the kernel core and security-boundary milestone. M0/M1 are
+complete; M2 is not.
 
 ## Objective
 
@@ -38,9 +39,13 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   x86_64, x86_32 (PAE+NX), arm64, arm32. Boot-time self-check verifies all
   kernel leaf permissions and the direct-map policy; all four targets print
   `funos: mmu=wx`. Mapping policy is recorded in ADR-0010.
-- **C. Address spaces and user mode:** per-process roots, user mappings,
-  guard pages, ELF or embedded test payload, user/kernel transition and a
-  minimal syscall ABI. First isolation/fault test.
+- **C. Address spaces and user mode (in progress):** per-process roots, user
+  mappings, guard pages, ELF or embedded test payload, user/kernel transition
+  and a minimal syscall ABI. First isolation/fault test. The x86_64 slice is
+  complete: ADR-0011 layout, private PML4 root, guard-page absence check, ring-3
+  entry, `int 0x80` write/exit, validated user copy, and a handled read-only
+  write #PF. x86_32, arm64, and arm32 remain, including the ADR-0011 32-bit
+  direct-map restriction and frame reservation.
 - **D. Threads, scheduler, timer:** kernel thread objects, context switching,
   per-CPU run queues/timer state, priority + round-robin, idle, timer IRQ on
   all four targets.
@@ -84,7 +89,8 @@ require it; the acceptance above does not.
   where portable.
 - QEMU: existing four smoke tests, plus W^X self-check, user-mode hello/exit,
   user write-to-readonly fault containment, and scheduler/timer preemption
-  tests.
+  tests. The x86_64 hello/exit and read-only write-fault cases pass; the other
+  targets' user-mode cases and scheduler/timer preemption are pending.
 - Advisory metrics: physical memory reserved/free at boot, page-table memory,
   syscall/context-switch counts once syscalls exist. QEMU/TCG timings are not
   performance baselines.
@@ -113,3 +119,10 @@ require it; the acceptance above does not.
   for the allocator/synchronization crates are now 11. Image sizes and boot
   times are updated in `docs/metrics.md`. Next increment: C (address spaces and
   user mode), preceded by the user/kernel virtual-layout ADR.
+- 2026-12-16: M2.3 x86_64 slice complete: ADR-0011 accepted; per-process PML4
+  root with supervisor kernel mappings and guard pages, GDT/TSS/IDT, ring-3
+  entry, `int 0x80` write/exit, checked user copy, and read-only write #PF
+  handling. Feature-gated `user-smoke` and `user-fault-smoke` images are part
+  of `make ci`; normal four-target boot images are unchanged. x86_32/arm64/arm32
+  user-mode parity, the 32-bit direct-map restriction, invalid-pointer tests,
+  and task termination remain.

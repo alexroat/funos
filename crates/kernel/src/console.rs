@@ -23,3 +23,12 @@ pub fn print(args: fmt::Arguments<'_>) {
     // the early debug UART is absent, and the kernel must still boot.
     let _ = Writer.write_fmt(args);
 }
+
+/// Write raw bytes to the debug console (used by the initial user `write`
+/// syscall after the bytes have been validated as user-accessible).
+#[cfg(feature = "user-smoke")]
+pub fn write_bytes(bytes: &[u8]) {
+    for &byte in bytes {
+        crate::arch::serial_putc(byte);
+    }
+}
