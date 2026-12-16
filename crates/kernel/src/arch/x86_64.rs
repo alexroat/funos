@@ -5,9 +5,13 @@
 //! builds an identity map for the first 4 GiB using 2 MiB pages, enters long
 //! mode, and calls the Rust boot function. M2 replaces this bootstrap map.
 
+use core::arch::asm;
+
 use crate::boot;
 
 mod mmu;
+#[cfg(feature = "sched-smoke")]
+pub mod sched;
 #[cfg(feature = "user-smoke")]
 mod user;
 
@@ -168,6 +172,41 @@ pub fn protect_kernel_memory(_info: &funos_abi::BootInfo) {
 #[cfg(feature = "user-smoke")]
 pub fn run_user_smoke() {
     user::run();
+}
+
+/// M2.4 feature-gated scheduler/timer preemption smoke path.
+#[cfg(feature = "sched-smoke")]
+pub fn run_sched_smoke() {
+    crate::sched::run_smoke();
+}
+
+/// Save the interrupt-enable flag and mask maskable interrupts.
+pub fn interrupts_disable() -> usize {
+    let flags: u64;
+    // SAFETY: CLI is the architectural local interrupt mask. PUSHFQ/POP only
+    // touches this function's stack slot.
+    unsafe {
+        asm!(
+            "pushfq",
+            "pop {0}",
+            "cli",
+            out(reg) flags,
+            options(nomem, preserves_flags),
+        );
+    }
+    flags as usize
+}
+
+/// Restore the interrupt-enable state saved by `interrupts_disable`.
+pub fn interrupts_restore(flags: usize) {
+    // SAFETY: only the IF bit is restored; the current call path is privileged.
+    unsafe {
+        if flags as u64 & (1 << 9) != 0 {
+            asm!("sti", options(nomem, nostack, preserves_flags));
+        } else {
+            asm!("cli", options(nomem, nostack, preserves_flags));
+        }
+    }
 }
 
 pub use super::x86_serial::{halt_forever, serial_init, serial_putc};

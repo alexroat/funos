@@ -76,6 +76,8 @@ static mut KERNEL_ENTRY_STACK: Stack = Stack([0; STACK_SIZE]);
 extern "C" {
     static x86_32_isr_table: [u32; 32];
     fn x86_32_isr_80();
+    #[cfg(feature = "sched-smoke")]
+    fn x86_32_isr_timer();
     fn x86_32_isr_unhandled();
     fn x86_32_enter_user(root: u32, entry: u32, stack_top: u32);
     fn x86_32_load_gdt(pointer: *const TablePointer);
@@ -137,7 +139,7 @@ fn tss_descriptor(base: u32, limit: u32) -> u64 {
     low
 }
 
-fn init_gdt_tss() {
+pub(crate) fn init_gdt_tss() {
     // SAFETY: addresses of private boot statics; no references are created.
     let (kernel_stack, tss_base, gdt_base) = unsafe {
         (
@@ -177,7 +179,7 @@ fn init_gdt_tss() {
     }
 }
 
-fn init_idt() {
+pub(crate) fn init_idt() {
     let isr_table = unsafe { &x86_32_isr_table };
     let unhandled = x86_32_isr_unhandled as usize as u32;
     let isr80 = x86_32_isr_80 as usize as u32;
@@ -197,6 +199,10 @@ fn init_idt() {
             vector += 1;
         }
         IDT[0x80] = IdtEntry::new(isr80, KERNEL_CODE_SELECTOR, 3);
+        #[cfg(feature = "sched-smoke")]
+        {
+            IDT[0x20] = IdtEntry::new(x86_32_isr_timer as usize as u32, KERNEL_CODE_SELECTOR, 0);
+        }
     }
 
     let idt_pointer = TablePointer {
@@ -273,23 +279,30 @@ fn syscall_dispatch(frame: &mut InterruptFrame) {
     }
 }
 
-/// Rust side of the common x86_32 interrupt stub.
+/// Rust side of the common x86_32 interrupt stub. Returns the trap-frame
+/// pointer whose register image must be resumed.
 #[no_mangle]
-pub extern "C" fn x86_32_interrupt_dispatch(frame: *mut InterruptFrame) {
+pub extern "C" fn x86_32_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut InterruptFrame {
     // SAFETY: the assembly stub passes a pointer to the register frame it
     // just pushed; the frame is valid for the duration of this callback.
-    let frame = unsafe { &mut *frame };
-    if frame.vector == 0x80 {
-        syscall_dispatch(frame);
-    } else if frame.cs & 3 == 3 {
-        user_exception(frame);
+    let selected = unsafe { &mut *frame };
+    #[cfg(feature = "sched-smoke")]
+    if selected.vector == 0x20 {
+        super::sched::timer_ack();
+        return crate::sched::on_timer(frame as usize) as *mut InterruptFrame;
+    }
+    if selected.vector == 0x80 {
+        syscall_dispatch(selected);
+    } else if selected.cs & 3 == 3 {
+        user_exception(selected);
     } else {
         crate::console::print(format_args!(
             "funos: kernel exception vector={} error={:#x} eip={:#x}\n",
-            frame.vector, frame.error, frame.eip,
+            selected.vector, selected.error, selected.eip,
         ));
         crate::arch::halt_forever();
     }
+    frame
 }
 
 #[cfg(not(feature = "user-fault-smoke"))]

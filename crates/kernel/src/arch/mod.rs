@@ -17,16 +17,40 @@ mod arm_serial;
 #[cfg(all(feature = "user-smoke", target_arch = "arm"))]
 pub use arm32::run_user_smoke;
 #[cfg(target_arch = "arm")]
-pub use arm32::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
+pub use arm32::{
+    halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
+    serial_putc,
+};
 #[cfg(all(feature = "user-smoke", target_arch = "aarch64"))]
 pub use arm64::run_user_smoke;
 #[cfg(target_arch = "aarch64")]
-pub use arm64::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
+pub use arm64::{
+    halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
+    serial_putc,
+};
+#[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
+pub use x86_32::run_sched_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86"))]
 pub use x86_32::run_user_smoke;
+#[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
+pub use x86_32::sched::{
+    sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
+};
 #[cfg(target_arch = "x86")]
-pub use x86_32::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
+pub use x86_32::{
+    halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
+    serial_putc,
+};
+#[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_sched_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_user_smoke;
+#[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
+pub use x86_64::sched::{
+    sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
+};
 #[cfg(target_arch = "x86_64")]
-pub use x86_64::{halt_forever, protect_kernel_memory, serial_init, serial_putc};
+pub use x86_64::{
+    halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
+    serial_putc,
+};

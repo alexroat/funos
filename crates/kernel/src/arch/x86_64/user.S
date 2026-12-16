@@ -231,12 +231,13 @@ x86_64_isr_common:
     push r14
     push r15
 
-    mov r12, rsp
-    mov rdi, r12
+    mov rdi, rsp
     and rsp, -16
     call x86_64_interrupt_dispatch
-    mov rsp, r12
+    mov rsp, rax
 
+.global x86_64_restore_frame
+x86_64_restore_frame:
     pop r15
     pop r14
     pop r13

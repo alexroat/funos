@@ -134,12 +134,18 @@ still pending.
 ## Execution model
 
 Threads are scheduled by a simple O(1) priority scheduler with round-robin within
-a priority. An idle thread always exists, one per CPU once SMP is active. M2/M3
-are implemented SMP-ready from the beginning (ADR-0009): per-CPU-shaped state,
-explicit locking/atomic rules, per-CPU timer/scheduler structures, and IPI and
-TLB-shootdown interfaces exist before secondary cores run user tasks. Only the
-boot CPU runs user tasks until the M3.5 SMP gate; active multicore operation is
-required before M4 device services. No permanent big kernel lock is planned.
+a priority. An idle thread always exists, one per CPU once SMP is active. M2.4
+implements the policy in `funos-kernel-core` with a fixed 16-thread table,
+eight priority levels, and trap-frame context switches (ADR-0012). The x86
+targets currently have feature-gated PIT/PIC timer preemption; ARM timer/GIC
+and user-task scheduling are pending. The scheduler instance and tick state are
+per-CPU-shaped, and IRQ-safe locks protect state shared with the tick path.
+M2/M3 are implemented SMP-ready from the beginning (ADR-0009): per-CPU-shaped
+state, explicit locking/atomic rules, per-CPU timer/scheduler structures, and
+IPI and TLB-shootdown interfaces exist before secondary cores run user tasks.
+Only the boot CPU runs user tasks until the M3.5 SMP gate; active multicore
+operation is required before M4 device services. No permanent big kernel lock
+is planned.
 
 The native runtime is one event loop per server, driven by notifications. Work
 is submitted as async request/reply operations. Servers use bounded queues and
@@ -214,8 +220,9 @@ page tables sufficient for the early kernel, then switches to the M2.2 W^X
 tables. ARM images enter with the MMU off and install their stage-1 mappings
 before `boot OK`. Kernel W^X is enforced on all four targets. Feature-gated
 tests enter ring 3/EL0/USR with per-process mappings and guard pages on every
-target; there is no general process/scheduler model yet. The QEMU direct-boot
-paths are test handoffs; Multiboot2 remains the
+target; the scheduler currently runs feature-gated kernel threads on x86 and
+there is no general user-task/process model yet. The QEMU direct-boot paths are
+test handoffs; Multiboot2 remains the
 primary x86 bootloader contract, and no QEMU-only device is part of the kernel
 boundary.
 
@@ -380,3 +387,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0009: SMP-ready design and the M3.5 SMP gate.
 - ADR-0010: kernel W^X mappings and direct-map policy.
 - ADR-0011: user address-space layout, guard pages, and the first syscall ABI.
+- ADR-0012: thread objects, priority/round-robin scheduler, timer preemption,
+  and IRQ-safe locking.

@@ -13,6 +13,9 @@ USER_SMOKE_RUN_TARGETS := $(addprefix user-smoke-,$(USER_SMOKE_TARGETS))
 USER_FAULT_SMOKE_TARGETS := x86_32 x86_64 arm32 arm64
 USER_FAULT_SMOKE_BUILD_TARGETS := $(addprefix user-fault-smoke-build-,$(USER_FAULT_SMOKE_TARGETS))
 USER_FAULT_SMOKE_RUN_TARGETS := $(addprefix user-fault-smoke-,$(USER_FAULT_SMOKE_TARGETS))
+SCHED_SMOKE_TARGETS := x86_32 x86_64
+SCHED_SMOKE_BUILD_TARGETS := $(addprefix sched-smoke-build-,$(SCHED_SMOKE_TARGETS))
+SCHED_SMOKE_RUN_TARGETS := $(addprefix sched-smoke-,$(SCHED_SMOKE_TARGETS))
 
 ROOT := $(CURDIR)
 PYTHON ?= python3
@@ -24,11 +27,12 @@ CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
-        smoke smoke-panic user-smoke user-fault-smoke run ci size-check metrics clean \
+        smoke smoke-panic user-smoke user-fault-smoke sched-smoke run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
-        $(USER_FAULT_SMOKE_RUN_TARGETS)
+        $(USER_FAULT_SMOKE_RUN_TARGETS) $(SCHED_SMOKE_BUILD_TARGETS) \
+        $(SCHED_SMOKE_RUN_TARGETS)
 
 all: build
 
@@ -115,6 +119,26 @@ $(USER_FAULT_SMOKE_RUN_TARGETS): user-fault-smoke-%: user-fault-smoke-build-%
 	        --expect "funos: user write-protection fault" \
 	        --expect "funos: user fault handled"
 
+sched-smoke: $(SCHED_SMOKE_RUN_TARGETS)
+
+$(SCHED_SMOKE_BUILD_TARGETS): sched-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features sched-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-sched; \
+	    cp target/build/$*-sched/$*-funos/release/funos-kernel out/$*/funos-kernel-sched-smoke
+
+$(SCHED_SMOKE_RUN_TARGETS): sched-smoke-%: sched-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-sched-smoke \
+	        --smoke --expect "funos: sched starting" \
+	        --expect "funos: sched worker=2" --expect "funos: sched preempt ok" \
+	        --expect "funos: sched idle" \
+	        --require-regex 'funos: sched idle ticks=[1-9][0-9]*'
+
 run: run-x86_64
 
 $(RUN_TARGETS): run-%: build-%
@@ -158,7 +182,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

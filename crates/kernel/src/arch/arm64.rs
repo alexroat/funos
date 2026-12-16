@@ -4,6 +4,8 @@
 //! The MMU is off. The stub enables FP/SIMD (so target defaults are safe),
 //! clears BSS, establishes a stack, and calls Rust at EL1.
 
+use core::arch::asm;
+
 use funos_abi::Arch;
 
 mod mmu;
@@ -69,6 +71,36 @@ pub fn protect_kernel_memory(info: &funos_abi::BootInfo) {
 #[cfg(feature = "user-smoke")]
 pub fn run_user_smoke() {
     user::run();
+}
+
+/// Save DAIF and mask all architectural interrupt classes.
+pub fn interrupts_disable() -> usize {
+    let flags: u64;
+    // SAFETY: DAIF is the architectural local interrupt mask.
+    unsafe {
+        asm!(
+            "mrs {0}, daif",
+            out(reg) flags,
+            options(nomem, nostack, preserves_flags),
+        );
+        asm!(
+            "msr daifset, #0xf",
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    flags as usize
+}
+
+/// Restore the DAIF mask state saved by `interrupts_disable`.
+pub fn interrupts_restore(flags: usize) {
+    // SAFETY: writing DAIF restores the local exception-mask bits.
+    unsafe {
+        asm!(
+            "msr daif, {0}",
+            in(reg) flags as u64,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
 }
 
 pub use super::arm_serial::{halt_forever, serial_init, serial_putc};

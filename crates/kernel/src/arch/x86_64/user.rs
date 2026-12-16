@@ -88,6 +88,8 @@ static mut DOUBLE_FAULT_STACK: Stack = Stack([0; STACK_SIZE]);
 extern "C" {
     static x86_64_isr_table: [u64; 32];
     fn x86_64_isr_80();
+    #[cfg(feature = "sched-smoke")]
+    fn x86_64_isr_timer();
     fn x86_64_isr_unhandled();
     fn x86_64_enter_user(root: u64, entry: u64, stack_top: u64);
     #[cfg(not(feature = "user-fault-smoke"))]
@@ -156,7 +158,7 @@ fn tss_descriptor(base: u64, limit: u64) -> (u64, u64) {
     (low, base >> 32)
 }
 
-fn init_gdt_tss() {
+pub(crate) fn init_gdt_tss() {
     // SAFETY: these are addresses of private boot statics; no references with
     // aliasing obligations are created, and the boot path is single-threaded.
     let (kernel_stack, double_fault_stack, tss_base, gdt_base) = unsafe {
@@ -202,7 +204,7 @@ fn init_gdt_tss() {
     }
 }
 
-fn init_idt() {
+pub(crate) fn init_idt() {
     let isr_table = unsafe { &x86_64_isr_table };
     let unhandled = x86_64_isr_unhandled as usize as u64;
     let isr80 = x86_64_isr_80 as usize as u64;
@@ -224,6 +226,10 @@ fn init_idt() {
             vector += 1;
         }
         IDT[0x80] = IdtEntry::new(isr80, KERNEL_CODE_SELECTOR, 0, 3);
+        #[cfg(feature = "sched-smoke")]
+        {
+            IDT[0x20] = IdtEntry::new(x86_64_isr_timer as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+        }
     }
 
     let idt_pointer = TablePointer {
@@ -304,28 +310,36 @@ fn syscall_dispatch(frame: &mut InterruptFrame) {
     }
 }
 
-/// Rust side of the common x86_64 interrupt stub. For the M2.3 test path,
-/// exceptions halt after reporting; `int 0x80` returns to the user instruction.
+/// Rust side of the common x86_64 interrupt stub. The stub saves a full
+/// register frame, calls this function, and resumes the frame pointer returned
+/// here. Without the scheduler this is always the same frame; with the timer
+/// scheduler it can be another thread's saved frame.
 #[no_mangle]
-pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) {
+pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut InterruptFrame {
     // SAFETY: the assembly stub passes a pointer to the register frame it
     // just pushed; the frame is valid for the duration of this callback.
-    let frame = unsafe { &mut *frame };
-    if frame.vector == 0x80 {
-        syscall_dispatch(frame);
+    let selected = unsafe { &mut *frame };
+    #[cfg(feature = "sched-smoke")]
+    if selected.vector == 0x20 {
+        super::sched::timer_ack();
+        return crate::sched::on_timer(frame as usize) as *mut InterruptFrame;
+    }
+    if selected.vector == 0x80 {
+        syscall_dispatch(selected);
     } else {
         // All synchronous exceptions are fatal to this single-user-process
-        // boot test until M2.4 adds a scheduler and task termination.
-        if frame.cs & 3 == 3 {
-            user_exception(frame);
+        // boot test until the fault-delivery increment wires them to task exit.
+        if selected.cs & 3 == 3 {
+            user_exception(selected);
         } else {
             crate::console::print(format_args!(
                 "funos: kernel exception vector={} error={:#x} rip={:#x}\n",
-                frame.vector, frame.error, frame.rip,
+                selected.vector, selected.error, selected.rip,
             ));
             crate::arch::halt_forever();
         }
     }
+    frame
 }
 
 #[cfg(not(feature = "user-fault-smoke"))]

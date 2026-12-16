@@ -7,6 +7,10 @@
 use core::fmt;
 use core::fmt::Write;
 
+use crate::sync::IrqLock;
+
+static CONSOLE_LOCK: IrqLock<()> = IrqLock::new(());
+
 pub struct Writer;
 
 impl fmt::Write for Writer {
@@ -20,7 +24,9 @@ impl fmt::Write for Writer {
 
 pub fn print(args: fmt::Arguments<'_>) {
     // Serial errors are intentionally swallowed: there is no recovery path if
-    // the early debug UART is absent, and the kernel must still boot.
+    // the early debug UART is absent, and the kernel must still boot. IRQ
+    // masking makes each line atomic with respect to timer preemption.
+    let _guard = CONSOLE_LOCK.lock();
     let _ = Writer.write_fmt(args);
 }
 
@@ -28,6 +34,7 @@ pub fn print(args: fmt::Arguments<'_>) {
 /// syscall after the bytes have been validated as user-accessible).
 #[cfg(feature = "user-smoke")]
 pub fn write_bytes(bytes: &[u8]) {
+    let _guard = CONSOLE_LOCK.lock();
     for &byte in bytes {
         crate::arch::serial_putc(byte);
     }

@@ -22,3 +22,5 @@ panic-smoke = []
 user-smoke = []
 # Test-only variant of user-smoke whose payload touches a guard page.
 user-fault-smoke = ["user-smoke"]
+# Test-only M2.4 scheduler/timer preemption path.
+sched-smoke = ["user-smoke"]

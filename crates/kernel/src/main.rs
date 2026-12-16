@@ -7,12 +7,27 @@
 #![no_std]
 #![no_main]
 #![deny(unsafe_op_in_unsafe_fn)]
+// The scheduler bring-up image shares the GDT/IDT/user support module while
+// the user process itself is not run there. Keep normal builds strict.
+#![cfg_attr(
+    all(
+        feature = "sched-smoke",
+        any(target_arch = "x86", target_arch = "x86_64")
+    ),
+    allow(dead_code)
+)]
 
 mod arch;
 mod boot;
 mod console;
 mod memory;
 mod platform;
+#[cfg(all(
+    feature = "sched-smoke",
+    any(target_arch = "x86", target_arch = "x86_64")
+))]
+mod sched;
+mod sync;
 
 use funos_abi::{BootInfo, BootModule};
 
@@ -102,7 +117,14 @@ fn kernel_main(info: BootInfo) -> ! {
     #[cfg(not(feature = "panic-smoke"))]
     {
         #[cfg(all(
+            feature = "sched-smoke",
+            any(target_arch = "x86", target_arch = "x86_64")
+        ))]
+        arch::run_sched_smoke();
+
+        #[cfg(all(
             feature = "user-smoke",
+            not(feature = "sched-smoke"),
             any(
                 target_arch = "x86",
                 target_arch = "x86_64",

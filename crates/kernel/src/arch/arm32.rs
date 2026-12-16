@@ -4,6 +4,8 @@
 //! The MMU and caches are off. The entry stub clears BSS, establishes a stack,
 //! and calls Rust in ARM mode.
 
+use core::arch::asm;
+
 use funos_abi::Arch;
 
 mod mmu;
@@ -62,6 +64,33 @@ pub fn protect_kernel_memory(info: &funos_abi::BootInfo) {
 #[cfg(feature = "user-smoke")]
 pub fn run_user_smoke() {
     user::run();
+}
+
+/// Save CPSR and mask IRQs.
+pub fn interrupts_disable() -> usize {
+    let flags: u32;
+    // SAFETY: reading CPSR and setting I are privileged operations.
+    unsafe {
+        asm!(
+            "mrs {0}, cpsr",
+            out(reg) flags,
+            options(nomem, nostack, preserves_flags),
+        );
+        asm!("cpsid i", options(nomem, nostack, preserves_flags));
+    }
+    flags as usize
+}
+
+/// Restore the IRQ mask state saved by `interrupts_disable`.
+pub fn interrupts_restore(flags: usize) {
+    // SAFETY: this only toggles the CPSR I bit on the current CPU.
+    unsafe {
+        if flags as u32 & (1 << 7) != 0 {
+            asm!("cpsid i", options(nomem, nostack, preserves_flags));
+        } else {
+            asm!("cpsie i", options(nomem, nostack, preserves_flags));
+        }
+    }
 }
 
 pub use super::arm_serial::{halt_forever, serial_init, serial_putc};

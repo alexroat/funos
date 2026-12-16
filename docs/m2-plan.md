@@ -1,9 +1,10 @@
 # M2 implementation plan
 
 Status: in progress (started 2026-12-16); increments A, B, and C are complete
-on all four targets. Increment D (threads, scheduler, timer) is next. This is
-the working plan for the kernel core and security-boundary milestone. M0/M1 are
-complete; M2 is not.
+on all four targets. Increment D (threads, scheduler, timer) is in progress
+with scheduler core plus x86_32/x86_64 timer slices. This is the working plan
+for the kernel core and security-boundary milestone. M0/M1 are complete; M2 is
+not.
 
 ## Objective
 
@@ -47,9 +48,11 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   read-only data faults now exist on all four targets. The 32-bit direct map
   stops below 3 GiB and 3-4 GiB physical frames are reserved. The feature paths
   halt after exit/fault; scheduler-driven task termination remains D/E work.
-- **D. Threads, scheduler, timer:** kernel thread objects, context switching,
-  per-CPU run queues/timer state, priority + round-robin, idle, timer IRQ on
-  all four targets.
+- **D. Threads, scheduler, timer (in progress):** kernel thread objects,
+  context switching, per-CPU-shaped run queues/timer state, priority +
+  round-robin, idle, and timer IRQ. `funos-kernel-core::sched` is complete and
+  host-tested; x86_32/x86_64 have PIT/PIC timer preemption and kernel threads.
+  arm32/arm64 GIC/generic-timer bring-up and user-task integration remain.
 - **E. Fault delivery and hardening:** controlled fault/exception reporting,
   capability-minimal syscall validation, TLB-shootdown interface, stress tests,
   metrics, final M2 evidence.
@@ -91,7 +94,8 @@ require it; the acceptance above does not.
 - QEMU: existing four smoke tests, plus W^X self-check, user-mode hello/exit,
   user write-to-readonly fault containment, and scheduler/timer preemption
   tests. The all-target hello/exit and read-only write-fault cases pass;
-  scheduler/timer preemption is pending.
+  x86_32/x86_64 timer preemption and idle markers pass, ARM timer preemption
+  is pending.
 - Advisory metrics: physical memory reserved/free at boot, page-table memory,
   syscall/context-switch counts once syscalls exist. QEMU/TCG timings are not
   performance baselines.
@@ -134,4 +138,10 @@ require it; the acceptance above does not.
   preservation, and data-abort handling; arm32 private 16 KiB L1 user root,
   VBAR vector table, USR entry via SPSR/LR, SVC handling, and Abort-to-SVC
   data-abort handling. All four targets pass user and read-only fault smoke;
-  clean-tree `make ci` passed in 63 s. Increment C is complete; D is next.
+  clean-tree `make ci` passed in 63 s. Increment C is complete.
+- 2026-12-16: M2.4 scheduler slice complete on the x86 targets: 16-thread
+  eight-priority scheduler core with 17 host tests, trap-frame preemption,
+  IRQ-safe `IrqLock`/console, 100 Hz PIT/PIC timer, idle/exit, and
+  `make sched-smoke` markers on x86_32/x86_64. Clean-tree `make ci` passed in
+  73 s with 28 host tests. ARM timer/GIC, user-task scheduling, and
+  fault-to-task-exit remain.

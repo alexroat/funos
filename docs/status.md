@@ -10,10 +10,42 @@ synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
 ring 3/EL0/USR, `write`/`exit` syscalls, and a handled write-protection fault.
-There is still no scheduler, thread model, capability, IPC, interrupt, driver,
-filesystem, network, framebuffer, or POSIX layer. The local `make ci` gate is
-green; GitHub Actions is still blocked by the account billing lock and does not
-start.
+M2.4 is in progress: the portable scheduler is host-tested, and x86_32/x86_64
+have feature-gated timer preemption, idle threads, and kernel thread exit.
+ARM timer/GIC bring-up, user-task scheduling, and fault-to-task-exit remain.
+There is still no general init/ELF loader, capability, IPC, general interrupt
+framework, driver, filesystem, network, framebuffer, or POSIX layer. The local
+`make ci` gate is green; GitHub Actions is still blocked by the account billing
+lock and does not start.
+
+## M2.4: kernel threads, scheduler, and timer (in progress)
+
+- `funos-kernel-core::sched` is a no-heap, fixed-capacity policy engine: 16
+  threads, eight priority levels, one ready bitset per priority, a per-priority
+  round-robin cursor, and explicit `Ready`/`Running`/`Blocked`/`Dead` states.
+  It has 17 host tests, including priority order, round-robin, idle fallback,
+  block/wake, dead-thread exclusion, ticks, and capacity limits.
+- Context switches use full architecture trap frames. A timer IRQ saves the
+  current frame, asks the scheduler to preempt, and resumes either the same or
+  another thread's saved frame. New threads get a synthesized kernel-mode frame
+  and a first-run trampoline. Thread exit marks the thread dead and parks its
+  stack until the next tick chooses another frame.
+- x86_32 and x86_64 run a 100 Hz PIT channel routed through the 8259 PIC
+  (vector `0x20`). The smoke path uses two equal-priority kernel workers and
+  one idle thread; one worker spins until the other has run, so the markers
+  require timer preemption rather than a cooperative yield. Idle runs last and
+  prints the tick count.
+- A new `IrqLock` saves local interrupt state before taking a spinlock and
+  restores it after release; the scheduler and serial console use it. This
+  prevents same-CPU timer re-entry while a thread holds a lock.
+- x86_64 long-mode IRET always consumes an RSP/SS pair, so both user and kernel
+  trap frames have the same 22-word shape. x86_32 uses a 12-word kernel frame;
+  returning to user still consumes the extra ESP/SS words.
+- `make sched-smoke` builds feature-gated x86_32/x86_64 images. Normal boot
+  images and the user-mode images are unchanged. ARM GIC/generic-timer porting,
+  user-task scheduling, task termination/fault delivery, blocking/wakeup paths,
+  and per-CPU scheduler replication remain.
+
 
 ## M2.3: user-mode slices on all four targets (complete 2026-12-16)
 
@@ -112,7 +144,8 @@ Verification at M2.2 completion:
 M0 (repository/tooling) and M1 (serial boot on all four targets) are implemented
 and pass the local CI gate. Planning decisions accepted on 2026-12-16: ADR-0008
 (user-space module layering and the visual-first stack), ADR-0009 (SMP-ready
-design and the M3.5 SMP gate), and ADR-0010 (kernel W^X and direct-map policy).
+design and the M3.5 SMP gate), ADR-0010 (kernel W^X and direct-map policy),
+and ADR-0011/ADR-0012 for the M2.3/M2.4 boundaries.
 
 ### Implemented
 
@@ -147,13 +180,14 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 63 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 22 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke` and `user-fault-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 73 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 28 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke` and `user-fault-smoke`, x86_32/x86_64 `sched-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
 | `make size-check` | 28,996 / 33,328 / 98,628 / 94,704 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
 | `make user-smoke` | all four feature images print `funos: user guards=ok`, `funos-user: hello`, and `funos: user exit code=42` after entering user mode |
 | `make user-fault-smoke` | all four feature images write to a read-only user code page; the kernel reports a user fault, `funos: user write-protection fault`, and `funos: user fault handled` |
+| `make sched-smoke` | x86_32/x86_64 feature images print `sched worker=2`, `sched preempt ok`, and `sched idle ticks=N` with N>0; the idle thread runs only after both workers exit |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -192,12 +226,16 @@ Observed boot-info evidence per target:
 - All four targets have user mappings, user/kernel transition, per-process
   roots, guard pages, and a handled user fault in the feature-gated test path.
   The paths halt after exit/fault; there is no general init/ELF loader,
-  scheduler, thread model, capability, IPC, interrupt, driver, filesystem,
-  network, framebuffer, or POSIX layer. The kernel is still not a usable OS.
-- There is no task kill and continue path, no KPTI, and no multi-process
-  isolation test yet. The 32-bit direct-map restriction and frame reservation
-  from ADR-0011 are implemented. Invalid user pointers and an actual guard-page
-  fault test remain for increment E.
+  user-task scheduler, capability, IPC, general interrupt framework, driver,
+  filesystem, network, framebuffer, or POSIX layer. The kernel is still not a
+  usable OS.
+- Kernel threads and timer preemption exist only in the x86_32/x86_64
+  `sched-smoke` feature. arm32/arm64 timer and interrupt-controller bring-up,
+  user-task scheduling, blocking/wakeup, and fault-to-task-exit are still
+  pending. There is no KPTI or multi-process isolation test yet. The 32-bit
+  direct-map restriction and frame reservation from ADR-0011 are implemented.
+  Invalid user pointers and an actual guard-page fault test remain for
+  increment E.
 - Direct-map caveats: x86_64 maps all 4 GiB identity (including non-RAM
   regions) as supervisor RW/NX, so MMIO cacheability must be revisited before
   kernel or driver use. x86_32 maps below 3 GiB and ARM maps only usable RAM
@@ -234,20 +272,20 @@ Observed boot-info evidence per target:
 - Metric regression gating (>10%) is not automated yet; the current boot
   baseline is in `docs/metrics.md`.
 - Active SMP, audio, and general user-space/service work have not started; the
-  four feature-gated test slices are the only user-mode paths.
+  four feature-gated test slices are the only user-mode paths. The scheduler
+  instance is per-CPU-shaped but only the boot CPU exists.
 
 ## Next step
 
-M2 increment C now has a feature-gated user-mode slice on all four targets.
-Move to increment D: kernel threads, context switching, per-CPU run-queue/timer
-state, a simple priority + round-robin scheduler, idle path, and timer IRQs on
-all targets. The scheduler must then replace the test path's halt-on-exit/fault
-behaviour with task termination and continuation. Increment E covers exception/
-fault delivery, invalid-user-pointer and guard-page fault tests, capability-
-minimal syscall validation, TLB-shootdown interfaces, stress tests, and final
-M2 evidence. The M2 acceptance gate is security first (ADR-0005); no new service
-work should outrun it. After M3 (including the first text shell), the M3.5 SMP
-gate must pass before M4 device services.
+M2 increment D is in progress. Port the timer/interrupt-controller and
+trap-frame scheduler path to arm64 and arm32, then make the scheduler own the
+halt-on-exit/fault user test and implement task termination/continuation.
+Increment E covers exception/fault delivery, invalid-user-pointer and
+guard-page fault tests, capability-minimal syscall validation, TLB-shootdown
+interfaces, stress tests, and final M2 evidence. The M2 acceptance gate is
+security first (ADR-0005); no new service work should outrun it. After M3
+(including the first text shell), the M3.5 SMP gate must pass before M4 device
+services.
 
 ## Evidence log
 
@@ -277,3 +315,9 @@ gate must pass before M4 device services.
   table, USR-mode entry via SPSR/LR, SVC handling, Abort-to-SVC data-abort
   handling, and read-only fault detection. All four targets now pass user and
   fault smoke; clean-tree `make ci` passed in 63 s.
+- 2026-12-16: M2.4 scheduler slice on x86_32/x86_64: portable 16-thread
+  priority+round-robin scheduler with 17 host tests, trap-frame preemption,
+  IRQ-safe locks and console, 100 Hz PIT/PIC timer, idle/exit paths, and
+  `make sched-smoke` markers. Clean-tree `make ci` passed in 73 s with 28 host
+  tests. arm32/arm64 timer and GIC porting, user-task scheduling, and
+  fault-to-task-exit remain.

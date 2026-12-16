@@ -260,9 +260,18 @@ x86_32_isr_common:
     sub esp, 12
     push eax
     call x86_32_interrupt_dispatch
-    mov esp, ebp
+    mov esp, eax
 
+.global x86_32_restore_frame
+x86_32_restore_frame:
+    mov eax, [esp + 40]
+    test eax, 3
+    jz .Lkernel_segments
     mov ax, 0x1b
+    jmp .Lset_segments
+.Lkernel_segments:
+    mov ax, 0x10
+.Lset_segments:
     mov ds, ax
     mov es, ax
     mov fs, ax
