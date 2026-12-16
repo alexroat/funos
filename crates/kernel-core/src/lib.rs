@@ -7,5 +7,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod alloc;
+pub mod object;
 pub mod sched;
+pub mod smp;
 pub mod sync;

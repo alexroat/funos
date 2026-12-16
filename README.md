@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1 complete; M2 in progress (M2.1/M2.2/M2.3/M2.4 done).**
+**Current status: M0/M1/M2 complete; M3 next.**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -13,11 +13,12 @@ with per-process page tables, guard pages, `write`/`exit` syscalls, and a
 handled write-protection fault. M2.4 has a host-tested priority + round-robin
 scheduler and feature-gated timer preemption on all four targets. M2.5 has
 user-task termination, real top-guard-page fault tests, invalid-user-pointer
-syscall validation, two user tasks with distinct address spaces, user-mode timer
-preemption, and a local single-CPU TLB-shootdown test on all four targets: an
-exiting or faulting user task dies and the kernel continues with idle. There is
-still **no general init/ELF loader, capability/IPC layer, filesystem, networking,
-or framebuffer yet**.
+syscall validation, multiple user task address spaces, user-mode timer
+preemption, a local single-CPU TLB-shootdown test, and an eight-task stress test
+on all four targets: an exiting or faulting user task dies and the kernel
+continues with idle. M2 also provides host-tested IPI/pending-IPI and atomic
+object-refcount foundations. There is still **no general init/ELF loader,
+capability/IPC layer, filesystem, networking, or framebuffer yet**.
 See [docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
 exact verified state and next increments. **Reference target: arm64 QEMU
 virt**; validation order is arm64 → x86_64 → arm32 → x86_32 (ADR-0014).
@@ -74,7 +75,7 @@ console is the way to observe a boot.
 
 | Command | What it does |
 | --- | --- |
-| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, all-target user/fault/scheduler/task/task-fault/guard-page/bad-pointer/multi-task/timer/TLB smoke tests, runner self-test, size check |
+| `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, all-target user/fault/scheduler/task/task-fault/guard-page/bad-pointer/multi-task/timer/TLB/stress smoke tests, runner self-test, size check |
 | `make smoke-panic` | builds test-only images that panic after the boot summary and checks the shared panic handler on all four targets |
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
 | `make user-smoke` | all four feature images enter user mode, print `funos-user: hello`, and exit with code 42 |
@@ -87,6 +88,7 @@ console is the way to observe a boot.
 | `make task-multi-smoke` | all four feature images run two user tasks with separate address spaces; one faults, the other exits 42, then idle |
 | `make task-timer-smoke` | all four feature images preempt a long-loop user task with a same-priority kernel worker before exit |
 | `make task-tlb-smoke` | all four feature images unmap the user stack page, invalidate the local TLB, and require a fault in that page |
+| `make task-stress-smoke` | all four feature images run eight user tasks with distinct roots (four guard faults, four exits) before idle |
 | `make test-host` | pure `funos-abi` and `funos-kernel-core` host tests |
 | `make fmt` / `make fmt-check` | format / verify formatting |
 | `make size-check` | enforce the 256 KiB stripped-kernel budget |
@@ -117,7 +119,8 @@ console is the way to observe a boot.
   RSP0/ESP0, arm32 SVC→USR trampoline with banked USR context save/restore, real
   top-guard-page fault tests, invalid-user-pointer rejection on `write`, a
   two-root multi-task isolation test, an ordered user-timer preemption test, and
-  a target-page TLB-shootdown fault test.
+  a target-page TLB-shootdown fault test, an eight-task stress test, and
+  host-tested CpuId/PendingIpis IPI and atomic RefCount foundations.
 - M2.4 scheduler and timer on all four targets: fixed-capacity priority +
   round-robin policy in `funos-kernel-core` with 17 host tests, trap-frame
   context switching, IRQ-safe locks/console, PIT/PIC on x86, GICv2 plus generic

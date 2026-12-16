@@ -37,6 +37,9 @@ TASK_TIMER_SMOKE_RUN_TARGETS := $(addprefix task-timer-smoke-,$(TASK_TIMER_SMOKE
 TASK_TLB_SMOKE_TARGETS := x86_32 x86_64 arm32 arm64
 TASK_TLB_SMOKE_BUILD_TARGETS := $(addprefix task-tlb-smoke-build-,$(TASK_TLB_SMOKE_TARGETS))
 TASK_TLB_SMOKE_RUN_TARGETS := $(addprefix task-tlb-smoke-,$(TASK_TLB_SMOKE_TARGETS))
+TASK_STRESS_SMOKE_TARGETS := x86_32 x86_64 arm32 arm64
+TASK_STRESS_SMOKE_BUILD_TARGETS := $(addprefix task-stress-smoke-build-,$(TASK_STRESS_SMOKE_TARGETS))
+TASK_STRESS_SMOKE_RUN_TARGETS := $(addprefix task-stress-smoke-,$(TASK_STRESS_SMOKE_TARGETS))
 
 ROOT := $(CURDIR)
 PYTHON ?= python3
@@ -49,7 +52,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -61,7 +64,8 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
         $(TASK_BADPTR_SMOKE_RUN_TARGETS) $(TASK_MULTI_SMOKE_BUILD_TARGETS) \
         $(TASK_MULTI_SMOKE_RUN_TARGETS) $(TASK_TIMER_SMOKE_BUILD_TARGETS) \
         $(TASK_TIMER_SMOKE_RUN_TARGETS) $(TASK_TLB_SMOKE_BUILD_TARGETS) \
-        $(TASK_TLB_SMOKE_RUN_TARGETS)
+        $(TASK_TLB_SMOKE_RUN_TARGETS) $(TASK_STRESS_SMOKE_BUILD_TARGETS) \
+        $(TASK_STRESS_SMOKE_RUN_TARGETS)
 
 all: build
 
@@ -223,6 +227,30 @@ $(TASK_GUARD_SMOKE_RUN_TARGETS): task-guard-smoke-%: task-guard-smoke-build-%
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
 
+task-stress-smoke: $(TASK_STRESS_SMOKE_RUN_TARGETS)
+
+$(TASK_STRESS_SMOKE_BUILD_TARGETS): task-stress-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features task-stress-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-task-stress; \
+	    cp target/build/$*-task-stress/$*-funos/release/funos-kernel out/$*/funos-kernel-task-stress-smoke
+
+$(TASK_STRESS_SMOKE_RUN_TARGETS): task-stress-smoke-%: task-stress-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-stress-smoke \
+	        --smoke --expect "funos: stress starting" \
+	        --expect "funos-user: about to guard fault" --expect "funos-user: hello" \
+	        --expect "funos: task idle" \
+	        --require-regex '(?s)(?:.*?funos-user: about to guard fault){4}' \
+	        --require-regex '(?s)(?:.*?funos: task fault terminated){4}' \
+	        --require-regex '(?s)(?:.*?funos-user: hello){4}' \
+	        --require-regex '(?s)(?:.*?funos: task exit code=42){4}' \
+	        --require-regex 'funos: task idle ticks=[0-9]+'
+
 task-tlb-smoke: $(TASK_TLB_SMOKE_RUN_TARGETS)
 
 $(TASK_TLB_SMOKE_BUILD_TARGETS): task-tlb-smoke-build-%: build-%
@@ -360,7 +388,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

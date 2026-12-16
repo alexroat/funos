@@ -88,8 +88,8 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M2.4 scheduler/timer smoke evidence (all four targets, 2026-12-16)
 
 The scheduler smoke images are feature-gated; normal images and their boot
-baselines are unchanged. The scheduler policy has 17 host tests (30 host tests
-total including the ABI crate). The smoke images are 37,732 bytes (x86_32),
+baselines are unchanged. The scheduler policy has 17 host tests (35 host tests
+total including the ABI crate and the M2.5 IPI/refcount foundations). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -180,6 +180,19 @@ Observed markers (QEMU/TCG, one vCPU):
   root. Cross-CPU IPI shootdown is deferred to the M3.5 SMP gate.
 - The stack-touching timer payload exposed and led to the fix of the arm32 IRQ
   return PC: the frame stores `LR_irq - 4`, the standard IRQ return address.
+
+## M2 final stress and foundation evidence (all four targets, 2026-12-16)
+
+- `make task-stress-smoke` creates eight user tasks with separate address
+  spaces: four guard-fault payloads and four hello/exit payloads. All four
+  `task fault terminated` and four `task exit code=42` markers are required
+  before idle runs. This exercises scheduler capacity, per-thread TTBR0/CR3
+  switching, and fault containment.
+- Host tests now total 35: allocator/scheduler/lock policy plus `smp::CpuId`,
+  `IpiKind`, `PendingIpis` per-CPU pending-IPI masks, and the atomic
+  `object::RefCount` roundtrip/concurrency tests.
+- Final clean-tree `make ci`: exit 0 in 99 s. Active SMP and cross-CPU IPI/TLB
+  delivery remain behind the M3.5 gate; capability/object tables remain M3 work.
 
 ## Next metrics to add
 

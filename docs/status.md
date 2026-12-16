@@ -5,19 +5,19 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 
 ## Current state
 
-M0/M1 are complete, and M2 is in progress: M2.1 (physical frames and SMP-ready
-synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
+M0/M1 are complete, and **M2 is complete as of 2026-12-16**. M2.1 (physical
+frames and SMP-ready synchronization) and M2.2 (kernel MMU/W^X) are complete on
+all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
 ring 3/EL0/USR, `write`/`exit` syscalls, and a handled write-protection fault.
 M2.4 has kernel threads, a host-tested scheduler, and feature-gated timer
-preemption on all four targets. M2.5/E is in progress: on all four targets a
-scheduled user task now exits or faults without halting the kernel, and the
-idle kernel thread continues. Real guard-page faults and invalid user-pointer
-syscall validation are covered on all four targets, and two user tasks with
-distinct address spaces can run together. A local single-CPU TLB-shootdown
-interface and fault test are covered; cross-CPU IPI shootdown is deferred to the
-SMP gate, and stress tests plus final M2 evidence remain. **The reference
+preemption on all four targets. M2.5/E is complete: user tasks terminate on
+exit/fault, guard-page and invalid-pointer faults are contained, multiple user
+address spaces run together, user-mode timer preemption is exercised, and a
+live-page TLB-shootdown test passes on all four. The scheduler, timer, and
+local TLB-shootdown paths are SMP-foundation-shaped; active SMP and cross-CPU
+IPI/TLB delivery remain behind the M3.5 gate. **The reference
 target for M3/M4a is arm64 QEMU virt** (ADR-0014); validation order is arm64 → x86_64 →
 arm32 → x86_32, while all four targets keep booting in CI. There is still no
 general init/ELF loader, capability, IPC, general interrupt framework, driver,
@@ -25,7 +25,7 @@ filesystem, network, framebuffer, or POSIX layer. The local `make ci` gate is
 green; GitHub Actions is still blocked by the account billing lock and does not
 start.
 
-## M2.5: fault delivery and user-task termination (in progress)
+## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
 - arm64 creates a scheduled EL0 user task with a kernel stack and a full
   816-byte trap frame (x0-x30, FP/SIMD, ELR/SPSR/SP_EL0). x86_64 and x86_32 use
@@ -66,11 +66,42 @@ start.
   page before the task terminates. Without invalidation the task would keep
   using a stale translation. The interface is currently single-CPU; cross-CPU
   IPI shootdown belongs to the M3.5 SMP gate.
+- `make task-stress-smoke` creates eight user tasks with separate address
+  spaces (four guard-fault, four hello/exit). All four exits and four faults are
+  counted before idle runs, exercising scheduling, per-thread root switching,
+  and fault containment.
+- SMP foundations in `funos-kernel-core`: `smp::CpuId`, `smp::IpiKind`, and
+  `smp::PendingIpis` provide validated CPU identities and a per-CPU pending-IPI
+  interface; `object::RefCount` provides the atomic object/capability lifetime
+  primitive. Both are host-tested. Hardware IPI delivery and active per-CPU
+  scheduling remain M3.5 work.
 - Existing standalone `user-smoke`/`user-fault-smoke` paths remain as the
   halt-on-exit/fault isolation tests. `sched-smoke` remains the timer preemption
   test; `task-smoke` does not claim a timer tick because the payload may exit
   before the first tick. `task-timer-smoke` is the explicit user-mode timer
   preemption test.
+
+## M2 final evidence (2026-12-16)
+
+M2's acceptance gates are met on the boot CPU:
+
+- All four targets build, boot, pass every smoke variant, and `make ci` is green.
+- Kernel text RX, rodata RO/NX, data/BSS RW/NX; each target reports `mmu=wx`.
+- Per-process roots, guard pages, multi-task isolation, live-page TLB
+  invalidation, and user/kernel separation are tested; user faults terminate
+  only the offending task.
+- Threads, priority/round-robin scheduling, timer preemption, idle, user-mode
+  timer preemption, `write`/`exit`, and user-process execution work on all four.
+- 35 host tests cover allocator/policy/SMP-foundation logic; QEMU covers
+  user/fault isolation and the eight-task stress path.
+- SMP-ready foundations exist: per-CPU-shaped scheduler/tick state, IRQ-safe
+  locking, CPU/IPI taxonomy, local TLB shootdown, and atomic object refcounts.
+- Docs, status, metrics, and ADRs record the measured evidence.
+
+Explicitly deferred: active SMP and cross-CPU IPI/TLB delivery (M3.5),
+capability/object tables and handle design (M3, ADR-0013), kernel VA/KPTI/MMIO
+layout (M3 precondition), general process lifecycle and stack/page reclamation,
+and all drivers/filesystems/network/display/POSIX work. Those are not M2 claims.
 
 ## M2.4: kernel threads, scheduler, and timer (complete 2026-12-16)
 
@@ -247,7 +278,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 94 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 30 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, and `task-tlb-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 99 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 35 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -262,6 +293,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 | `make task-multi-smoke` | all four feature images run two user tasks with distinct address spaces; one guard-faults, the other exits 42, then idle |
 | `make task-timer-smoke` | all four feature images preempt a long-loop user task with a same-priority kernel worker before the user task exits |
 | `make task-tlb-smoke` | all four feature images unmap the user stack page, perform a local TLB shootdown, and require a fault in that page |
+| `make task-stress-smoke` | all four feature images run eight user tasks with separate roots (four guard faults, four exits) before idle |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
 
 Representative headless smoke output:
@@ -354,7 +386,7 @@ Observed boot-info evidence per target:
 - Metric regression gating (>10%) is not automated yet; the current boot
   baseline is in `docs/metrics.md`.
 - Active SMP, audio, and general user-space/service work have not started; the
-  four feature-gated test slices are the only user-mode paths. The scheduler
+  feature-gated M2 smoke images are the only user-mode paths. The scheduler
   instance is per-CPU-shaped but only the boot CPU exists. The GIC group/PPI
   configuration is QEMU-direct-boot-specific and must become platform data.
 
@@ -370,16 +402,12 @@ vertical slice and M4a use arm64 QEMU virt as the reference target (ADR-0014);
 x86_64 is second, arm32 third, x86_32 last. All four targets remain bootable
 and tested, and feature skips stay explicit.
 
-M2 increment D (kernel threads, scheduler, and timer) is complete on all four
-targets. Increment E has user-task termination on all four targets: `exit` and
-user faults terminate the task and continue with idle. Real guard-page faults,
-invalid user-pointer syscall validation, and two distinct user address spaces
-are covered on all four targets; user-mode timer preemption is also covered by
-`task-timer-smoke`, and a local single-CPU TLB-shootdown test is covered by
-`task-tlb-smoke`. The remaining E work is stress tests and final M2 evidence;
-cross-CPU TLB IPIs belong to the M3.5 SMP gate. The M2 acceptance gate is security first
-(ADR-0005); no new service work should outrun it. After M3 (including the first
-text shell), the M3.5 SMP gate must pass before M4 device services.
+M2 is complete on the boot CPU across all four targets. The next milestone is
+M3: accept ADR-0013, fix the kernel virtual layout/KPTI/MMIO policy, and build
+the first vertical slice on arm64 QEMU virt. Cross-CPU IPI/TLB delivery and
+active per-CPU scheduling remain behind the M3.5 SMP gate; no service work
+outruns the security boundary (ADR-0005). After M3 (including the first text
+shell), the M3.5 SMP gate must pass before M4 device services.
 
 ## Evidence log
 
@@ -432,3 +460,4 @@ text shell), the M3.5 SMP gate must pass before M4 device services.
 - 2026-12-16: M2.5 multi-task address-space isolation: per-thread TTBR0/CR3 switching in the scheduler activation hook, kernel root for idle/kernel threads, same-root switch elision, and a two-process test where one guard-faults and the other exits 42. Covers all four targets; clean-tree `make ci` passed in 95 s with 30 host tests.
 - 2026-12-16: M2.5 user-mode timer preemption: arm32 IRQ entry saves/restores the USR SP/LR bank, user CPSR enables IRQ, and a long-loop user task is preempted by a same-priority kernel worker before exit on all four targets. Clean-tree `make ci` passed in 89 s with 30 host tests.
 - 2026-12-16: M2.5 local TLB-shootdown interface and test: unmap the user stack page during a timer tick, invalidate the local TLB, and require a fault in that page (`tlb fault observed`). Also fixed the arm32 IRQ frame to store `LR_irq - 4`. Clean-tree `make ci` passed in 94 s with 30 host tests.
+- 2026-12-16: M2 completion evidence: clean-tree `make ci` passed in 99 s with 35 host tests. Eight-task stress smoke (four guard faults, four exits) passes on all four targets; atomic RefCount and per-CPU pending-IPI foundations are host-tested. M2 is complete on the boot CPU; active SMP/cross-CPU IPI/TLB delivery is deferred to M3.5.

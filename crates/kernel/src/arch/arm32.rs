@@ -126,3 +126,9 @@ pub fn run_task_timer_smoke() {
 pub fn run_task_tlb_smoke() {
     user::run_task_tlb_smoke();
 }
+
+/// M2.5 feature-gated scheduler/address-space stress path.
+#[cfg(feature = "task-stress-smoke")]
+pub fn run_task_stress_smoke() {
+    user::run_task_stress_smoke();
+}

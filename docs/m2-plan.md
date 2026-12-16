@@ -1,11 +1,8 @@
 # M2 implementation plan
 
-Status: in progress (started 2026-12-16); increments A, B, C, and D are
-complete on all four targets. Increment E (fault delivery and hardening) is in
-progress with user-task termination, pointer hardening, and multi-task
-address-space isolation on all four targets. This is the working plan for the
-kernel core and security-boundary milestone. M0/M1 are
-complete; M2 is not.
+Status: **complete (2026-12-16)**; increments A, B, C, D, and E are complete on
+all four targets. This is the working plan for the kernel core and
+security-boundary milestone. M0/M1/M2 are complete; M3 is next.
 
 ## Objective
 
@@ -107,8 +104,8 @@ require it; the acceptance above does not.
   user-task termination and guard-page/invalid-pointer validation tests.
   All-target hello/exit, read-only write-fault, timer preemption, idle, task
   exit/fault, guard-page fault, bad-pointer, two-root multi-task, ordered
-  user-timer preemption, and target-page TLB-shootdown markers pass; stress
-  tests remain.
+  user-timer preemption, target-page TLB-shootdown, and eight-task stress markers
+  pass.
 - Advisory metrics: physical memory reserved/free at boot, page-table memory,
   syscall/context-switch counts once syscalls exist. QEMU/TCG timings are not
   performance baselines.
@@ -171,3 +168,4 @@ require it; the acceptance above does not.
 - 2026-12-16: M2.5 multi-task isolation: per-thread TTBR0/CR3 switching in the scheduler activation hook, kernel root for idle/kernel threads, same-root switch elision, and a two-process test where one guard-faults while the other exits 42. Clean-tree `make ci` passed in 95 s with 30 host tests.
 - 2026-12-16: M2.5 user-mode timer preemption: arm32 IRQ entry now saves/restores the USR SP/LR bank, user CPSR enables IRQ, and a long-loop user task is preempted by a same-priority kernel worker before exit on all four targets. Clean-tree `make ci` passed in 89 s with 30 host tests.
 - 2026-12-16: M2.5 local TLB-shootdown interface/test: unmap a live user stack page and require a fault in that page after local invalidation; fixed arm32 IRQ return PC (`LR_irq - 4`). Clean-tree `make ci` passed in 94 s with 30 host tests.
+- 2026-12-16: M2 complete. Final clean `make ci` passed in 99 s with 35 host tests. Added the eight-task stress smoke (four guard faults, four exits), the host-tested `smp` CpuId/IpiKind/PendingIpis interface, and the atomic `object::RefCount` primitive. Active SMP and cross-CPU IPI/TLB delivery remain behind the M3.5 gate.

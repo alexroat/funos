@@ -389,6 +389,39 @@ pub fn run() {
 
 /// M2.5 feature-gated user-task termination smoke for arm32.
 
+#[cfg(feature = "task-stress-smoke")]
+pub fn run_task_stress_smoke() {
+    let guard_start = unsafe { core::ptr::addr_of!(funos_user_guard_start) as usize };
+    let guard_end = unsafe { core::ptr::addr_of!(funos_user_guard_end) as usize };
+    let hello_start = unsafe { core::ptr::addr_of!(funos_user_smoke_start) as usize };
+    let hello_end = unsafe { core::ptr::addr_of!(funos_user_smoke_end) as usize };
+    crate::arch::sched_prepare();
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create stress idle thread");
+    }
+    for index in 0..8usize {
+        let (start, end) = if index % 2 == 0 {
+            (guard_start, guard_end)
+        } else {
+            (hello_start, hello_end)
+        };
+        let aspace = build_user_address_space_from(start, end)
+            .expect("failed to build stress task address space");
+        if crate::sched::create_user_thread(
+            1,
+            aspace.root() as usize,
+            USER_CODE_32,
+            USER_STACK_TOP_32,
+        )
+        .is_none()
+        {
+            panic!("failed to create stress user task");
+        }
+    }
+    crate::console::print(format_args!("funos: stress starting\n"));
+    crate::sched::start()
+}
+
 #[cfg(feature = "task-tlb-smoke")]
 pub fn run_task_tlb_smoke() {
     let aspace = build_user_address_space().expect("failed to build tlb task image");

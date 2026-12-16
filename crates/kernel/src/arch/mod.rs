@@ -22,6 +22,8 @@ pub use arm32::run_sched_smoke;
 pub use arm32::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub use arm32::run_task_smoke;
+#[cfg(all(feature = "task-stress-smoke", target_arch = "arm"))]
+pub use arm32::run_task_stress_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "arm"))]
 pub use arm32::run_task_timer_smoke;
 #[cfg(all(feature = "task-tlb-smoke", target_arch = "arm"))]
@@ -47,6 +49,8 @@ pub use arm64::run_sched_smoke;
 pub use arm64::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::run_task_smoke;
+#[cfg(all(feature = "task-stress-smoke", target_arch = "aarch64"))]
+pub use arm64::run_task_stress_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "aarch64"))]
 pub use arm64::run_task_timer_smoke;
 #[cfg(all(feature = "task-tlb-smoke", target_arch = "aarch64"))]
@@ -74,6 +78,8 @@ pub use x86_32::run_sched_smoke;
 pub use x86_32::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub use x86_32::run_task_smoke;
+#[cfg(all(feature = "task-stress-smoke", target_arch = "x86"))]
+pub use x86_32::run_task_stress_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "x86"))]
 pub use x86_32::run_task_timer_smoke;
 #[cfg(all(feature = "task-tlb-smoke", target_arch = "x86"))]
@@ -99,6 +105,8 @@ pub use x86_64::run_sched_smoke;
 pub use x86_64::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_task_smoke;
+#[cfg(all(feature = "task-stress-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_task_stress_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_task_timer_smoke;
 #[cfg(all(feature = "task-tlb-smoke", target_arch = "x86_64"))]

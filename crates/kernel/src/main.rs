@@ -137,7 +137,19 @@ fn kernel_main(info: BootInfo) -> ! {
     #[cfg(not(feature = "panic-smoke"))]
     {
         #[cfg(all(
+            feature = "task-stress-smoke",
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64"
+            )
+        ))]
+        arch::run_task_stress_smoke();
+
+        #[cfg(all(
             feature = "task-tlb-smoke",
+            not(feature = "task-stress-smoke"),
             any(
                 target_arch = "x86",
                 target_arch = "x86_64",
@@ -150,6 +162,7 @@ fn kernel_main(info: BootInfo) -> ! {
         #[cfg(all(
             feature = "task-timer-smoke",
             not(feature = "task-tlb-smoke"),
+            not(feature = "task-stress-smoke"),
             any(
                 target_arch = "x86",
                 target_arch = "x86_64",
@@ -163,6 +176,7 @@ fn kernel_main(info: BootInfo) -> ! {
             feature = "task-multi-smoke",
             not(feature = "task-timer-smoke"),
             not(feature = "task-tlb-smoke"),
+            not(feature = "task-stress-smoke"),
             any(
                 target_arch = "x86",
                 target_arch = "x86_64",

@@ -1,10 +1,11 @@
 # funos plan
 
-Status: M0 and M1 are implemented and verified; M2 is in progress (increments
-A, B, C, and D done on all four targets; E in progress with user-task
-termination, guard-page/pointer tests, multi-task address-space isolation, and
-user-mode timer preemption and local TLB shootdown on all four targets). Later milestones are directional and are refined only after
-the previous one is verified.
+Status: M0, M1, and M2 are implemented and verified; M3 is next. M2 increments
+A-E are complete on all four targets, including user-task termination,
+guard-page/pointer tests, multi-task address-space isolation, user-mode timer
+preemption, local TLB shootdown, stress coverage, and the SMP/IPI/refcount
+foundations. Later milestones are directional and are refined only after the
+previous one is verified.
 Security and measured performance are gating priorities from M2 onward
 (ADR-0005). The hardware abstraction/board direction is ADR-0006 and the
 source-compatible open-source porting track is ADR-0007. User-space module
