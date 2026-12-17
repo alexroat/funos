@@ -198,6 +198,12 @@ pub fn run_sched_smoke() {
     crate::sched::run_smoke();
 }
 
+/// Cross-core user-mode smoke path: one user thread on every online CPU.
+#[cfg(feature = "smp-user-smoke")]
+pub fn run_smp_user_smoke() {
+    user::run_smp_user_smoke();
+}
+
 /// M2.5 feature-gated user-task exit/fault smoke path.
 #[cfg(feature = "task-smoke")]
 pub fn run_task_smoke() {

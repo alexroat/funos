@@ -6,6 +6,7 @@
 //! or scheduler model.
 
 use core::arch::asm;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use funos_abi::{
     SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_32, USER_PAGE_SIZE, USER_SPACE_BASE_32,
@@ -18,7 +19,7 @@ core::arch::global_asm!(include_str!("user.S"));
 
 const KERNEL_CODE_SELECTOR: u16 = 0x08;
 const KERNEL_DATA_SELECTOR: u16 = 0x10;
-const GDT_ENTRIES: usize = 6;
+const GDT_ENTRIES: usize = 9;
 const TSS_SELECTOR: u16 = 0x28;
 const TSS_SIZE: usize = 104;
 const TSS_ESP0_OFFSET: usize = 4;
@@ -65,12 +66,15 @@ impl IdtEntry {
 #[repr(align(16))]
 struct Stack([u8; STACK_SIZE]);
 
+#[derive(Clone, Copy)]
 #[repr(align(16))]
 struct Tss([u8; TSS_SIZE]);
 
 static mut GDT: [u64; GDT_ENTRIES] = [0; GDT_ENTRIES];
 static mut IDT: [IdtEntry; 256] = [IdtEntry::EMPTY; 256];
-static mut TSS: Tss = Tss([0; TSS_SIZE]);
+static mut TSS: [Tss; funos_abi::MAX_CPUS] = [Tss([0; TSS_SIZE]); funos_abi::MAX_CPUS];
+static GDT_INITIALIZED: AtomicBool = AtomicBool::new(false);
+static IDT_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static mut KERNEL_ENTRY_STACK: Stack = Stack([0; STACK_SIZE]);
 
 extern "C" {
@@ -147,20 +151,26 @@ pub struct InterruptFrame {
     user_ss: u32,
 }
 
-fn write_tss_u32(offset: usize, value: u32) {
-    // SAFETY: TSS is a static 104-byte table and the offsets are fixed by the
-    // 32-bit TSS layout. Writes are unaligned by design.
+fn tss_base(cpu: usize) -> *mut u8 {
+    // SAFETY: the static array has MAX_CPUS entries; callers pass a CPU index.
     unsafe {
-        let base = core::ptr::addr_of_mut!(TSS) as *mut u8;
-        (base.add(offset) as *mut u32).write_unaligned(value);
+        let base = core::ptr::addr_of_mut!(TSS) as *mut Tss;
+        base.add(cpu) as *mut u8
     }
 }
 
-fn write_tss_u16(offset: usize, value: u16) {
+fn write_tss_u32(cpu: usize, offset: usize, value: u32) {
+    // SAFETY: TSS is a static 104-byte table per CPU and the offsets are fixed
+    // by the 32-bit TSS layout. Writes are unaligned by design.
+    unsafe {
+        (tss_base(cpu).add(offset) as *mut u32).write_unaligned(value);
+    }
+}
+
+fn write_tss_u16(cpu: usize, offset: usize, value: u16) {
     // SAFETY: same fixed TSS layout as write_tss_u32.
     unsafe {
-        let base = core::ptr::addr_of_mut!(TSS) as *mut u8;
-        (base.add(offset) as *mut u16).write_unaligned(value);
+        (tss_base(cpu).add(offset) as *mut u16).write_unaligned(value);
     }
 }
 
@@ -170,8 +180,8 @@ fn stack_top(stack: *mut Stack) -> u32 {
 
 /// Program the ring-3-to-ring-0 stack for the thread being activated.
 #[cfg(feature = "task-smoke")]
-pub(crate) fn set_tss_esp0(stack_top: u32) {
-    write_tss_u32(TSS_ESP0_OFFSET, stack_top);
+pub(crate) fn set_tss_esp0(cpu: usize, stack_top: u32) {
+    write_tss_u32(cpu, TSS_ESP0_OFFSET, stack_top);
 }
 
 /// Build the initial ring-3 trap frame at the top of a new kernel stack.
@@ -233,6 +243,21 @@ pub(crate) fn load_shared_gdt() {
     }
 }
 
+/// Load this CPU's per-AP TSS selector into TR.
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn load_shared_tss(cpu: usize) {
+    let selector = TSS_SELECTOR + (cpu as u16) * 8;
+    // SAFETY: the shared GDT contains MAX_CPUS TSS descriptors and the AP has
+    // already loaded it; the selector is private to this CPU.
+    unsafe {
+        asm!(
+            "ltr {0:x}",
+            in(reg) selector,
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
 /// Load the already-initialized kernel IDT on a secondary CPU.
 #[cfg(feature = "sched-smoke")]
 pub(crate) fn load_shared_idt() {
@@ -248,19 +273,29 @@ pub(crate) fn load_shared_idt() {
 }
 
 pub(crate) fn init_gdt_tss() {
+    if GDT_INITIALIZED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     // SAFETY: addresses of private boot statics; no references are created.
-    let (kernel_stack, tss_base, gdt_base) = unsafe {
+    let (kernel_stack, gdt_base) = unsafe {
         (
             core::ptr::addr_of_mut!(KERNEL_ENTRY_STACK),
-            core::ptr::addr_of!(TSS) as usize as u32,
             core::ptr::addr_of!(GDT) as usize as u32,
         )
     };
-    write_tss_u32(TSS_ESP0_OFFSET, stack_top(kernel_stack));
-    write_tss_u16(TSS_SS0_OFFSET, KERNEL_DATA_SELECTOR);
-    write_tss_u16(TSS_IOMAP_BASE_OFFSET, TSS_SIZE as u16);
-
-    let tss = tss_descriptor(tss_base, (TSS_SIZE - 1) as u32);
+    for cpu in 0..funos_abi::MAX_CPUS {
+        let esp0 = if cpu == 0 { stack_top(kernel_stack) } else { 0 };
+        write_tss_u32(cpu, TSS_ESP0_OFFSET, esp0);
+        write_tss_u16(cpu, TSS_SS0_OFFSET, KERNEL_DATA_SELECTOR);
+        write_tss_u16(cpu, TSS_IOMAP_BASE_OFFSET, TSS_SIZE as u16);
+        // SAFETY: the array has MAX_CPUS entries and the loop is bounded.
+        let base = unsafe { (core::ptr::addr_of!(TSS) as *const Tss).add(cpu) } as usize as u32;
+        let tss = tss_descriptor(base, (TSS_SIZE - 1) as u32);
+        // SAFETY: private GDT used by the interrupt-disabled boot path.
+        unsafe {
+            GDT[5 + cpu] = tss;
+        }
+    }
     // SAFETY: private GDT/TSS used by the single-threaded, interrupt-disabled
     // feature-gated boot path.
     unsafe {
@@ -269,7 +304,6 @@ pub(crate) fn init_gdt_tss() {
         GDT[2] = 0x00CF_9200_0000_FFFF; // kernel data, DPL0, 32-bit flat
         GDT[3] = 0x00CF_F200_0000_FFFF; // user data, DPL3, 32-bit flat
         GDT[4] = 0x00CF_FA00_0000_FFFF; // user code, DPL3, 32-bit flat
-        GDT[5] = tss;
     }
     let gdt_pointer = TablePointer {
         limit: (GDT_ENTRIES * 8 - 1) as u16,
@@ -288,6 +322,9 @@ pub(crate) fn init_gdt_tss() {
 }
 
 pub(crate) fn init_idt() {
+    if IDT_INITIALIZED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let isr_table = unsafe { &x86_32_isr_table };
     let unhandled = x86_32_isr_unhandled as usize as u32;
     let isr80 = x86_32_isr_80 as usize as u32;
@@ -739,6 +776,35 @@ pub fn run_task_multi_smoke() {
         panic!("failed to create hello task");
     }
     crate::console::print(format_args!("funos: task multi starting\n"));
+    crate::sched::start()
+}
+
+#[cfg(feature = "smp-user-smoke")]
+pub fn run_smp_user_smoke() {
+    crate::arch::sched_prepare();
+    for cpu in 0..funos_abi::MAX_CPUS {
+        if !crate::percpu::is_online(cpu) {
+            continue;
+        }
+        let aspace = build_user_address_space().expect("failed to build smp user image");
+        let process = crate::process::create_process().expect("failed to create smp user process");
+        if crate::sched::create_user_thread_for_process_on(
+            cpu,
+            1,
+            process,
+            aspace.root() as usize,
+            USER_CODE_32 as u64,
+            USER_STACK_TOP_32 as u64,
+        )
+        .is_none()
+        {
+            panic!("failed to create smp user thread");
+        }
+    }
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create smp user idle thread");
+    }
+    crate::console::print(format_args!("funos: smp user starting\n"));
     crate::sched::start()
 }
 

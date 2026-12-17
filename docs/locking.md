@@ -26,6 +26,7 @@ rules, and the current transitional limits. It is part of the M3.5 gate's
 | `tlb::LOCK` | `SpinLock<()>` | One in-flight TLB shootdown request | Independent of `SCHEDULER`: the timer hook performs shootdowns before `preempt`/`activate`. Target CPUs never take it. Waiters poll pending TLB IPIs while spinning. |
 | `PENDING` | `PendingIpis` atomics | Pending IPI bits per CPU/kind | Lock-free. |
 | Per-CPU state | Atomics / banked registers | Online/timer state, IRQ stacks, current hardware id | No shared lock. |
+| x86 TSS/GDT | Per-CPU static data | TSS descriptors, ESP0/RSP0, IST1, TSS selector in TR | One TSS per CPU; BSP builds descriptors before SIPI; APs load their own TR. |
 
 ## Ordering
 

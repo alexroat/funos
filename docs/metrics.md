@@ -619,6 +619,19 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: blocking waits are arm64-first; the wakeup test uses a kernel test
   worker, not a second user process.
 
+## M3.5f2c per-AP TSS and multi-CPU user-mode evidence (2026-12-18)
+
+- `make smp-user-smoke`: all four targets, 2/4 vCPUs; one user thread per
+  online CPU, each with its own process/address space. Required N
+  `funos-user: hello` and N `funos: task exit code=42` markers.
+- x86_32: 9-entry GDT with four TSS descriptors; x86_64: 13-entry GDT with
+  four 16-byte TSS descriptors and per-CPU double-fault stacks. Both load the
+  per-AP TSS selector with `ltr`.
+- arm64: APs switch to shared user vectors at timer tick 3, before timer-ok.
+- `make ci`: exit 0 in 73 s, 95 host tests, no warnings.
+- Limits: each AP user thread has its own process/address space; loader/exec
+  stress and cross-target blocking IPC are still pending.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

@@ -715,6 +715,35 @@ pub fn run_smp_ipc_smoke() {
     crate::sched::start()
 }
 
+#[cfg(feature = "smp-user-smoke")]
+pub fn run_smp_user_smoke() {
+    crate::arch::sched_prepare();
+    for cpu in 0..funos_abi::MAX_CPUS {
+        if !crate::percpu::is_online(cpu) {
+            continue;
+        }
+        let aspace = build_user_address_space().expect("failed to build smp user image");
+        let process = crate::process::create_process().expect("failed to create smp user process");
+        if crate::sched::create_user_thread_for_process_on(
+            cpu,
+            1,
+            process,
+            aspace.root() as usize,
+            USER_CODE_64 as u64,
+            USER_STACK_TOP_64 as u64,
+        )
+        .is_none()
+        {
+            panic!("failed to create smp user thread");
+        }
+    }
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create smp user idle thread");
+    }
+    crate::console::print(format_args!("funos: smp user starting\n"));
+    crate::sched::start()
+}
+
 #[cfg(feature = "task-smoke")]
 pub fn run_task_smoke() {
     let aspace = build_user_address_space().expect("arm64: failed to build user task image");

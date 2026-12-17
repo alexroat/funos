@@ -7,6 +7,7 @@
 //! or scheduler model (those arrive in M2.4/M3).
 
 use core::arch::asm;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use funos_abi::{
     SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE, USER_SPACE_BASE_64,
@@ -19,7 +20,7 @@ core::arch::global_asm!(include_str!("user.S"));
 
 const KERNEL_CODE_SELECTOR: u16 = 0x08;
 
-const GDT_ENTRIES: usize = 7;
+const GDT_ENTRIES: usize = 13;
 const TSS_SELECTOR: u16 = 0x28;
 const TSS_SIZE: usize = 104;
 const TSS_RSP0_OFFSET: usize = 4;
@@ -73,17 +74,22 @@ impl IdtEntry {
     }
 }
 
+#[derive(Clone, Copy)]
 #[repr(align(16))]
 struct Stack([u8; STACK_SIZE]);
 
+#[derive(Clone, Copy)]
 #[repr(align(16))]
 struct Tss([u8; TSS_SIZE]);
 
 static mut GDT: [u64; GDT_ENTRIES] = [0; GDT_ENTRIES];
 static mut IDT: [IdtEntry; 256] = [IdtEntry::EMPTY; 256];
-static mut TSS: Tss = Tss([0; TSS_SIZE]);
+static mut TSS: [Tss; funos_abi::MAX_CPUS] = [Tss([0; TSS_SIZE]); funos_abi::MAX_CPUS];
+static GDT_INITIALIZED: AtomicBool = AtomicBool::new(false);
+static IDT_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static mut KERNEL_ENTRY_STACK: Stack = Stack([0; STACK_SIZE]);
-static mut DOUBLE_FAULT_STACK: Stack = Stack([0; STACK_SIZE]);
+static mut DOUBLE_FAULT_STACKS: [Stack; funos_abi::MAX_CPUS] =
+    [Stack([0; STACK_SIZE]); funos_abi::MAX_CPUS];
 
 extern "C" {
     static x86_64_isr_table: [u64; 32];
@@ -168,20 +174,27 @@ pub struct InterruptFrame {
     ss: u64,
 }
 
-fn write_tss_u64(offset: usize, value: u64) {
-    // SAFETY: TSS is a static 104-byte table; the caller uses architectural
-    // offsets within it. Unaligned writes are required by the TSS layout.
+fn tss_base(cpu: usize) -> *mut u8 {
+    // SAFETY: the static array has MAX_CPUS entries; callers pass a CPU index.
     unsafe {
-        let base = core::ptr::addr_of_mut!(TSS) as *mut u8;
-        (base.add(offset) as *mut u64).write_unaligned(value);
+        let base = core::ptr::addr_of_mut!(TSS) as *mut Tss;
+        base.add(cpu) as *mut u8
     }
 }
 
-fn write_tss_u16(offset: usize, value: u16) {
+fn write_tss_u64(cpu: usize, offset: usize, value: u64) {
+    // SAFETY: TSS is a static 104-byte table per CPU; the caller uses
+    // architectural offsets within it. Unaligned writes are required by the
+    // TSS layout.
+    unsafe {
+        (tss_base(cpu).add(offset) as *mut u64).write_unaligned(value);
+    }
+}
+
+fn write_tss_u16(cpu: usize, offset: usize, value: u16) {
     // SAFETY: same TSS-offset contract as write_tss_u64.
     unsafe {
-        let base = core::ptr::addr_of_mut!(TSS) as *mut u8;
-        (base.add(offset) as *mut u16).write_unaligned(value);
+        (tss_base(cpu).add(offset) as *mut u16).write_unaligned(value);
     }
 }
 
@@ -191,8 +204,8 @@ fn stack_top(stack: *mut Stack) -> u64 {
 
 /// Program the ring-3-to-ring-0 stack for the thread being activated.
 #[cfg(feature = "task-smoke")]
-pub(crate) fn set_tss_rsp0(stack_top: u64) {
-    write_tss_u64(TSS_RSP0_OFFSET, stack_top);
+pub(crate) fn set_tss_rsp0(cpu: usize, stack_top: u64) {
+    write_tss_u64(cpu, TSS_RSP0_OFFSET, stack_top);
 }
 
 /// Build the initial ring-3 trap frame at the top of a new kernel stack. The
@@ -250,7 +263,7 @@ fn tss_descriptor(base: u64, limit: u64) -> (u64, u64) {
 }
 
 /// Load the already-initialized kernel GDT on a secondary CPU and reload the
-/// 64-bit code selector. The AP TSS is intentionally not loaded yet.
+/// 64-bit code selector.
 #[cfg(feature = "sched-smoke")]
 pub(crate) fn load_shared_gdt() {
     let gdt_pointer = TablePointer {
@@ -261,6 +274,21 @@ pub(crate) fn load_shared_gdt() {
     // return to reload CS with selector 0x08 before returning.
     unsafe {
         x86_64_load_ap_gdt(&gdt_pointer);
+    }
+}
+
+/// Load this CPU's per-AP TSS selector into TR.
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn load_shared_tss(cpu: usize) {
+    let selector = TSS_SELECTOR + (cpu as u16) * 0x10;
+    // SAFETY: the shared GDT contains MAX_CPUS TSS descriptors and the AP has
+    // already loaded it; the selector is private to this CPU.
+    unsafe {
+        asm!(
+            "ltr {0:x}",
+            in(reg) selector,
+            options(nostack, preserves_flags),
+        );
     }
 }
 
@@ -279,21 +307,34 @@ pub(crate) fn load_shared_idt() {
 }
 
 pub(crate) fn init_gdt_tss() {
+    if GDT_INITIALIZED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     // SAFETY: these are addresses of private boot statics; no references with
     // aliasing obligations are created, and the boot path is single-threaded.
-    let (kernel_stack, double_fault_stack, tss_base, gdt_base) = unsafe {
+    let (kernel_stack, gdt_base) = unsafe {
         (
             core::ptr::addr_of_mut!(KERNEL_ENTRY_STACK),
-            core::ptr::addr_of_mut!(DOUBLE_FAULT_STACK),
-            core::ptr::addr_of!(TSS) as usize as u64,
             core::ptr::addr_of!(GDT) as usize as u64,
         )
     };
-    write_tss_u64(TSS_RSP0_OFFSET, stack_top(kernel_stack));
-    write_tss_u64(TSS_IST1_OFFSET, stack_top(double_fault_stack));
-    write_tss_u16(TSS_IOMAP_BASE_OFFSET, TSS_SIZE as u16);
-
-    let (tss_low, tss_high) = tss_descriptor(tss_base, (TSS_SIZE - 1) as u64);
+    for cpu in 0..funos_abi::MAX_CPUS {
+        let rsp0 = if cpu == 0 { stack_top(kernel_stack) } else { 0 };
+        write_tss_u64(cpu, TSS_RSP0_OFFSET, rsp0);
+        // SAFETY: the array has MAX_CPUS entries and the loop is bounded.
+        let double_fault =
+            unsafe { (core::ptr::addr_of_mut!(DOUBLE_FAULT_STACKS) as *mut Stack).add(cpu) };
+        write_tss_u64(cpu, TSS_IST1_OFFSET, stack_top(double_fault));
+        write_tss_u16(cpu, TSS_IOMAP_BASE_OFFSET, TSS_SIZE as u16);
+        // SAFETY: the array has MAX_CPUS entries and the loop is bounded.
+        let base = unsafe { (core::ptr::addr_of!(TSS) as *const Tss).add(cpu) } as usize as u64;
+        let (tss_low, tss_high) = tss_descriptor(base, (TSS_SIZE - 1) as u64);
+        // SAFETY: private GDT used by the interrupt-disabled boot path.
+        unsafe {
+            GDT[5 + cpu * 2] = tss_low;
+            GDT[5 + cpu * 2 + 1] = tss_high;
+        }
+    }
 
     // SAFETY: the GDT is a private static table loaded only by this
     // feature-gated boot path; the CPU is single-threaded and interrupts are
@@ -304,8 +345,6 @@ pub(crate) fn init_gdt_tss() {
         GDT[2] = 0x00CF_9200_0000_FFFF; // kernel data, DPL0
         GDT[3] = 0x00CF_F200_0000_FFFF; // user data, DPL3
         GDT[4] = 0x00AF_FA00_0000_FFFF; // user code, DPL3
-        GDT[5] = tss_low;
-        GDT[6] = tss_high;
     }
 
     let gdt_pointer = TablePointer {
@@ -325,6 +364,9 @@ pub(crate) fn init_gdt_tss() {
 }
 
 pub(crate) fn init_idt() {
+    if IDT_INITIALIZED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let isr_table = unsafe { &x86_64_isr_table };
     let unhandled = x86_64_isr_unhandled as usize as u64;
     let isr80 = x86_64_isr_80 as usize as u64;
@@ -778,6 +820,35 @@ pub fn run_task_multi_smoke() {
         panic!("failed to create hello task");
     }
     crate::console::print(format_args!("funos: task multi starting\n"));
+    crate::sched::start()
+}
+
+#[cfg(feature = "smp-user-smoke")]
+pub fn run_smp_user_smoke() {
+    crate::arch::sched_prepare();
+    for cpu in 0..funos_abi::MAX_CPUS {
+        if !crate::percpu::is_online(cpu) {
+            continue;
+        }
+        let aspace = build_user_address_space().expect("failed to build smp user image");
+        let process = crate::process::create_process().expect("failed to create smp user process");
+        if crate::sched::create_user_thread_for_process_on(
+            cpu,
+            1,
+            process,
+            aspace.root() as usize,
+            USER_CODE_64 as u64,
+            USER_STACK_TOP_64 as u64,
+        )
+        .is_none()
+        {
+            panic!("failed to create smp user thread");
+        }
+    }
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create smp user idle thread");
+    }
+    crate::console::print(format_args!("funos: smp user starting\n"));
     crate::sched::start()
 }
 

@@ -98,6 +98,7 @@ pub extern "C" fn x86_32_secondary_entry(apic_id: u32) -> ! {
     {
         user::load_shared_gdt();
         user::load_shared_idt();
+        user::load_shared_tss(index);
     }
     crate::console::print(format_args!("funos: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
@@ -202,6 +203,12 @@ pub fn run_user_smoke() {
 #[cfg(feature = "sched-smoke")]
 pub fn run_sched_smoke() {
     crate::sched::run_smoke();
+}
+
+/// Cross-core user-mode smoke path: one user thread on every online CPU.
+#[cfg(feature = "smp-user-smoke")]
+pub fn run_smp_user_smoke() {
+    user::run_smp_user_smoke();
 }
 
 /// M2.5 feature-gated user-task exit/fault smoke path.

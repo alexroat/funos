@@ -45,5 +45,7 @@ task-stress-smoke = ["task-multi-smoke"]
 task-ipc-smoke = ["task-smoke"]
 # Test-only: cross-core notification wakeup (arm64).
 smp-ipc-smoke = ["task-smoke"]
+# Test-only: one user thread on every online CPU.
+smp-user-smoke = ["task-smoke"]
 # Test-only: load the init ELF from the arm64 initrd boot module.
 init-smoke = ["task-smoke"]

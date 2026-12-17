@@ -216,9 +216,11 @@ shootdown rendezvous with per-CPU IPI acknowledgement and a kernel-root
 self-test on all four targets. M3.5f2a gives arm32 per-CPU IRQ stacks so
 concurrent timer handlers no longer share one global stack. M3.5f2b adds an
 arm64 cross-core notification wakeup test (blocked CPU0 user thread woken from
-CPU1) and documents the lock inventory in [locking](locking.md). Per-AP x86
-TSS/user scheduling and the scheduler lock split remain. M3.5 remains the gate
-before M4a.
+CPU1) and documents the lock inventory in [locking](locking.md). M3.5f2c adds
+per-AP x86 TSS/GDT, arm64 AP user vectors, and an all-target user smoke that
+runs one user thread on every online CPU. Cross-target blocking IPC, the
+scheduler lock split, and parallel loader/exec/exit stress remain. M3.5 remains
+the gate before M4a.
 
 ## Multicore model
 
@@ -492,3 +494,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0034: cross-core TLB shootdown and SMP TLB self-test.
 - ADR-0035: arm32 per-CPU IRQ stacks.
 - ADR-0036: cross-core notification wakeup and locking inventory.
+- ADR-0037: per-AP x86 TSS and cross-CPU user mode.
