@@ -19,6 +19,9 @@ static SPAWN_FAILED: &[u8] = b"funos-init: spawn failed\n";
 static UNEXPECTED: &[u8] = b"funos-init: unexpected status\n";
 static SERVICES: &[u8] = b"funos-init: services started\n";
 static SHELL_EXIT: &[u8] = b"funos-init: shell exit=";
+static SHARED_NAME: &[u8] = b"shared";
+static SHARED_OK: &[u8] = b"funos-init: shared memory ok\n";
+static SHARED_FAILED: &[u8] = b"funos-init: shared memory failed\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -82,6 +85,38 @@ fn spawn_required(name: &[u8], cap0: u32, cap1: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
     let _ = rt::write(HELLO);
+    let shared_handle = match rt::shared_create(1) {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(SHARED_FAILED);
+            rt::exit(4);
+        }
+    };
+    let shared_address = match rt::shared_map(shared_handle) {
+        Ok(address) => address,
+        Err(_) => {
+            let _ = rt::write(SHARED_FAILED);
+            rt::exit(4);
+        }
+    };
+    let shared_child = spawn_required(SHARED_NAME, shared_handle, 0);
+    match wait_for_exit(shared_child) {
+        Some(7) => {}
+        _ => {
+            let _ = rt::write(UNEXPECTED);
+            rt::exit(4);
+        }
+    }
+    let _ = rt::cap_revoke(shared_child);
+    // SAFETY: the shared page was mapped by this process and the child wrote
+    // its magic before exiting.
+    let magic = unsafe { core::ptr::read_volatile(shared_address as *const u64) };
+    if magic != rt::SHARED_TEST_MAGIC {
+        let _ = rt::write(SHARED_FAILED);
+        rt::exit(4);
+    }
+    let _ = rt::write(SHARED_OK);
+
     let child = spawn_required(CHILD_NAME, 0, 0);
     let _ = rt::write(SPAWNED_CHILD);
     match wait_for_exit(child) {

@@ -91,6 +91,19 @@ impl<const N: usize> CapabilityTable<N> {
         Err(Error::NoSlots)
     }
 
+    /// Clear the two slots reserved for fixed bootstrap handles on a fresh
+    /// process. Process-slot reuse normally advances generations; the M3
+    /// bootstrap contract requires `slot 1 generation 1` and `slot 2
+    /// generation 1` for a newly created process. Other slots retain their
+    /// generations.
+    pub fn reset_bootstrap_slots(&mut self) {
+        let mut slot = 1usize;
+        while slot <= 2 && slot < N {
+            self.entries[slot] = CapEntry::EMPTY;
+            slot += 1;
+        }
+    }
+
     /// Resolve a handle and check the required rights.
     pub fn lookup(&self, handle: Handle, required: Rights) -> SysResult<Capability> {
         if !handle.is_valid() {
@@ -230,6 +243,10 @@ impl<const N: usize> CapabilitySpace<N> {
                 Err(error)
             }
         }
+    }
+
+    pub fn reset_bootstrap_slots(&mut self) {
+        self.table.reset_bootstrap_slots();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -438,6 +455,45 @@ mod tests {
         assert_eq!(objects.references(found.object()), Ok(1));
         caps.revoke(&mut objects, handle).unwrap();
         assert_eq!(objects.lookup(found.object()), Err(Error::StaleHandle));
+    }
+
+    #[test]
+    fn bootstrap_slots_reset_to_generation_one() {
+        let mut objects = ObjectTable::<8>::new();
+        let mut caps = CapabilitySpace::<8>::new();
+        let first = caps
+            .create(
+                &mut objects,
+                ObjectKind::Endpoint,
+                1,
+                Rights::SEND,
+                Badge::NONE,
+            )
+            .unwrap();
+        assert_eq!(first.raw(), 0x8001);
+        caps.revoke(&mut objects, first).unwrap();
+        let second = caps
+            .create(
+                &mut objects,
+                ObjectKind::Endpoint,
+                2,
+                Rights::SEND,
+                Badge::NONE,
+            )
+            .unwrap();
+        assert_eq!(second.raw(), 0x1_0001);
+        caps.revoke(&mut objects, second).unwrap();
+        caps.reset_bootstrap_slots();
+        let third = caps
+            .create(
+                &mut objects,
+                ObjectKind::Endpoint,
+                3,
+                Rights::SEND,
+                Badge::NONE,
+            )
+            .unwrap();
+        assert_eq!(third.raw(), 0x8001);
     }
 
     #[test]

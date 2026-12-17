@@ -9,7 +9,8 @@ use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
     SYSCALL_CONSOLE_READ, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_SEND,
     SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL,
-    SYSCALL_NOTIFICATION_WAIT, SYSCALL_SPAWN, SYSCALL_WAIT,
+    SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP, SYSCALL_SPAWN,
+    SYSCALL_WAIT,
 };
 
 fn handle_result(result: SysResult<Handle>) -> isize {
@@ -80,15 +81,25 @@ fn spawn(process: usize, args: [usize; 6]) -> isize {
     } else {
         Some(Handle::from_raw(args[3] as u32))
     };
-    if cap0.is_some() != cap1.is_some() {
-        return Error::InvalidArgument.as_wire();
-    }
     handle_result(crate::process::spawn_child(
         process,
         &name[..length],
         cap0,
         cap1,
     ))
+}
+
+fn shared_create(process: usize, args: [usize; 6]) -> isize {
+    let pages = args[0];
+    handle_result(crate::process::create_shared_memory(process, pages))
+}
+
+fn shared_map(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    match crate::process::map_shared_memory(process, handle) {
+        Ok(address) => address as isize,
+        Err(error) => error.as_wire(),
+    }
 }
 
 fn console_read() -> isize {
@@ -160,6 +171,8 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_WAIT => Some(wait(process, args)),
         SYSCALL_CONSOLE_READ => Some(console_read()),
         SYSCALL_EXEC => Some(Error::NotSupported.as_wire()),
+        SYSCALL_SHARED_CREATE => Some(shared_create(process, args)),
+        SYSCALL_SHARED_MAP => Some(shared_map(process, args)),
         _ => None,
     }
 }
@@ -180,7 +193,9 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_SPAWN
         | SYSCALL_WAIT
         | SYSCALL_CONSOLE_READ
-        | SYSCALL_EXEC => {
+        | SYSCALL_EXEC
+        | SYSCALL_SHARED_CREATE
+        | SYSCALL_SHARED_MAP => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),
@@ -262,6 +277,18 @@ pub fn self_test() {
         panic!("funos: capability self-test: stale handle was accepted");
     }
 
+    let frames_before_shared = crate::memory::free_frame_count();
+    let shared = match crate::process::create_shared_memory(process, 1) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: shared-memory self-test: create failed"),
+    };
+    if !matches!(crate::process::revoke_cap(process, shared), Ok(())) {
+        panic!("funos: shared-memory self-test: revoke failed");
+    }
+    if crate::memory::free_frame_count() != frames_before_shared {
+        panic!("funos: shared-memory self-test: frames leaked");
+    }
+
     let notification = match crate::process::create_notification(process) {
         Ok(handle) => handle,
         Err(_) => panic!("funos: IPC self-test: notification create failed"),
@@ -321,4 +348,5 @@ pub fn self_test() {
     crate::console::print(format_args!("funos: capability self-test ok\n"));
     crate::console::print(format_args!("funos: ipc self-test ok\n"));
     crate::console::print(format_args!("funos: process self-test ok\n"));
+    crate::console::print(format_args!("funos: shared-memory self-test ok\n"));
 }

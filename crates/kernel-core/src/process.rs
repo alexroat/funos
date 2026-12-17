@@ -57,6 +57,9 @@ impl<const P: usize, const C: usize> ProcessTable<P, C> {
                 process.active = true;
                 process.state = ProcessState::Running;
                 process.exit_code = 0;
+                // Fresh M3 processes expose fixed bootstrap handles at slots
+                // 1 and 2 even when the process slot is reused.
+                process.caps.reset_bootstrap_slots();
                 return Some(index);
             }
             index += 1;

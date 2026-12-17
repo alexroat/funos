@@ -89,13 +89,13 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (87 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (89 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
 object-table tests, the M3.1b2b generation/reclaim tests, the M3.2a
 message/capability-space/IPC model tests, the M3.2b process-table tests, the
 M3.2c1 notification signal/take test, the M3.2c2 message byte-encoding test,
-the M3.3a ELF64 parser tests, the M3.3b2a initrd/process-lifecycle tests, and
-the process exit-status test). The smoke images are 37,732 bytes (x86_32),
+the M3.3a ELF64 parser tests, the M3.3b2a initrd/process-lifecycle tests, the
+process exit-status tests, and the shared-memory/bootstrap-slot tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -417,6 +417,25 @@ Observed markers (QEMU/TCG, one vCPU):
   preserve the old image. Process-owned address spaces, service restart,
   blocking reads, and shared memory remain open.
 - `make ci`: exit 0 in 96 s (incremental full run), 87 host tests, all target
+  smokes plus arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, and
+  `exec-smoke`.
+
+## M3.2c3a shared-memory evidence (2026-12-17)
+
+- Host tests: 22 ABI + 67 kernel-core (89 total). Added shared-window ABI
+  coverage and a capability bootstrap-generation reset test.
+- Images: shared child 4,392 bytes; initrd 38,920 bytes with five entries;
+  init-smoke kernel 164,336 bytes.
+- Kernel self-test: `funos: shared-memory self-test ok` (create/revoke one-page
+  object returns the free-frame count to baseline).
+- Init transcript: `funos-init: shared memory ok` after spawning the `shared`
+  child with one SharedMemory capability; the child maps and writes the magic,
+  exits 7, and init verifies it. Teardown runs while the parent still maps the
+  page.
+- Mapping is arm64-only, one shared mapping per process, fixed virtual window,
+  no unmap/remap or capability transfer over IPC yet. Blocking IPC remains
+  M3.2c3b.
+- `make ci`: exit 0 in 50 s (incremental full run), 89 host tests, all target
   smokes plus arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, and
   `exec-smoke`.
 

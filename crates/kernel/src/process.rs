@@ -6,7 +6,7 @@
 //! Capacity policy can become dynamic once a slab allocator exists.
 
 use funos_abi::{Badge, Error, Handle, Message, Rights, SysResult};
-use funos_kernel_core::ipc::{Endpoint, Notification, ReceivedMessage};
+use funos_kernel_core::ipc::{Endpoint, Notification, ReceivedMessage, SharedMemory};
 use funos_kernel_core::object::{ObjectId, ObjectKind, ObjectTable};
 use funos_kernel_core::process::ProcessTable;
 
@@ -20,6 +20,8 @@ const ENDPOINT_QUEUE: usize = 8;
 const ENDPOINT_WAITERS: usize = 8;
 const MAX_NOTIFICATIONS: usize = 16;
 const NOTIFICATION_WAITERS: usize = 8;
+const MAX_SHARED_MEMORY: usize = 8;
+const MAX_SHARED_PAGES: usize = funos_abi::USER_SHARED_PAGES_MAX as usize;
 
 const ENDPOINT_CREATOR_RIGHTS: Rights = Rights::SEND
     .union(Rights::RECV)
@@ -30,6 +32,64 @@ const NOTIFICATION_CREATOR_RIGHTS: Rights = Rights::WAIT
     .union(Rights::DUPLICATE)
     .union(Rights::MANAGE);
 const PROCESS_CREATOR_RIGHTS: Rights = Rights::WAIT.union(Rights::DUPLICATE).union(Rights::MANAGE);
+const SHARED_MEMORY_RIGHTS: Rights = Rights::MAP
+    .union(Rights::READ)
+    .union(Rights::WRITE)
+    .union(Rights::DUPLICATE)
+    .union(Rights::MANAGE);
+
+fn shared_base() -> u64 {
+    #[cfg(target_arch = "x86")]
+    {
+        funos_abi::USER_SHARED_BASE_32
+    }
+    #[cfg(not(target_arch = "x86"))]
+    {
+        funos_abi::USER_SHARED_BASE_64
+    }
+}
+
+fn release_shared_record(record: &mut SharedMemoryRecord) {
+    if !record.in_use {
+        return;
+    }
+    let pages = record.memory.pages();
+    let mut index = 0usize;
+    while index < pages && index < MAX_SHARED_PAGES {
+        if record.frames[index] != 0 {
+            crate::memory::free_zeroed_pages(record.frames[index], 1);
+            record.frames[index] = 0;
+        }
+        index += 1;
+    }
+    record.memory = SharedMemory::empty();
+    record.released = false;
+    record.in_use = false;
+}
+
+fn maybe_release_shared_record(record: &mut SharedMemoryRecord) {
+    if record.in_use && record.released && record.memory.mappings() == 0 {
+        release_shared_record(record);
+    }
+}
+
+struct SharedMemoryRecord {
+    memory: SharedMemory,
+    frames: [u64; MAX_SHARED_PAGES],
+    released: bool,
+    in_use: bool,
+}
+
+impl SharedMemoryRecord {
+    const fn new() -> SharedMemoryRecord {
+        SharedMemoryRecord {
+            memory: SharedMemory::empty(),
+            frames: [0; MAX_SHARED_PAGES],
+            released: false,
+            in_use: false,
+        }
+    }
+}
 
 struct KernelState {
     objects: ObjectTable<MAX_OBJECTS>,
@@ -39,6 +99,8 @@ struct KernelState {
     notifications: [Notification<NOTIFICATION_WAITERS>; MAX_NOTIFICATIONS],
     notification_used: u32,
     process_objects: [Option<ObjectId>; MAX_PROCESSES],
+    shared_memory: [SharedMemoryRecord; MAX_SHARED_MEMORY],
+    process_shared: [Option<usize>; MAX_PROCESSES],
 }
 
 impl KernelState {
@@ -53,6 +115,8 @@ impl KernelState {
                 .map(|_| Notification::<NOTIFICATION_WAITERS>::new()),
             notification_used: 0,
             process_objects: [None; MAX_PROCESSES],
+            shared_memory: [(); MAX_SHARED_MEMORY].map(|_| SharedMemoryRecord::new()),
+            process_shared: [None; MAX_PROCESSES],
         }
     }
 
@@ -245,6 +309,155 @@ impl KernelState {
         Ok(code)
     }
 
+    fn create_shared_memory(&mut self, process: usize, pages: usize) -> SysResult<Handle> {
+        if pages == 0 || pages > MAX_SHARED_PAGES {
+            return Err(Error::InvalidArgument);
+        }
+        if self.processes.caps(process).is_none() {
+            return Err(Error::NotFound);
+        }
+        let mut slot = 0usize;
+        while slot < MAX_SHARED_MEMORY && self.shared_memory[slot].in_use {
+            slot += 1;
+        }
+        if slot == MAX_SHARED_MEMORY {
+            return Err(Error::OutOfMemory);
+        }
+        let mut frames = [0u64; MAX_SHARED_PAGES];
+        let mut allocated = 0usize;
+        while allocated < pages {
+            match crate::memory::alloc_zeroed_page() {
+                Some(frame) => frames[allocated] = frame,
+                None => {
+                    let mut index = 0usize;
+                    while index < allocated {
+                        crate::memory::free_zeroed_pages(frames[index], 1);
+                        index += 1;
+                    }
+                    return Err(Error::OutOfMemory);
+                }
+            }
+            allocated += 1;
+        }
+        let memory = match SharedMemory::new(pages) {
+            Ok(memory) => memory,
+            Err(error) => {
+                let mut index = 0usize;
+                while index < allocated {
+                    crate::memory::free_zeroed_pages(frames[index], 1);
+                    index += 1;
+                }
+                return Err(error);
+            }
+        };
+        let KernelState {
+            objects,
+            processes,
+            shared_memory,
+            ..
+        } = self;
+        shared_memory[slot] = SharedMemoryRecord {
+            memory,
+            frames,
+            released: false,
+            in_use: true,
+        };
+        let caps = match processes.caps_mut(process) {
+            Some(caps) => caps,
+            None => {
+                release_shared_record(&mut shared_memory[slot]);
+                return Err(Error::NotFound);
+            }
+        };
+        let result = caps.create(
+            objects,
+            ObjectKind::SharedMemory,
+            slot,
+            SHARED_MEMORY_RIGHTS,
+            Badge::NONE,
+        );
+        if result.is_err() {
+            release_shared_record(&mut shared_memory[slot]);
+        }
+        result
+    }
+
+    fn map_shared_memory(&mut self, process: usize, handle: Handle) -> SysResult<u64> {
+        let KernelState {
+            objects,
+            processes,
+            shared_memory,
+            process_shared,
+            ..
+        } = self;
+        let caps = processes.caps(process).ok_or(Error::NotFound)?;
+        let capability = caps.lookup(handle, Rights::MAP)?;
+        let info = objects.lookup(capability.object())?;
+        if info.kind() != ObjectKind::SharedMemory {
+            return Err(Error::InvalidHandle);
+        }
+        let slot = info.object();
+        if slot >= MAX_SHARED_MEMORY {
+            return Err(Error::Internal);
+        }
+        if process_shared.get(process).copied().flatten().is_some() {
+            return Err(Error::Busy);
+        }
+        let record = &mut shared_memory[slot];
+        if !record.in_use {
+            return Err(Error::NotFound);
+        }
+        let pages = record.memory.pages();
+        let frames = record.frames;
+        let writable = capability.rights().contains(Rights::WRITE);
+        if !crate::arch::map_user_shared_pages_current(&frames[..pages], writable) {
+            return Err(Error::OutOfMemory);
+        }
+        record.memory.attach()?;
+        *process_shared.get_mut(process).ok_or(Error::Internal)? = Some(slot);
+        Ok(shared_base())
+    }
+
+    fn detach_shared_mapping(&mut self, process: usize) {
+        let slot = match self.process_shared.get(process).copied().flatten() {
+            Some(slot) => slot,
+            None => return,
+        };
+        if let Some(record) = self.shared_memory.get_mut(slot) {
+            if record.in_use {
+                let _ = record.memory.detach();
+                maybe_release_shared_record(record);
+            }
+        }
+        if let Some(entry) = self.process_shared.get_mut(process) {
+            *entry = None;
+        }
+    }
+
+    fn release_shared_object(&mut self, slot: usize) {
+        if let Some(record) = self.shared_memory.get_mut(slot) {
+            if record.in_use {
+                record.released = true;
+                maybe_release_shared_record(record);
+            }
+        }
+    }
+
+    fn release_process_slot(&mut self, process: usize) -> bool {
+        self.detach_shared_mapping(process);
+        let KernelState {
+            processes,
+            objects,
+            process_objects,
+            ..
+        } = self;
+        let destroyed = processes.destroy(process, objects);
+        if let Some(slot) = process_objects.get_mut(process) {
+            *slot = None;
+        }
+        destroyed
+    }
+
     fn install_initial_caps(
         &mut self,
         parent: usize,
@@ -254,22 +467,26 @@ impl KernelState {
         if handles.iter().all(|handle| handle.is_none()) {
             return Ok(());
         }
-        if handles[0].is_none() || handles[1].is_none() {
+        if handles[0].is_none() {
             return Err(Error::InvalidArgument);
         }
         let first_handle = handles[0].ok_or(Error::InvalidArgument)?;
-        let second_handle = handles[1].ok_or(Error::InvalidArgument)?;
+        let second_handle = handles[1];
         let KernelState {
             objects, processes, ..
         } = self;
         let (first, second) = {
             let parent_caps = processes.caps(parent).ok_or(Error::NotFound)?;
             let first = parent_caps.lookup(first_handle, Rights::DUPLICATE)?;
-            let second = parent_caps.lookup(second_handle, Rights::DUPLICATE)?;
+            let second = match second_handle {
+                Some(handle) => Some(parent_caps.lookup(handle, Rights::DUPLICATE)?),
+                None => None,
+            };
             (first, second)
         };
         let child_caps = processes.caps_mut(child).ok_or(Error::NotFound)?;
-        for capability in [first, second] {
+        let mut capabilities = [Some(first), second];
+        for capability in capabilities.iter_mut().flatten() {
             // The shell delegates the same console endpoints to its own
             // children, so duplication remains allowed. Management and
             // transfer rights are not part of the bootstrap capability.
@@ -319,47 +536,49 @@ impl KernelState {
     }
 
     fn revoke_cap(&mut self, process: usize, handle: Handle) -> SysResult<()> {
-        let KernelState {
-            objects,
-            processes,
-            endpoints,
-            endpoint_used,
-            notifications,
-            notification_used,
-            process_objects,
-            ..
-        } = self;
+        let (object_id, kind, payload) = {
+            let KernelState {
+                objects, processes, ..
+            } = self;
+            let object_id = processes
+                .caps(process)
+                .ok_or(Error::NotFound)?
+                .lookup(handle, Rights::EMPTY)?
+                .object();
+            let info = objects.lookup(object_id)?;
+            (object_id, info.kind(), info.object())
+        };
+        {
+            let KernelState {
+                objects, processes, ..
+            } = self;
+            processes
+                .caps_mut(process)
+                .ok_or(Error::NotFound)?
+                .revoke(objects, handle)?;
+        }
 
-        let object_id = processes
-            .caps(process)
-            .ok_or(Error::NotFound)?
-            .lookup(handle, Rights::EMPTY)?
-            .object();
-        let info = objects.lookup(object_id)?;
-        let kind = info.kind();
-        let payload = info.object();
-
-        processes
-            .caps_mut(process)
-            .ok_or(Error::NotFound)?
-            .revoke(objects, handle)?;
-
-        if matches!(objects.lookup(object_id), Err(Error::StaleHandle)) {
+        if matches!(self.objects.lookup(object_id), Err(Error::StaleHandle)) {
             match kind {
                 ObjectKind::Endpoint if payload < MAX_ENDPOINTS => {
-                    endpoints[payload] = Endpoint::<ENDPOINT_QUEUE, ENDPOINT_WAITERS>::new();
-                    *endpoint_used &= !(1u32 << payload);
+                    self.endpoints[payload] = Endpoint::<ENDPOINT_QUEUE, ENDPOINT_WAITERS>::new();
+                    self.endpoint_used &= !(1u32 << payload);
                 }
                 ObjectKind::Notification if payload < MAX_NOTIFICATIONS => {
-                    notifications[payload] = Notification::<NOTIFICATION_WAITERS>::new();
-                    *notification_used &= !(1u32 << payload);
+                    self.notifications[payload] = Notification::<NOTIFICATION_WAITERS>::new();
+                    self.notification_used &= !(1u32 << payload);
                 }
                 ObjectKind::Process if payload < MAX_PROCESSES => {
-                    let exited = processes.exit_code(payload).is_some();
-                    process_objects[payload] = None;
-                    if exited {
-                        processes.destroy(payload, objects);
+                    let exited = self.processes.exit_code(payload).is_some();
+                    if let Some(slot) = self.process_objects.get_mut(payload) {
+                        *slot = None;
                     }
+                    if exited {
+                        self.release_process_slot(payload);
+                    }
+                }
+                ObjectKind::SharedMemory if payload < MAX_SHARED_MEMORY => {
+                    self.release_shared_object(payload);
                 }
                 _ => {}
             }
@@ -383,15 +602,35 @@ pub fn create_process() -> Option<usize> {
 pub fn destroy_process(process: usize) -> bool {
     let mut kernel = KERNEL.lock();
     match kernel.as_mut() {
-        Some(state) => {
-            let destroyed = state.processes.destroy(process, &mut state.objects);
-            if let Some(object) = state.process_objects.get_mut(process) {
-                *object = None;
-            }
-            destroyed
-        }
+        Some(state) => state.release_process_slot(process),
         None => false,
     }
+}
+
+pub fn create_shared_memory(process: usize, pages: usize) -> SysResult<Handle> {
+    let mut kernel = KERNEL.lock();
+    kernel
+        .as_mut()
+        .ok_or(Error::Internal)?
+        .create_shared_memory(process, pages)
+}
+
+pub fn map_shared_memory(process: usize, handle: Handle) -> SysResult<u64> {
+    let mut kernel = KERNEL.lock();
+    kernel
+        .as_mut()
+        .ok_or(Error::Internal)?
+        .map_shared_memory(process, handle)
+}
+
+pub fn detach_shared_mapping(process: usize) -> bool {
+    let mut kernel = KERNEL.lock();
+    let state = match kernel.as_mut() {
+        Some(state) => state,
+        None => return false,
+    };
+    state.detach_shared_mapping(process);
+    true
 }
 
 pub fn attach_process_object(parent: usize, child: usize) -> SysResult<Handle> {
@@ -424,10 +663,7 @@ pub fn mark_exited(process: usize, code: u32) -> bool {
         .map(|id| state.objects.lookup(id).is_ok())
         .unwrap_or(false);
     if !object_alive {
-        if let Some(slot) = state.process_objects.get_mut(process) {
-            *slot = None;
-        }
-        state.processes.destroy(process, &mut state.objects);
+        state.release_process_slot(process);
     }
     true
 }

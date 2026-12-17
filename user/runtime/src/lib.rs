@@ -14,6 +14,9 @@ pub const SYSCALL_ENDPOINT_RECV: u64 = 0x14;
 pub const SYSCALL_SPAWN: u64 = 0x15;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
+pub const SYSCALL_EXEC: u64 = 0x18;
+pub const SYSCALL_SHARED_CREATE: u64 = 0x19;
+pub const SYSCALL_SHARED_MAP: u64 = 0x1a;
 
 /// Error wire values used by polling loops.
 pub const ERROR_INVALID_ARGUMENT: i64 = -1;
@@ -23,6 +26,8 @@ pub const ERROR_WOULD_BLOCK: i64 = -8;
 /// spawned process has generation 1 in each slot, giving these fixed handles.
 pub const BOOTSTRAP_CAP0: u32 = 0x8001;
 pub const BOOTSTRAP_CAP1: u32 = 0x8002;
+
+pub const SHARED_TEST_MAGIC: u64 = 0x5348_4d31;
 
 pub const MSG_OUTPUT: u32 = 1;
 pub const MSG_INPUT: u32 = 2;
@@ -217,6 +222,31 @@ pub fn spawn(name: &[u8], cap0: u32, cap1: u32) -> SysResult<u32> {
         )
     };
     decode(value).map(|value| value as u32)
+}
+
+pub fn shared_create(pages: u32) -> SysResult<u32> {
+    let value = unsafe { syscall3(SYSCALL_SHARED_CREATE, pages as u64, 0, 0) };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn shared_map(handle: u32) -> SysResult<u64> {
+    let value = unsafe { syscall3(SYSCALL_SHARED_MAP, handle as u64, 0, 0) };
+    decode(value).map(|value| value)
+}
+
+pub fn exec(name: &[u8]) -> SysResult<()> {
+    if name.is_empty() || name.len() > 16 {
+        return Err(ERROR_INVALID_ARGUMENT);
+    }
+    let value = unsafe {
+        syscall3(
+            SYSCALL_EXEC,
+            name.as_ptr() as u64,
+            name.len() as u64,
+            0,
+        )
+    };
+    decode(value).map(|_| ())
 }
 
 pub fn wait(handle: u32) -> SysResult<u32> {

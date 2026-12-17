@@ -56,6 +56,8 @@ pub use arm64::load_user_image;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::map_user_shared_pages_current;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
@@ -172,4 +174,9 @@ pub use x86_64::{
 #[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
 pub fn load_user_image(_bytes: &[u8]) -> Option<(usize, u64)> {
     None
+}
+
+#[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
+pub(crate) fn map_user_shared_pages_current(_frames: &[u64], _writable: bool) -> bool {
+    false
 }

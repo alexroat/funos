@@ -47,6 +47,7 @@ INIT_IMAGE_ARM64 := out/arm64/init.elf
 CHILD_IMAGE_ARM64 := out/arm64/child.elf
 CONSOLE_IMAGE_ARM64 := out/arm64/console.elf
 SHELL_IMAGE_ARM64 := out/arm64/shell.elf
+SHARED_IMAGE_ARM64 := out/arm64/shared.elf
 INITRD_IMAGE_ARM64 := out/arm64/initrd.img
 
 ROOT := $(CURDIR)
@@ -199,7 +200,8 @@ $(TASK_SMOKE_RUN_TARGETS): task-smoke-%: task-smoke-build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-smoke \
 	        --smoke --expect "funos: capability self-test ok" \
 	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: process self-test ok" --expect "funos: task starting" \
+	        --expect "funos: process self-test ok" \
+	        --expect "funos: shared-memory self-test ok" --expect "funos: task starting" \
 	        --expect "funos-user: hello" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
@@ -301,7 +303,8 @@ $(TASK_IPC_SMOKE_RUN_TARGETS): task-ipc-smoke-%: task-ipc-smoke-build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-ipc-smoke \
 	        --smoke --expect "funos: capability self-test ok" \
 	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: process self-test ok" --expect "funos: task starting" \
+	        --expect "funos: process self-test ok" \
+	        --expect "funos: shared-memory self-test ok" --expect "funos: task starting" \
 	        --expect "funos-user: ipc ok" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
@@ -356,10 +359,23 @@ $(SHELL_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
 	        --target-dir $(ROOT)/target/build/user-shell-arm64; \
 	    cp $(ROOT)/target/build/user-shell-arm64/arm64-funos/release/funos-shell $(ROOT)/out/arm64/shell.elf
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) tools/make_initrd.py
+$(SHARED_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+                    user/runtime/Cargo.toml user/runtime/src/lib.rs \
+                    user/shared/Cargo.toml user/shared/src/main.rs
+	@mkdir -p out/arm64 target/build/user-shared-arm64
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    cd $(ROOT)/user/shared && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	        --target-dir $(ROOT)/target/build/user-shared-arm64; \
+	    cp $(ROOT)/target/build/user-shared-arm64/arm64-funos/release/funos-shared $(ROOT)/out/arm64/shared.elf
+
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
-	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf
+	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
+	        shared=$(ROOT)/out/arm64/shared.elf
 
 init-smoke: init-smoke-arm64
 
@@ -379,8 +395,10 @@ init-smoke-arm64: init-smoke-build-arm64
 	        --smoke --initrd out/arm64/initrd.img \
 	        --expect "funos: capability self-test ok" \
 	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: process self-test ok" --expect "funos: init starting" \
-	        --expect "funos-init: hello" --expect "funos-init: spawned child" \
+	        --expect "funos: process self-test ok" \
+	        --expect "funos: shared-memory self-test ok" --expect "funos: init starting" \
+	        --expect "funos-init: hello" --expect "funos-init: shared memory ok" \
+	        --expect "funos-init: spawned child" \
 	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
 	        --expect "funos: task exit code=7" \
 	        --expect "funos-init: services started" \

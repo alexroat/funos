@@ -9,9 +9,10 @@
 
 use funos_runtime as rt;
 
-static HELP: &[u8] = b"commands: help, echo <text>, run <image>, exit\n";
+static HELP: &[u8] = b"commands: help, echo <text>, run <image>, exec <image>, exit\n";
 static UNKNOWN: &[u8] = b"unknown command\n";
 static BAD_NAME: &[u8] = b"bad image name\n";
+static EXEC_FAILED: &[u8] = b"exec failed\n";
 static SPAWN_FAILED: &[u8] = b"spawn failed\n";
 static WAIT_FAILED: &[u8] = b"wait failed\n";
 
@@ -115,6 +116,12 @@ fn execute(line: &[u8]) {
         send_output(b"\n");
     } else if let Some(name) = line.strip_prefix(b"run ") {
         run_image(name);
+    } else if let Some(name) = line.strip_prefix(b"exec ") {
+        if name.is_empty() || name.len() > 16 {
+            send_output(BAD_NAME);
+        } else if rt::exec(name).is_err() {
+            send_output(EXEC_FAILED);
+        }
     } else if line == b"exit" {
         send_output(b"funos-shell: bye\n");
         rt::exit(42);

@@ -20,6 +20,8 @@ use funos_kernel_core::alloc::MAX_PHYS_BYTES;
 
 #[cfg(feature = "user-smoke")]
 use funos_abi::{user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64};
+#[cfg(feature = "task-smoke")]
+use funos_abi::{user_shared_page_64, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX};
 
 const PAGE_SIZE_U64: u64 = 4096;
 const TWO_MIB: u64 = 2 * 1024 * 1024;
@@ -552,55 +554,92 @@ impl UserAddressSpace {
     /// Map one 4 KiB user page. Guard pages, non-user addresses, overlapping
     /// mappings, and non-page-aligned arguments are rejected.
     pub fn map_page(&mut self, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
-        if vaddr < USER_SPACE_BASE_64
-            || vaddr >= USER_SPACE_END_64
-            || vaddr % USER_PAGE_SIZE != 0
-            || paddr % USER_PAGE_SIZE != 0
-            || paddr >= MAX_PHYS_BYTES
-            || user_guard_page_64(vaddr)
-        {
-            return false;
-        }
-        if ((vaddr >> 39) & 0x1ff) as usize != USER_L0_INDEX {
-            return false;
-        }
-        let l1_index = ((vaddr >> 30) & 0x1ff) as usize;
-        let l2_index = ((vaddr >> 21) & 0x1ff) as usize;
-        let l3_index = ((vaddr >> 12) & 0x1ff) as usize;
-
-        let mut table = self.root;
-        let indices = [USER_L0_INDEX, l1_index, l2_index];
-        let mut depth = 0usize;
-        while depth < indices.len() {
-            match next_user_table(table, indices[depth]) {
-                Some(next) => {
-                    table = next;
-                    depth += 1;
-                }
-                None => return false,
-            }
-        }
-        if read_entry(table, l3_index) & DESC_PAGE != 0 {
-            return false;
-        }
-        let mut flags = DESC_PAGE | ATTR_NORMAL | SH_INNER | AF | PXN;
-        if writable {
-            flags |= AP_USER_RW;
-        } else {
-            flags |= AP_USER_RO;
-        }
-        if executable {
-            // EL0 execute permission; kernel execute is already disabled by PXN.
-        } else {
-            flags |= UXN;
-        }
-        write_entry(table, l3_index, paddr | flags);
-        true
+        map_page_in_root(self.root, vaddr, paddr, writable, executable)
     }
 
     pub fn page_present(&self, vaddr: u64) -> bool {
         user_page_present(self.root, vaddr)
     }
+}
+
+#[cfg(feature = "user-smoke")]
+fn map_page_in_root(root: u64, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
+    if vaddr < USER_SPACE_BASE_64
+        || vaddr >= USER_SPACE_END_64
+        || vaddr % USER_PAGE_SIZE != 0
+        || paddr % USER_PAGE_SIZE != 0
+        || paddr >= MAX_PHYS_BYTES
+        || user_guard_page_64(vaddr)
+    {
+        return false;
+    }
+    if ((vaddr >> 39) & 0x1ff) as usize != USER_L0_INDEX {
+        return false;
+    }
+    let l1_index = ((vaddr >> 30) & 0x1ff) as usize;
+    let l2_index = ((vaddr >> 21) & 0x1ff) as usize;
+    let l3_index = ((vaddr >> 12) & 0x1ff) as usize;
+
+    let mut table = root;
+    let indices = [USER_L0_INDEX, l1_index, l2_index];
+    let mut depth = 0usize;
+    while depth < indices.len() {
+        match next_user_table(table, indices[depth]) {
+            Some(next) => {
+                table = next;
+                depth += 1;
+            }
+            None => return false,
+        }
+    }
+    if read_entry(table, l3_index) & DESC_PAGE != 0 {
+        return false;
+    }
+    let mut flags = DESC_PAGE | ATTR_NORMAL | SH_INNER | AF | PXN;
+    if writable {
+        flags |= AP_USER_RW;
+    } else {
+        flags |= AP_USER_RO;
+    }
+    if executable {
+        // EL0 execute permission; kernel execute is already disabled by PXN.
+    } else {
+        flags |= UXN;
+    }
+    write_entry(table, l3_index, paddr | flags);
+    true
+}
+
+/// Map a shared-memory object's frames into the current user address space at
+/// the fixed shared window. Page tables are allocated as needed; the frames
+/// themselves remain owned by the SharedMemory record and are skipped by
+/// private-tree teardown.
+#[cfg(feature = "task-smoke")]
+pub(crate) fn map_user_shared_pages_current(frames: &[u64], writable: bool) -> bool {
+    if frames.is_empty() || frames.len() > USER_SHARED_PAGES_MAX as usize {
+        return false;
+    }
+    let root = current_root();
+    let mut index = 0usize;
+    while index < frames.len() {
+        let vaddr = USER_SHARED_BASE_64 + (index as u64) * USER_PAGE_SIZE;
+        if !map_page_in_root(root, vaddr, frames[index], writable, false) {
+            return false;
+        }
+        index += 1;
+    }
+    // SAFETY: a mapping was added to the active user address space; flush the
+    // local TLB so the new translation is visible immediately.
+    unsafe {
+        asm!(
+            "dsb ish",
+            "tlbi vmalle1",
+            "dsb sy",
+            "isb",
+            options(nostack, preserves_flags),
+        );
+    }
+    true
 }
 
 #[cfg(feature = "user-smoke")]
@@ -888,7 +927,11 @@ pub(crate) fn destroy_user_address_space(root: usize) {
                         let mut l3_index = 0usize;
                         while l3_index < ENTRIES_PER_TABLE {
                             let leaf = read_entry(l3, l3_index);
-                            if leaf & DESC_PAGE == DESC_PAGE {
+                            let vaddr = ((USER_L0_INDEX as u64) << 39)
+                                | ((l1_index as u64) << 30)
+                                | ((l2_index as u64) << 21)
+                                | ((l3_index as u64) << 12);
+                            if leaf & DESC_PAGE == DESC_PAGE && !user_shared_page_64(vaddr) {
                                 release_frame(leaf & ADDRESS_MASK);
                             }
                             l3_index += 1;

@@ -216,6 +216,13 @@ pub struct SharedMemory {
 }
 
 impl SharedMemory {
+    pub const fn empty() -> SharedMemory {
+        SharedMemory {
+            pages: 0,
+            mappings: 0,
+        }
+    }
+
     pub fn new(pages: usize) -> SysResult<SharedMemory> {
         if pages == 0 {
             return Err(Error::InvalidArgument);

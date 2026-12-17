@@ -31,11 +31,36 @@ pub const USER_CODE_64: u64 = USER_SPACE_BASE_64 + USER_CODE_OFFSET;
 /// Test-loader code address on 32-bit targets.
 pub const USER_CODE_32: u64 = USER_SPACE_BASE_32 + USER_CODE_OFFSET;
 
+/// Fixed user virtual offset of the M3 shared-memory window (512 MiB above
+/// the process window base). It is disjoint from the one-page ELF code area and
+/// the stack at the top of the window.
+pub const USER_SHARED_OFFSET: u64 = 1 << 29;
+/// Shared-memory window base on 64-bit targets.
+pub const USER_SHARED_BASE_64: u64 = USER_SPACE_BASE_64 + USER_SHARED_OFFSET;
+/// Shared-memory window base on 32-bit targets.
+pub const USER_SHARED_BASE_32: u64 = USER_SPACE_BASE_32 + USER_SHARED_OFFSET;
+/// Maximum pages in one M3 shared-memory object.
+pub const USER_SHARED_PAGES_MAX: u64 = 4;
+
 /// Top of the usable 64-bit user stack. This is the start of the top guard
 /// page; mapped stack pages lie immediately below it.
 pub const USER_STACK_TOP_64: u64 = USER_SPACE_END_64 - USER_PAGE_SIZE;
 /// Top of the usable 32-bit user stack (0xFFFF_F000).
 pub const USER_STACK_TOP_32: u64 = USER_SPACE_END_32 - USER_PAGE_SIZE;
+
+/// Whether a 64-bit address is in the fixed shared-memory window.
+pub const fn user_shared_page_64(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page >= USER_SHARED_BASE_64
+        && page < USER_SHARED_BASE_64 + USER_SHARED_PAGES_MAX * USER_PAGE_SIZE
+}
+
+/// Whether a 32-bit address is in the fixed shared-memory window.
+pub const fn user_shared_page_32(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page >= USER_SHARED_BASE_32
+        && page < USER_SHARED_BASE_32 + USER_SHARED_PAGES_MAX * USER_PAGE_SIZE
+}
 
 /// Whether `address` falls in a 64-bit user-window guard page.
 pub const fn user_guard_page_64(address: u64) -> bool {
@@ -93,6 +118,20 @@ mod tests {
             assert!(guard(base));
             assert!(guard(end - USER_PAGE_SIZE));
         }
+    }
+
+    #[test]
+    fn shared_window_is_inside_the_user_window_and_disjoint() {
+        assert_eq!(USER_SHARED_BASE_64 - USER_SPACE_BASE_64, USER_SHARED_OFFSET);
+        assert!(user_shared_page_64(USER_SHARED_BASE_64));
+        assert!(user_shared_page_64(
+            USER_SHARED_BASE_64 + (USER_SHARED_PAGES_MAX - 1) * USER_PAGE_SIZE + 123
+        ));
+        assert!(!user_shared_page_64(USER_SHARED_BASE_64 - 4096));
+        assert!(!user_shared_page_64(
+            USER_SHARED_BASE_64 + USER_SHARED_PAGES_MAX * USER_PAGE_SIZE
+        ));
+        assert!(user_shared_page_32(USER_SHARED_BASE_32));
     }
 
     #[test]

@@ -188,9 +188,11 @@ exit-status/`Process` objects, spawn-by-name from the initrd, and nonblocking
 wait. M3.3b3/M3.4a adds a shared no_std runtime, polled serial input, bootstrap
 capability transfer on spawn, a separate user-space console service, and a
 native serial shell with line editing and initrd child execution. M3.3b2b adds
-arm64 in-place exec with capability preservation and old-tree teardown;
-service restart, process-owned address spaces, and blocking/shared-memory IPC
-remain open.
+arm64 in-place exec with capability preservation and old-tree teardown. M3.2c3a
+adds frame-owned SharedMemory objects, fixed-window create/map syscalls, mapping
+lifetime, shared-window teardown skipping, and a cross-process
+init/shared-child magic test. Blocking IPC, further shared-mapping policy,
+service restart, and process-owned address spaces remain open.
 
 ## Multicore model
 
@@ -450,3 +452,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0021: native runtime, user-space console service, bootstrap capability
   transfer, and the serial shell.
 - ADR-0022: in-place `exec` preserving process/capability/thread identity.
+- ADR-0023: frame-owned SharedMemory objects, fixed mappings, and lifetime.

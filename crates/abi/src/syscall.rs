@@ -24,6 +24,8 @@ pub const SYSCALL_SPAWN: u32 = 0x15;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
+pub const SYSCALL_SHARED_CREATE: u32 = 0x19;
+pub const SYSCALL_SHARED_MAP: u32 = 0x1a;
 pub const SYSCALL_NOTIFICATION_CREATE: u32 = 0x20;
 pub const SYSCALL_NOTIFICATION_SIGNAL: u32 = 0x21;
 pub const SYSCALL_NOTIFICATION_WAIT: u32 = 0x22;
@@ -51,6 +53,8 @@ mod tests {
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,
+            SYSCALL_SHARED_CREATE,
+            SYSCALL_SHARED_MAP,
             SYSCALL_NOTIFICATION_CREATE,
             SYSCALL_NOTIFICATION_SIGNAL,
             SYSCALL_NOTIFICATION_WAIT,
