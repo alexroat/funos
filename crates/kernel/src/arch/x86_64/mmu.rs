@@ -454,6 +454,11 @@ fn user_page_present(root: u64, vaddr: u64) -> bool {
     leaf & PTE_PRESENT != 0 && leaf & PTE_USER != 0
 }
 
+#[cfg(feature = "smp-sched-smoke")]
+pub(crate) fn tlb_current_root() -> usize {
+    current_root() as usize
+}
+
 #[cfg(feature = "user-smoke")]
 fn current_root() -> u64 {
     let root: u64;
@@ -528,10 +533,10 @@ pub(crate) fn unmap_user_page(root: usize, vaddr: usize) -> bool {
 
 /// Invalidate the local TLB for a modified mapping. M2 is single-CPU; the
 /// cross-CPU IPI part of a real shootdown belongs to the M3.5 SMP gate.
-#[cfg(feature = "task-tlb-smoke")]
-pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) {
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) -> bool {
     if length == 0 || current_root() != root as u64 {
-        return;
+        return false;
     }
     let mut va = vaddr & !(USER_PAGE_SIZE as usize - 1);
     let end = va.saturating_add(length);
@@ -542,6 +547,7 @@ pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) {
         }
         va += USER_PAGE_SIZE as usize;
     }
+    true
 }
 
 #[cfg(all(feature = "user-smoke", feature = "task-smoke"))]

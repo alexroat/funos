@@ -36,6 +36,37 @@ pub fn send_reschedule_ipi(target: usize) -> bool {
     true
 }
 
+/// Post and send a TLB-shootdown IPI to one CPU.
+pub fn send_tlb_shootdown_ipi(target: usize) -> bool {
+    let cpu = match CpuId::new(target as u8) {
+        Some(cpu) => cpu,
+        None => return false,
+    };
+    if !PENDING.post(cpu, IpiKind::TlbShootdown) {
+        return false;
+    }
+    crate::arch::send_reschedule_ipi(target);
+    true
+}
+
+/// Poll a pending TLB IPI for the executing CPU; used while waiting for the
+/// shootdown lock with interrupts possibly masked.
+pub fn poll_tlb_ipi() {
+    let index = match crate::percpu::current_index() {
+        Some(index) => index,
+        None => return,
+    };
+    let cpu = match CpuId::new(index as u8) {
+        Some(cpu) => cpu,
+        None => return,
+    };
+    if PENDING.is_pending(cpu, IpiKind::TlbShootdown)
+        && PENDING.take_kind(cpu, IpiKind::TlbShootdown)
+    {
+        crate::tlb::handle_target();
+    }
+}
+
 /// Handle an SGI on the executing CPU and return the trap frame to resume.
 #[cfg(any(
     target_arch = "aarch64",
@@ -53,6 +84,9 @@ pub fn handle_ipi(frame: usize) -> usize {
         None => return frame,
     };
     let mask = PENDING.take(cpu);
+    if mask & IpiKind::TlbShootdown.mask() != 0 {
+        crate::tlb::handle_target();
+    }
     if mask & IpiKind::Reschedule.mask() != 0 {
         RESCHEDULE_COUNT.fetch_add(1, Ordering::AcqRel);
         return crate::sched::reschedule_cpu(index, frame);

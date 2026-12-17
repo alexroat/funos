@@ -48,6 +48,8 @@ SMP_SMOKE_RUN_TARGETS := $(addprefix smp-smoke-,$(SMP_SMOKE_TARGETS))
 SMP_SCHED_SMOKE_TARGETS := arm64 x86_64 x86_32 arm32
 SMP_SCHED_SMOKE_BUILD_TARGETS := $(addprefix smp-sched-smoke-build-,$(SMP_SCHED_SMOKE_TARGETS))
 SMP_SCHED_SMOKE_RUN_TARGETS := $(addprefix smp-sched-smoke-,$(SMP_SCHED_SMOKE_TARGETS))
+SMP_TLB_SMOKE_TARGETS := arm64 x86_64 x86_32
+SMP_TLB_SMOKE_RUN_TARGETS := $(addprefix smp-tlb-smoke-,$(SMP_TLB_SMOKE_TARGETS))
 INIT_IMAGE_ARM64 := out/arm64/init.elf
 CHILD_IMAGE_ARM64 := out/arm64/child.elf
 CONSOLE_IMAGE_ARM64 := out/arm64/console.elf
@@ -67,7 +69,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -319,6 +321,22 @@ smp-smoke: $(SMP_SMOKE_RUN_TARGETS)
 
 smp-sched-smoke: $(SMP_SCHED_SMOKE_RUN_TARGETS)
 
+smp-tlb-smoke: $(SMP_TLB_SMOKE_RUN_TARGETS)
+
+$(SMP_TLB_SMOKE_RUN_TARGETS): smp-tlb-smoke-%: task-tlb-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-tlb-smoke \
+	        --smoke --smp 2 --timeout 20 --expect "funos: task tlb starting" \
+	        --expect "funos-user: timer loop" --expect "funos: tlb shootdown" \
+	        --expect "funos: tlb fault observed" --expect "funos: task fault terminated" \
+	        --expect "funos: task idle" \
+	        --require-regex '(?s)funos: tlb shootdown.*funos: tlb fault observed.*funos: task fault terminated.*funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-tlb-smoke \
+	        --smoke --smp 4 --timeout 20 --expect "funos: task tlb starting" \
+	        --expect "funos-user: timer loop" --expect "funos: tlb shootdown" \
+	        --expect "funos: tlb fault observed" --expect "funos: task fault terminated" \
+	        --expect "funos: task idle" \
+	        --require-regex '(?s)funos: tlb shootdown.*funos: tlb fault observed.*funos: task fault terminated.*funos: task idle ticks=[0-9]+'
+
 $(SMP_SCHED_SMOKE_BUILD_TARGETS): smp-sched-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
@@ -335,12 +353,13 @@ $(SMP_SCHED_SMOKE_RUN_TARGETS): smp-sched-smoke-%: smp-sched-smoke-build-%
 	        --smoke --smp 2 --timeout 15 \
 	        --expect "funos: smp sched starting" --expect "funos: cpu 1 sched worker" \
 	        --expect "funos: smp sched ok" --expect "funos: smp ipi=1" \
-	        --expect "funos: cpu 1 timer ok" --expect "funos: smp online=2"
+	        --expect "funos: cpu 1 timer ok" --expect "funos: smp online=2" \
+	        --expect "funos: smp tlb ok"
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-sched-smoke \
 	        --smoke --smp 4 --timeout 15 \
 	        --expect "funos: cpu 3 sched worker" --expect "funos: smp sched ok" \
 	        --expect "funos: smp ipi=3" --expect "funos: cpu 3 timer ok" \
-	        --expect "funos: smp online=4"
+	        --expect "funos: smp online=4" --expect "funos: smp tlb ok"
 
 
 ap-smoke: ap-smoke-arm64 ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32
@@ -648,7 +667,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

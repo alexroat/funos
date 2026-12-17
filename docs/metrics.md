@@ -579,6 +579,19 @@ Observed markers (QEMU/TCG, one vCPU):
 - Remaining: per-AP x86 TSS/user mode, TLB shootdown, scheduler lock split,
   parallel loader/exec/exit and IRQ/TLB stress.
 
+## M3.5f1 cross-core TLB shootdown evidence (2026-12-18)
+
+- `make smp-sched-smoke`: all four targets report
+  `acks=matched=online` at 2/4 vCPUs; the async self-test acks every CPU and
+  the match mask confirms the local flush ran.
+- `make smp-tlb-smoke`: real user-stack unmapping/fault with 2 and 4 vCPUs on
+  arm64, x86_64, and x86_32; every run reports `acks=online` and `matched=1`.
+- `make task-tlb-smoke` remains green on all four targets at one vCPU.
+- Host tests remain 94 (23 ABI + 71 kernel-core).
+- `make ci`: exit 0 in 73 s (incremental full run), no warnings.
+- Open: arm32 four-vCPU user-task TLB stress exposes a per-CPU mapping/context
+  bug; the arm32 kernel-root self-test passes.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

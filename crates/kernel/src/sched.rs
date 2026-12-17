@@ -33,7 +33,13 @@ type KernelScheduler = SmpScheduler<KERNEL_THREADS, MAX_CPUS>;
 static SCHEDULER: IrqLock<KernelScheduler> = IrqLock::new(SmpScheduler::new());
 
 fn current_cpu() -> usize {
-    crate::percpu::current_index().unwrap_or(0)
+    match crate::percpu::current_index() {
+        Some(cpu) => cpu,
+        None => {
+            crate::console::print(format_args!("funos: CPU not in topology\n"));
+            crate::arch::halt_forever()
+        }
+    }
 }
 
 fn kick_cpu(cpu: usize) {
@@ -424,7 +430,9 @@ pub fn reschedule_cpu(cpu: usize, context: usize) -> usize {
 }
 
 fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {
-    let (next_context, released) = {
+    #[cfg(feature = "task-tlb-smoke")]
+    let mut shootdown_root = None;
+    let released = {
         let mut scheduler = SCHEDULER.lock();
         let released = scheduler.reclaim_one_dead();
         if count_tick {
@@ -432,26 +440,42 @@ fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {
             #[cfg(feature = "task-tlb-smoke")]
             if let Some(current) = scheduler.current(cpu) {
                 if let Some(root) = scheduler.address_space(current) {
-                    crate::tlb_test::after_tick(root);
+                    shootdown_root = Some(root);
                 }
             }
         }
+        released
+    };
+    // Shoot down while the current thread's address space is still active.
+    // `preempt`/`activate` below may switch to another root, so doing this
+    // after activation could skip the local invalidation on this CPU.
+    #[cfg(feature = "task-tlb-smoke")]
+    if let Some(root) = shootdown_root {
+        crate::tlb_test::after_tick(root);
+    }
+    let next_context = {
+        let mut scheduler = SCHEDULER.lock();
         let next = match scheduler.preempt(cpu, context) {
             Some(id) => id,
             None => crate::arch::halt_forever(),
         };
         #[cfg(feature = "task-smoke")]
         activate(&scheduler, next);
-        let next_context = match scheduler.context(next) {
+        match scheduler.context(next) {
             Some(context) => context,
             None => crate::arch::halt_forever(),
-        };
-        (next_context, released)
+        }
     };
     if let Some(resources) = released {
         release_thread_resources(resources);
     }
     next_context
+}
+
+/// Cross-core TLB shootdown wrapper used by the unmap/test paths.
+#[cfg(feature = "sched-smoke")]
+pub fn tlb_shootdown(root: usize, vaddr: usize, length: usize) -> crate::tlb::ShootdownStats {
+    crate::tlb::shootdown(root, vaddr, length)
 }
 
 pub fn ticks() -> u64 {
@@ -637,6 +661,10 @@ extern "C" fn smp_idle(_arg: usize) {
 ))]
 pub fn run_smp_sched_smoke() -> ! {
     crate::arch::sched_prepare();
+    if !crate::tlb::self_test() {
+        panic!("smp-sched: cross-core TLB self-test failed");
+    }
+    crate::console::print(format_args!("funos: smp tlb ok\n"));
     crate::console::print(format_args!("funos: smp sched starting\n"));
     let target = crate::percpu::online_count().saturating_sub(1);
     AP_WORKER_TARGET.store(target, Ordering::Release);

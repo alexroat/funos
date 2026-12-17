@@ -638,6 +638,11 @@ fn user_page_present(root: u32, vaddr: u64) -> bool {
     leaf & DESC_SMALL_PAGE != 0 && (ap_bits(leaf, true) & 0b010) != 0
 }
 
+#[cfg(feature = "smp-sched-smoke")]
+pub(crate) fn tlb_current_root() -> usize {
+    current_root() as usize
+}
+
 #[cfg(feature = "user-smoke")]
 fn current_root() -> u32 {
     let root: u32;
@@ -710,28 +715,21 @@ pub(crate) fn unmap_user_page(root: usize, vaddr: usize) -> bool {
 
 /// Invalidate the local TLB for a modified mapping. M2 is single-CPU; the
 /// cross-CPU IPI part of a real shootdown belongs to the M3.5 SMP gate.
-#[cfg(feature = "task-tlb-smoke")]
-pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) {
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn tlb_shootdown(root: usize, _vaddr: usize, length: usize) -> bool {
     if length == 0 || current_root() != root as u32 {
-        return;
+        return false;
     }
-    let mut va = (vaddr & !(USER_PAGE_SIZE as usize - 1)) as u32;
-    let pages = (length + USER_PAGE_SIZE as usize - 1) / USER_PAGE_SIZE as usize;
-    // SAFETY: page tables were modified by the caller; TLBIMVA invalidates the
-    // local unified TLB entry for each page.
+    // SAFETY: page tables were modified by the caller. A full unified-TLB
+    // invalidation is used because the M2 user mappings are global/ASID-0 and
+    // per-page TLBIMVA does not reliably remove those entries on ARMv7.
     unsafe {
         asm!("dsb", options(nostack));
-        for _ in 0..pages {
-            asm!(
-                "mcr p15, 0, {0}, c8, c7, 1",
-                in(reg) va,
-                options(nostack, preserves_flags),
-            );
-            va = va.wrapping_add(USER_PAGE_SIZE as u32);
-        }
+        invalidate_tlb();
         asm!("dsb", options(nostack));
         asm!("isb", options(nostack));
     }
+    true
 }
 
 #[cfg(all(feature = "user-smoke", feature = "task-smoke"))]

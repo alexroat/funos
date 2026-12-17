@@ -695,6 +695,11 @@ fn user_page_present(root: u64, vaddr: u64) -> bool {
     leaf & DESC_PAGE == DESC_PAGE && leaf & AF != 0 && leaf & (1 << 6) != 0
 }
 
+#[cfg(feature = "smp-sched-smoke")]
+pub(crate) fn tlb_current_root() -> usize {
+    current_root() as usize
+}
+
 #[cfg(feature = "user-smoke")]
 fn current_root() -> u64 {
     let root: u64;
@@ -774,10 +779,10 @@ pub(crate) fn unmap_user_page(root: usize, vaddr: usize) -> bool {
 
 /// Invalidate the local TLB for a modified mapping. M2 is single-CPU; the
 /// cross-CPU IPI part of a real shootdown belongs to the M3.5 SMP gate.
-#[cfg(feature = "task-tlb-smoke")]
-pub(crate) fn tlb_shootdown(root: usize, _vaddr: usize, _length: usize) {
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn tlb_shootdown(root: usize, _vaddr: usize, _length: usize) -> bool {
     if current_root() != root as u64 {
-        return;
+        return false;
     }
     // SAFETY: the page tables were modified by the caller and the target root
     // is the active one. A full local flush is conservative and correct for the
@@ -791,6 +796,7 @@ pub(crate) fn tlb_shootdown(root: usize, _vaddr: usize, _length: usize) {
             options(nostack, preserves_flags),
         );
     }
+    true
 }
 
 #[cfg(all(feature = "user-smoke", feature = "task-smoke"))]

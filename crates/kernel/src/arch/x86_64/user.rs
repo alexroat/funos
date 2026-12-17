@@ -100,14 +100,16 @@ extern "C" {
         not(feature = "user-fault-smoke"),
         not(feature = "task-guard-smoke"),
         not(feature = "task-badptr-smoke"),
-        not(feature = "task-timer-smoke")
+        not(feature = "task-timer-smoke"),
+        not(feature = "task-tlb-smoke")
     ))]
     static funos_user_smoke_start: u8;
     #[cfg(all(
         not(feature = "user-fault-smoke"),
         not(feature = "task-guard-smoke"),
         not(feature = "task-badptr-smoke"),
-        not(feature = "task-timer-smoke")
+        not(feature = "task-timer-smoke"),
+        not(feature = "task-tlb-smoke")
     ))]
     static funos_user_smoke_end: u8;
     #[cfg(all(
@@ -134,6 +136,10 @@ extern "C" {
     static funos_user_timer_start: u8;
     #[cfg(feature = "task-timer-smoke")]
     static funos_user_timer_end: u8;
+    #[cfg(feature = "task-tlb-smoke")]
+    static funos_user_tlb_start: u8;
+    #[cfg(feature = "task-tlb-smoke")]
+    static funos_user_tlb_end: u8;
 }
 
 #[repr(C)]
@@ -519,7 +525,8 @@ pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
     not(feature = "user-fault-smoke"),
     not(feature = "task-guard-smoke"),
     not(feature = "task-badptr-smoke"),
-    not(feature = "task-timer-smoke")
+    not(feature = "task-timer-smoke"),
+    not(feature = "task-tlb-smoke")
 ))]
 fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled hello payload within .rodata.
@@ -564,6 +571,17 @@ fn payload_bounds() -> (usize, usize) {
         (
             core::ptr::addr_of!(funos_user_badptr_start) as usize,
             core::ptr::addr_of!(funos_user_badptr_end) as usize,
+        )
+    }
+}
+
+#[cfg(feature = "task-tlb-smoke")]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled infinite TLB-loop payload.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_tlb_start) as usize,
+            core::ptr::addr_of!(funos_user_tlb_end) as usize,
         )
     }
 }
@@ -684,7 +702,10 @@ pub fn run_task_stress_smoke() {
 pub fn run_task_tlb_smoke() {
     let aspace = build_user_address_space().expect("failed to build tlb task image");
     crate::arch::sched_prepare();
-    crate::tlb_test::arm((USER_STACK_TOP_64 - USER_PAGE_SIZE) as usize);
+    crate::tlb_test::arm(
+        aspace.root() as usize,
+        (USER_STACK_TOP_64 - USER_PAGE_SIZE) as usize,
+    );
     if crate::sched::create_task_idle_thread().is_none() {
         panic!("failed to create task idle thread");
     }

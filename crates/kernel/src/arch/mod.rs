@@ -16,12 +16,16 @@ mod arm_serial;
 
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub(crate) use arm32::mmu::destroy_user_address_space;
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "arm"))]
+pub(crate) use arm32::mmu::tlb_current_root;
+#[cfg(all(feature = "sched-smoke", target_arch = "arm"))]
+pub(crate) use arm32::mmu::tlb_shootdown;
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "arm"))]
+pub(crate) use arm32::mmu::unmap_user_page;
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub(crate) use arm32::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
-#[cfg(all(feature = "task-tlb-smoke", target_arch = "arm"))]
-pub(crate) use arm32::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "sched-smoke", target_arch = "arm"))]
 pub use arm32::run_sched_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "arm"))]
@@ -63,12 +67,16 @@ pub use arm64::load_user_image;
 pub(crate) use arm64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::map_user_shared_pages_current;
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::tlb_current_root;
+#[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::tlb_shootdown;
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::unmap_user_page;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
-#[cfg(all(feature = "task-tlb-smoke", target_arch = "aarch64"))]
-pub(crate) use arm64::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "init-smoke", target_arch = "aarch64"))]
 pub use arm64::run_init_smoke;
 #[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
@@ -110,12 +118,16 @@ pub use arm64::{
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub(crate) use x86_32::mmu::destroy_user_address_space;
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "x86"))]
+pub(crate) use x86_32::mmu::tlb_current_root;
+#[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
+pub(crate) use x86_32::mmu::tlb_shootdown;
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "x86"))]
+pub(crate) use x86_32::mmu::unmap_user_page;
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub(crate) use x86_32::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
-#[cfg(all(feature = "task-tlb-smoke", target_arch = "x86"))]
-pub(crate) use x86_32::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
 pub use x86_32::run_sched_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86"))]
@@ -153,12 +165,16 @@ pub use x86_32::{
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::destroy_user_address_space;
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::tlb_current_root;
+#[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::tlb_shootdown;
+#[cfg(all(feature = "task-tlb-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::unmap_user_page;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
-#[cfg(all(feature = "task-tlb-smoke", target_arch = "x86_64"))]
-pub(crate) use x86_64::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_sched_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86_64"))]

@@ -445,3 +445,20 @@ funos_user_ipc_msg:
     .ascii "funos-user: ipc ok\n"
 .global funos_user_ipc_end
 funos_user_ipc_end:
+
+.section .rodata.user_tlb, "a"
+.global funos_user_tlb_start
+funos_user_tlb_start:
+    sub x19, sp, #4096
+    adr x1, funos_user_tlb_msg
+    mov w2, #23
+    mov w0, #1
+    mov x8, #1
+    svc #0
+1:
+    str xzr, [x19]
+    b 1b
+funos_user_tlb_msg:
+    .ascii "funos-user: timer loop\n"
+.global funos_user_tlb_end
+funos_user_tlb_end:

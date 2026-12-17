@@ -167,7 +167,13 @@ pub fn sched_build_context(
 /// Program per-thread ring-3 entry state before the next frame is restored.
 #[cfg(feature = "task-smoke")]
 pub fn sched_activate(address_space: usize, stack_top: u64) {
-    user::set_tss_rsp0(stack_top);
+    // TSS.RSP0 is only consumed on a ring-3->ring-0 transition. Keeping the
+    // single shared TSS pointed at the last user thread prevents an AP's kernel
+    // idle activation from overwriting CPU0's user trap stack. Per-AP TSS
+    // descriptors are still required before APs may run user threads.
+    if address_space != 0 {
+        user::set_tss_rsp0(stack_top);
+    }
     let root = if address_space == 0 {
         mmu::kernel_root()
     } else {

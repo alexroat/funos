@@ -444,3 +444,23 @@ funos_user_timer_write:
     jmp funos_user_timer_continue
 .global funos_user_timer_end
 funos_user_timer_end:
+
+.section .rodata.user_tlb, "a"
+.global funos_user_tlb_start
+funos_user_tlb_start:
+    lea esi, [esp - 4096]
+    call funos_user_tlb_write
+    .ascii "funos-user: timer loop\n"
+funos_user_tlb_continue:
+1:
+    mov [esi], eax
+    jmp 1b
+funos_user_tlb_write:
+    pop ecx
+    mov edx, 23
+    mov ebx, 1
+    mov eax, 1
+    int 0x80
+    jmp funos_user_tlb_continue
+.global funos_user_tlb_end
+funos_user_tlb_end:

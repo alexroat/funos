@@ -38,7 +38,7 @@ task-multi-smoke = ["task-smoke"]
 task-timer-smoke = ["task-smoke"]
 # Test-only: unmap the user stack page while the task loops and require a fault
 # after the local TLB shootdown.
-task-tlb-smoke = ["task-timer-smoke"]
+task-tlb-smoke = ["task-smoke"]
 # Test-only: eight user tasks with distinct roots, mixing fault and exit.
 task-stress-smoke = ["task-multi-smoke"]
 # Test-only: arm64 EL0 IPC smoke through real syscall traps.

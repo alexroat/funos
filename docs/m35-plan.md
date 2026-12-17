@@ -86,3 +86,8 @@ kernel lock; `-smp 1` still passes.
   reschedule IPIs; `make smp-sched-smoke` exercises 2/4 vCPUs on each with
   workers, timer evidence, and exact IPI counts. `make ci` passed in 60 s with
   94 host tests.
+- M3.5f1: cross-core TLB shootdown rendezvous with per-CPU IPI acks and a
+  match mask; all-target SMP self-test plus real SMP user-page TLB tests on
+  arm64/x86_64/x86_32. arm32 four-vCPU user-task TLB stress still exposes a
+  per-CPU mapping/context bug and is tracked for M3.5f2. `make ci` passed in
+  73 s with 94 host tests.

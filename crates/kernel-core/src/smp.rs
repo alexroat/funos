@@ -70,6 +70,12 @@ impl PendingIpis {
         self.pending[cpu.index()].swap(0, Ordering::AcqRel)
     }
 
+    /// Atomically take one pending IPI kind for a CPU.
+    pub fn take_kind(&self, cpu: CpuId, kind: IpiKind) -> bool {
+        let bit = kind.mask();
+        self.pending[cpu.index()].fetch_and(!bit, Ordering::AcqRel) & bit != 0
+    }
+
     pub fn is_pending(&self, cpu: CpuId, kind: IpiKind) -> bool {
         self.pending[cpu.index()].load(Ordering::Acquire) & kind.mask() != 0
     }
@@ -105,6 +111,9 @@ mod tests {
         assert!(!router.post(cpu1, IpiKind::Reschedule));
         assert!(router.post(cpu1, IpiKind::TlbShootdown));
         assert!(router.post(cpu2, IpiKind::FunctionCall));
+        assert!(router.post(cpu2, IpiKind::TlbShootdown));
+        assert!(router.take_kind(cpu2, IpiKind::TlbShootdown));
+        assert!(!router.take_kind(cpu2, IpiKind::TlbShootdown));
         assert!(router.is_pending(cpu1, IpiKind::Reschedule));
         assert!(router.is_pending(cpu1, IpiKind::TlbShootdown));
         assert!(router.is_pending(cpu2, IpiKind::FunctionCall));

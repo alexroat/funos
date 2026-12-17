@@ -189,3 +189,21 @@ funos_user_timer_msg:
     .ascii "funos-user: timer loop\n"
 .global funos_user_timer_end
 funos_user_timer_end:
+
+.section .rodata.user_tlb, "a"
+.global funos_user_tlb_start
+funos_user_tlb_start:
+    sub r4, sp, #4096
+    sub sp, sp, #16
+    adr r1, funos_user_tlb_msg
+    mov r2, #23
+    mov r0, #1
+    mov r7, #1
+    svc #0
+1:
+    str r0, [r4]
+    b 1b
+funos_user_tlb_msg:
+    .ascii "funos-user: timer loop\n"
+.global funos_user_tlb_end
+funos_user_tlb_end:

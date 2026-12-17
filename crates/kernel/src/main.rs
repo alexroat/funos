@@ -47,6 +47,8 @@ mod smp;
 mod sync;
 #[cfg(feature = "task-smoke")]
 mod syscall;
+#[cfg(feature = "sched-smoke")]
+mod tlb;
 #[cfg(feature = "task-tlb-smoke")]
 mod tlb_test;
 

@@ -8,19 +8,31 @@
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 static TARGET: AtomicUsize = AtomicUsize::new(0);
+static TARGET_ROOT: AtomicUsize = AtomicUsize::new(0);
+static TARGET_CPU: AtomicUsize = AtomicUsize::new(0);
 static TICKS: AtomicUsize = AtomicUsize::new(0);
 static ARMED: AtomicBool = AtomicBool::new(false);
 static FIRED: AtomicBool = AtomicBool::new(false);
 
-pub fn arm(target: usize) {
+pub fn arm(root: usize, target: usize) {
     TARGET.store(target, Ordering::Release);
+    TARGET_ROOT.store(root, Ordering::Release);
+    TARGET_CPU.store(
+        crate::percpu::current_index().unwrap_or(0),
+        Ordering::Release,
+    );
     TICKS.store(0, Ordering::Release);
     FIRED.store(false, Ordering::Release);
     ARMED.store(true, Ordering::Release);
 }
 
 pub fn after_tick(root: usize) {
-    if !ARMED.load(Ordering::Acquire) {
+    let target_root = TARGET_ROOT.load(Ordering::Acquire);
+    if root == 0
+        || root != target_root
+        || crate::percpu::current_index() != Some(TARGET_CPU.load(Ordering::Acquire))
+        || !ARMED.load(Ordering::Acquire)
+    {
         return;
     }
     let ticks = TICKS.fetch_add(1, Ordering::AcqRel) + 1;
@@ -31,14 +43,17 @@ pub fn after_tick(root: usize) {
         return;
     }
     let target = TARGET.load(Ordering::Acquire);
-    if root != 0 && crate::arch::unmap_user_page(root, target) {
-        crate::arch::tlb_shootdown(root, target, 4096);
+    if root == target_root && crate::arch::unmap_user_page(target_root, target) {
+        let stats = crate::sched::tlb_shootdown(target_root, target, 4096);
         FIRED.store(true, Ordering::Release);
-        crate::console::print(format_args!("funos: tlb shootdown va={:#x}\n", target));
+        crate::console::print(format_args!(
+            "funos: tlb shootdown va={:#x} acks={} matched={} mask={:#x}\n",
+            target, stats.acks, stats.matched, stats.matched_mask
+        ));
     } else {
         crate::console::print(format_args!(
-            "funos: tlb shootdown failed va={:#x}\n",
-            target
+            "funos: tlb shootdown failed va={:#x} root={:#x}\n",
+            target, target_root
         ));
     }
 }
