@@ -655,6 +655,18 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: kernel worker is the signal source; endpoint blocking and a second
   user process are not yet cross-core tested.
 
+## M3.5f2f cross-core IRQ/TLB stress evidence (2026-12-18)
+
+- `make smp-irq-tlb-smoke`: arm64, x86_64, x86_32, arm32; 2/4 vCPUs.
+- 64 CPU0-initiated cross-core TLB shootdowns; each required all online CPUs
+  to acknowledge and match the kernel root.
+- Every round also posted a reschedule IPI to an AP; AP workers remained
+  runnable under timer preemption so IPI handling executed under load.
+- Required marker: `funos: smp irq tlb stress ok rounds=64 cpus=N ipi=M` with
+  M > 0. Observed IPI counts vary with timing (e.g. 65/67 on arm64).
+- `make ci`: exit 0 in 89 s, 95 host tests, no warnings.
+- Limits: single TLB initiator; multi-initiator polling path not stressed.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

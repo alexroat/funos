@@ -217,6 +217,12 @@ pub fn run_smp_ipc_smoke() {
     user::run_smp_ipc_smoke();
 }
 
+/// Cross-core IRQ/TLB stress path.
+#[cfg(feature = "smp-irq-tlb-smoke")]
+pub fn run_smp_irq_tlb_smoke() {
+    crate::sched::run_smp_irq_tlb_smoke()
+}
+
 /// M2.5 feature-gated user-task exit/fault smoke path.
 #[cfg(feature = "task-smoke")]
 pub fn run_task_smoke() {

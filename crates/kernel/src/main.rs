@@ -334,7 +334,19 @@ fn kernel_main(info: BootInfo) -> ! {
         arch::run_task_smoke();
 
         #[cfg(all(
+            feature = "smp-irq-tlb-smoke",
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64"
+            )
+        ))]
+        arch::run_smp_irq_tlb_smoke();
+
+        #[cfg(all(
             feature = "smp-sched-smoke",
+            not(feature = "smp-irq-tlb-smoke"),
             any(
                 target_arch = "aarch64",
                 target_arch = "x86_64",

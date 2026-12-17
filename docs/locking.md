@@ -64,11 +64,15 @@ Rules in force:
 ## Transitional limits
 
 `KERNEL` and `SCHEDULER` remain global locks. They serialize all IPC/process
-and scheduling operations across CPUs. The next locking increments are the
+and scheduling operations across CPUs. For M3.5 the gate accepts these global
+locks on the strength of strict lock ordering and the SMP stress evidence. The
 scheduler lock split (per-CPU run-queue/current state with a narrower thread
-table lock) and then a finer-grained process/capability/object lock. Until
-that split, the gate relies on strict lock ordering and stress evidence rather
-than parallel scalability.
+table lock) and a finer-grained process/capability/object lock are post-gate
+scalability work, not blockers for the gate.
+
+The TLB stress uses CPU0 as a single initiator. The global shootdown lock's
+multi-initiator polling path is a post-gate hardening item; the lock still
+serializes requests and target CPUs are lock-free with respect to it.
 
 ## Evidence
 

@@ -296,6 +296,19 @@ is green.
 - Arm32 task/timer/multi/stress/guard smokes remain green after the SVC frame
   change.
 
+## M3.5f2f: repeated cross-core IRQ/TLB stress (complete 2026-12-18)
+
+- `make smp-irq-tlb-smoke` runs on all four targets with 2 and 4 vCPUs.
+- CPU0 performs 64 cross-core TLB shootdowns with interrupts masked and
+  verifies every online CPU acknowledged and matched the kernel root.
+- CPU0 also posts a reschedule IPI to one AP per round. Every AP keeps a
+  runnable worker so TLB IPIs, reschedule IPIs, and timer preemption execute
+  under load; a CPU0 waiter prints the final result.
+- The target requires `funos: smp irq tlb stress ok rounds=64 cpus=N ipi=M`
+  with a positive IPI count.
+- The stress uses one TLB initiator; multi-initiator TLB polling is recorded as
+  post-gate hardening.
+
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
 - ADR-0013 is accepted: `ThreadId` stays scheduler-private; user-visible thread
@@ -863,7 +876,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 39 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 95 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 89 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 95 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1084,3 +1097,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5f2c per-AP x86 TSS and multi-CPU user mode: four TSS descriptors per x86 target, AP `ltr`, per-CPU RSP0/ESP0, arm64 AP user vectors, and all-target `smp-user-smoke` 2/4 vCPUs. `make ci` passed in 73 s with 95 host tests.
 - 2026-12-18: M3.5f2d parallel loader/exec/exit stress: arm64 initrd `execstress` ELF, two processes per online CPU, `exec("child")`, 4/8 processes at 2/4 vCPUs. `make ci` passed in 81 s with 95 host tests.
 - 2026-12-18: M3.5f2e cross-target blocking IPC: block flag honored on all targets, arm32 full 80-byte SVC trap frame, shared notification-wake worker, and all-target `smp-ipc-smoke` 2/4. `make ci` passed in 39 s with 95 host tests.
+- 2026-12-18: M3.5f2f repeated cross-core IRQ/TLB stress: 64 CPU0 TLB shootdowns, AP workers under timer/reschedule-IPI load, all-target 2/4 smoke. `make ci` passed in 89 s with 95 host tests.

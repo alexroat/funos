@@ -104,3 +104,5 @@ kernel lock; `-smp 1` still passes.
   processes at 2/4 vCPUs. `make ci` passed in 81 s with 95 host tests.
 - M3.5f2e: cross-target blocking IPC, arm32 full SVC frame, and all-target
   notification wakeup smoke 2/4. `make ci` passed in 39 s with 95 host tests.
+- M3.5f2f: arm64/32-bit IRQ/TLB stress with 64 TLB shootdowns and AP workers
+  under timer/IPI load. `make ci` passed in 89 s with 95 host tests.

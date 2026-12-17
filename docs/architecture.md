@@ -221,8 +221,10 @@ per-AP x86 TSS/GDT, arm64 AP user vectors, and an all-target user smoke that
 runs one user thread on every online CPU. M3.5f2d adds an arm64 initrd stress
 that runs two processes per CPU through `exec("child")` and exit. M3.5f2e
 enables blocking waits on all four targets and gives arm32 a full SVC trap
-frame for cross-core wakeups. The scheduler lock split and final IRQ/TLB stress
-remain. M3.5 remains the gate before M4a.
+frame for cross-core wakeups. M3.5f2f adds a repeated cross-core IRQ/TLB
+stress with target AP workers under timer and reschedule-IPI load. The final
+gate review remains. The scheduler lock split is post-gate scalability work.
+M3.5 remains the gate before M4a.
 
 ## Multicore model
 
@@ -499,3 +501,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0037: per-AP x86 TSS and cross-CPU user mode.
 - ADR-0038: parallel loader/exec/exit stress.
 - ADR-0039: cross-target blocking IPC.
+- ADR-0040: cross-core IRQ/TLB stress.

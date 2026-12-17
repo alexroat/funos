@@ -682,6 +682,120 @@ extern "C" fn smp_idle(_arg: usize) {
     }
 }
 
+#[cfg(feature = "smp-irq-tlb-smoke")]
+const SMP_IRQ_TLB_ROUNDS: usize = 64;
+#[cfg(feature = "smp-irq-tlb-smoke")]
+static SMP_IRQ_TLB_DONE: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "smp-irq-tlb-smoke")]
+static SMP_IRQ_TLB_FAILURES: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "smp-irq-tlb-smoke")]
+static SMP_IRQ_TLB_INITIATOR_DONE: AtomicUsize = AtomicUsize::new(0);
+
+/// CPU0 initiates repeated TLB shootdowns with local interrupts masked and
+/// posts a reschedule IPI to one AP per round. Each AP keeps a worker runnable
+/// so target TLB invalidations, timer preemption, and IPI handling all execute
+/// under load.
+#[cfg(feature = "smp-irq-tlb-smoke")]
+extern "C" fn smp_irq_tlb_initiator(cpu: usize) {
+    let root = crate::arch::tlb_current_root();
+    let online = crate::percpu::online_count();
+    let mut ok = root != 0;
+    let mut round = 0usize;
+    while ok && round < SMP_IRQ_TLB_ROUNDS {
+        let flags = crate::arch::interrupts_disable();
+        let stats = tlb_shootdown(root, 0x1000, 4096);
+        crate::arch::interrupts_restore(flags);
+        if stats.acks != online || stats.matched != online {
+            ok = false;
+            break;
+        }
+        if online > 1 {
+            let target = 1 + (round % (online - 1));
+            let _ = crate::smp::send_reschedule_ipi(target);
+        }
+        round += 1;
+    }
+    if !ok {
+        SMP_IRQ_TLB_FAILURES.fetch_add(1, Ordering::AcqRel);
+    }
+    SMP_IRQ_TLB_INITIATOR_DONE.store(1, Ordering::Release);
+    SMP_IRQ_TLB_DONE.fetch_add(1, Ordering::AcqRel);
+    let _ = cpu;
+}
+
+#[cfg(feature = "smp-irq-tlb-smoke")]
+extern "C" fn smp_irq_tlb_target_worker(cpu: usize) {
+    while SMP_IRQ_TLB_INITIATOR_DONE.load(Ordering::Acquire) == 0 {
+        core::hint::spin_loop();
+    }
+    let _ = cpu;
+    SMP_IRQ_TLB_DONE.fetch_add(1, Ordering::AcqRel);
+}
+
+#[cfg(feature = "smp-irq-tlb-smoke")]
+extern "C" fn smp_irq_tlb_waiter(workers: usize) {
+    while SMP_IRQ_TLB_DONE.load(Ordering::Acquire) < workers {
+        core::hint::spin_loop();
+    }
+    if SMP_IRQ_TLB_FAILURES.load(Ordering::Acquire) != 0 {
+        crate::console::print(format_args!("funos: smp irq tlb stress failed\n"));
+        return;
+    }
+    crate::console::print(format_args!(
+        "funos: smp irq tlb stress ok rounds={} cpus={} ipi={}\n",
+        SMP_IRQ_TLB_ROUNDS,
+        workers,
+        crate::smp::reschedule_ipi_count()
+    ));
+}
+
+#[cfg(feature = "smp-irq-tlb-smoke")]
+pub fn run_smp_irq_tlb_smoke() -> ! {
+    crate::arch::sched_prepare();
+    let online = crate::percpu::online_count();
+    if online < 2 {
+        panic!("smp irq tlb: requires at least two online CPUs");
+    }
+    if crate::arch::tlb_current_root() == 0 {
+        panic!("smp irq tlb: kernel root unavailable");
+    }
+    if create_thread_on(0, ThreadKind::Kernel, 1, smp_irq_tlb_initiator as usize, 0).is_none() {
+        panic!("smp irq tlb: failed to create initiator");
+    }
+    let mut cpu = 1usize;
+    while cpu < MAX_CPUS {
+        if crate::percpu::is_online(cpu)
+            && create_thread_on(
+                cpu,
+                ThreadKind::Kernel,
+                1,
+                smp_irq_tlb_target_worker as usize,
+                cpu,
+            )
+            .is_none()
+        {
+            panic!("smp irq tlb: failed to create target worker");
+        }
+        cpu += 1;
+    }
+    if create_thread_on(0, ThreadKind::Idle, PRIORITY_IDLE, smp_idle as usize, 0).is_none() {
+        panic!("smp irq tlb: failed to create CPU0 idle thread");
+    }
+    if create_thread_on(
+        0,
+        ThreadKind::Kernel,
+        2,
+        smp_irq_tlb_waiter as usize,
+        online,
+    )
+    .is_none()
+    {
+        panic!("smp irq tlb: failed to create waiter");
+    }
+    crate::console::print(format_args!("funos: smp irq tlb stress starting\n"));
+    start_cpu(0)
+}
+
 /// Each online AP runs a worker pinned to its CPU; a CPU0 waiter gathers them.
 #[cfg(all(
     feature = "smp-sched-smoke",
