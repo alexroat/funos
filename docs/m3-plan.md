@@ -8,8 +8,8 @@ models), M3.2b (kernel process/capability wiring and native syscall
 dispatch), M3.2c1 (kernel endpoint/notification operations and self-test),
 M3.2c2 (user-pointer IPC syscalls and arm64 user IPC smoke), M3.3a (static
 ELF init loading and arm64 initrd), M3.3b1 (user address-space teardown), M3.3b2a (initrd archive, process
-objects, spawn/wait), and M3.3b3/M3.4a (native runtime, console service,
-serial shell) are complete.
+objects, spawn/wait), M3.3b2b (exec), and M3.3b3/M3.4a (native runtime,
+console service, serial shell) are complete.
 Reference target: arm64 QEMU virt; validation order arm64 -> x86_64 -> arm32 ->
 x86_32. All four targets remain buildable and bootable.
 
@@ -100,8 +100,16 @@ board support.
   2026-12-17):** shared no_std runtime, polled serial input, bootstrap
   capability transfer on spawn, separate console-service process, serial line
   shell with help/echo/run/exit, and scripted QEMU transcript. See ADR-0021.
-- **M3.3b2b Process lifecycle completion (next):** exec, process-owned address
-  spaces, init manifest/capability policy, and service restart.
+- **M3.3b2b Exec (complete 2026-12-17):** arm64 `SYS_EXEC` loads a named initrd
+  image into a fresh private address space, preserves process/capability/thread
+  identity, resets the EL0 trap frame, switches the root, and destroys the old
+  tree. See ADR-0022.
+- **M3.2c3 Shared-memory and blocking IPC (next):** shared-memory object/mapping
+  path, blocking endpoint/notification/process waits, reply ordering, and
+  expanded user IPC coverage.
+- **M3.3b2c Process-ownership and service hardening:** move address-space
+  ownership onto the process, service restart policy, init manifest, and
+  non-arm64 user loaders.
 - **M3.4 Native shell:** minimal native user runtime, shell line editing,
   built-ins, child spawn/exit status, fault and restart handling; markers and
   deterministic transcripts over serial.
@@ -163,3 +171,4 @@ board support.
 - 2026-12-17: M3.3b1 user address-space teardown: page-table/leaf-frame destructors, reaper integration, and VM self-test on all four task-smoke targets. `make ci` passed in 57 s with 83 host tests.
 - 2026-12-17: M3.3b2a initrd archive/process objects/spawn/wait: named initrd images, process exit state/code, Process capability, spawn by name, nonblocking wait, and process self-test; arm64 init spawns child (exit 7) and exits 42. `make ci` passed in 91 s with 87 host tests.
 - 2026-12-17: M3.3b3/M3.4a native runtime/console service/shell: shared no_std runtime, serial console read, spawn bootstrap capabilities, user-space console service, and scripted shell over serial. `make ci` passed in 95 s with 87 host tests.
+- 2026-12-17: M3.3b2b exec: arm64 exec replaces the current ELF while preserving process/capabilities/thread, resets the user frame, switches root, frees the old address space; `exec-smoke` runs `exec child` from the shell. `make ci` passed in 96 s with 87 host tests.

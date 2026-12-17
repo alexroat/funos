@@ -8,8 +8,8 @@
 use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
     SYSCALL_CONSOLE_READ, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_SEND,
-    SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
-    SYSCALL_SPAWN, SYSCALL_WAIT,
+    SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL,
+    SYSCALL_NOTIFICATION_WAIT, SYSCALL_SPAWN, SYSCALL_WAIT,
 };
 
 fn handle_result(result: SysResult<Handle>) -> isize {
@@ -159,6 +159,7 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_SPAWN => Some(spawn(process, args)),
         SYSCALL_WAIT => Some(wait(process, args)),
         SYSCALL_CONSOLE_READ => Some(console_read()),
+        SYSCALL_EXEC => Some(Error::NotSupported.as_wire()),
         _ => None,
     }
 }
@@ -178,7 +179,8 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_NOTIFICATION_WAIT
         | SYSCALL_SPAWN
         | SYSCALL_WAIT
-        | SYSCALL_CONSOLE_READ => {
+        | SYSCALL_CONSOLE_READ
+        | SYSCALL_EXEC => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),

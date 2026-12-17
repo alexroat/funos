@@ -219,6 +219,23 @@ pub fn sched_build_user_context(
     Some(context as usize)
 }
 
+/// Rewrite an existing kernel-stack trap frame to enter a fresh user image.
+/// Exec uses this after switching the private address space; the current
+/// thread and kernel stack stay the same.
+#[cfg(feature = "task-smoke")]
+pub fn sched_reset_user_context(context: usize, user_entry: u64, user_stack: u64) -> bool {
+    if context == 0 || context & 0xf != 0 {
+        return false;
+    }
+    let frame = TrapFrame::new_user(user_entry, user_stack);
+    // SAFETY: context is the current frame pointer supplied by the lower-EL
+    // sync dispatcher and has the shared 816-byte TrapFrame layout.
+    unsafe {
+        (context as *mut TrapFrame).write(frame);
+    }
+    true
+}
+
 /// Jump into the first thread's saved frame.
 pub fn sched_start_context(context: usize) -> ! {
     // SAFETY: the context is a valid saved TrapFrame.

@@ -151,6 +151,27 @@ pub fn create_user_thread(
     }
 }
 
+/// Return the private address-space root of the currently running thread.
+#[cfg(feature = "task-smoke")]
+pub fn current_address_space() -> Option<usize> {
+    let scheduler = SCHEDULER.lock();
+    let current = scheduler.current()?;
+    scheduler.address_space(current)
+}
+
+/// Install a new private address-space root on the current thread. Exec uses
+/// this before switching CR3/TTBR0 so the scheduler's next activation agrees
+/// with the active root.
+#[cfg(feature = "task-smoke")]
+pub fn set_current_address_space(address_space: usize) -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    let current = match scheduler.current() {
+        Some(id) => id,
+        None => return false,
+    };
+    scheduler.set_address_space(current, address_space)
+}
+
 /// Return the process bound to the currently running thread, if any.
 #[cfg(feature = "task-smoke")]
 pub fn current_process() -> Option<usize> {

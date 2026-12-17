@@ -1,0 +1,3 @@
+[
+  {"expect": "funos> ", "send": "exec child\r"}
+]

@@ -404,6 +404,22 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make ci`: exit 0 in 95 s (incremental full run), 87 host tests, all target
   smokes plus arm64 `task-ipc-smoke`, `init-smoke`, and `shell-smoke`.
 
+## M3.3b2b exec evidence (2026-12-17)
+
+- Host tests remain 21 ABI + 66 kernel-core (87 total); the new coverage is
+  arm64 process/exec integration.
+- Shell image 8,664 bytes, initrd 34,440 bytes, init-smoke kernel 160,240 bytes.
+- `make exec-smoke` sends `exec child` at the shell prompt. The process keeps
+  its console capabilities, the child image prints `funos-child: hello` through
+  the console service, exits 7, the init supervisor observes `shell exit=7`,
+  and init exits 0.
+- Old address-space teardown is performed after TTBR0 switch; failure paths
+  preserve the old image. Process-owned address spaces, service restart,
+  blocking reads, and shared memory remain open.
+- `make ci`: exit 0 in 96 s (incremental full run), 87 host tests, all target
+  smokes plus arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, and
+  `exec-smoke`.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

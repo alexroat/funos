@@ -139,6 +139,10 @@ impl<const N: usize> SchedulerN<N> {
         self.threads.set_process(id, process)
     }
 
+    pub fn set_address_space(&mut self, id: ThreadId, address_space: usize) -> bool {
+        self.threads.set_address_space(id, address_space)
+    }
+
     pub fn set_context(&mut self, id: ThreadId, context: usize) -> bool {
         self.threads.set_context(id, context)
     }

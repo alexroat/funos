@@ -7,9 +7,11 @@
 
 use core::arch::asm;
 
+#[cfg(feature = "task-smoke")]
+use funos_abi::Error;
 use funos_abi::{
-    SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE, USER_SPACE_BASE_64,
-    USER_SPACE_END_64, USER_STACK_TOP_64,
+    SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE,
+    USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_TOP_64,
 };
 #[cfg(feature = "task-smoke")]
 use funos_kernel_core::elf::{parse_elf64, ElfImage, PF_W, PF_X};
@@ -154,6 +156,54 @@ fn report_user_exception(esr: u64, far: u64, elr: u64, write_protection: bool) {
     crate::console::print(format_args!("funos: user fault handled\n"));
 }
 
+/// Replace the current image with a named initrd image while keeping the
+/// process, capability table, thread, and kernel stack. The new address space
+/// becomes active before the old private tree is released.
+#[cfg(feature = "task-smoke")]
+fn arm64_exec(frame_slice: &mut [u64], frame: *mut u64) -> *mut u64 {
+    let length = frame_slice[1] as usize;
+    if length == 0 || length > 16 {
+        frame_slice[0] = Error::InvalidArgument.as_wire() as u64;
+        return frame;
+    }
+    let mut name = [0u8; 16];
+    if !crate::arch::copy_from_user_current(frame_slice[0], &mut name[..length]) {
+        frame_slice[0] = Error::InvalidAddress.as_wire() as u64;
+        return frame;
+    }
+    let (root, entry) = match crate::process::load_named_image(&name[..length]) {
+        Ok(image) => image,
+        Err(error) => {
+            frame_slice[0] = error.as_wire() as u64;
+            return frame;
+        }
+    };
+    let old_root = match crate::sched::current_address_space() {
+        Some(root) => root,
+        None => {
+            crate::arch::destroy_user_address_space(root);
+            frame_slice[0] = Error::Internal.as_wire() as u64;
+            return frame;
+        }
+    };
+    if !crate::sched::set_current_address_space(root) {
+        crate::arch::destroy_user_address_space(root);
+        frame_slice[0] = Error::Internal.as_wire() as u64;
+        return frame;
+    }
+    if !super::sched::sched_reset_user_context(frame as usize, entry, USER_STACK_TOP_64) {
+        let _ = crate::sched::set_current_address_space(old_root);
+        crate::arch::destroy_user_address_space(root);
+        frame_slice[0] = Error::Internal.as_wire() as u64;
+        return frame;
+    }
+    super::mmu::switch_root(root as u64);
+    if old_root != 0 {
+        crate::arch::destroy_user_address_space(old_root);
+    }
+    frame
+}
+
 /// Rust side of the lower-EL AArch64 synchronous exception vector. The
 /// assembly saves a full trap frame and resumes the frame pointer returned.
 #[no_mangle]
@@ -168,6 +218,17 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
             SYSCALL_WRITE => {
                 syscall_write(frame_slice);
                 frame
+            }
+            SYSCALL_EXEC => {
+                #[cfg(feature = "task-smoke")]
+                {
+                    return arm64_exec(frame_slice, frame);
+                }
+                #[cfg(not(feature = "task-smoke"))]
+                {
+                    frame_slice[0] = SYSCALL_ERROR;
+                    frame
+                }
             }
             SYSCALL_EXIT => {
                 let code = frame_slice[0];

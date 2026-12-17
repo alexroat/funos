@@ -242,6 +242,16 @@ impl<const N: usize> ThreadTable<N> {
         }
     }
 
+    pub fn set_address_space(&mut self, id: ThreadId, address_space: usize) -> bool {
+        match self.get_mut(id) {
+            Some(thread) => {
+                thread.address_space = address_space;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn set_context(&mut self, id: ThreadId, context: usize) -> bool {
         match self.get_mut(id) {
             Some(thread) => {
@@ -398,6 +408,8 @@ mod tests {
         assert_eq!(table.entry(id), Some(0x4000));
         assert_eq!(table.arg(id), Some(7));
         assert_eq!(table.address_space(id), Some(0x9000));
+        assert!(table.set_address_space(id, 0xa000));
+        assert_eq!(table.address_space(id), Some(0xa000));
     }
 
     #[test]

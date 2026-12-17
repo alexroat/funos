@@ -60,7 +60,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -74,8 +74,8 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
         $(TASK_TIMER_SMOKE_RUN_TARGETS) $(TASK_TLB_SMOKE_BUILD_TARGETS) \
         $(TASK_TLB_SMOKE_RUN_TARGETS) $(TASK_STRESS_SMOKE_BUILD_TARGETS) \
         $(TASK_STRESS_SMOKE_RUN_TARGETS) $(TASK_IPC_SMOKE_BUILD_TARGETS) \
-        $(TASK_IPC_SMOKE_RUN_TARGETS) init-smoke shell-smoke init-smoke-build-arm64 \
-        init-smoke-arm64 shell-smoke-arm64
+        $(TASK_IPC_SMOKE_RUN_TARGETS) init-smoke shell-smoke exec-smoke init-smoke-build-arm64 \
+        init-smoke-arm64 shell-smoke-arm64 exec-smoke-arm64
 
 all: build
 
@@ -398,10 +398,22 @@ shell-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
 	        --expect "funos-init: services started" --expect "funos-console: ready" \
 	        --expect "funos-shell: ready" \
-	        --expect "commands: help, echo <text>, run <image>, exit" \
+	        --expect "commands: help, echo <text>, run <image>, exec <image>, exit" \
 	        --expect "hello-shell" --expect "exit 7" \
 	        --expect "funos-shell: bye" --expect "funos-init: shell exit=42" \
 	        --expect "funos: task exit code=42" --expect "funos: task exit code=0"
+
+exec-smoke: exec-smoke-arm64
+
+exec-smoke-arm64: init-smoke-build-arm64
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd.img --script tools/exec-smoke.json \
+	        --timeout 15 \
+	        --expect "funos: boot OK" --expect "funos: init starting" \
+	        --expect "funos-init: services started" --expect "funos-console: ready" \
+	        --expect "funos-shell: ready" --expect "funos-child: hello" \
+	        --expect "funos-init: shell exit=7" --expect "funos: task exit code=7" \
+	        --expect "funos: task exit code=0"
 
 task-timer-smoke: $(TASK_TIMER_SMOKE_RUN_TARGETS)
 
@@ -519,7 +531,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

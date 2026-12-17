@@ -432,6 +432,14 @@ pub fn mark_exited(process: usize, code: u32) -> bool {
     true
 }
 
+/// Load a named initrd image into a fresh private address space and return its
+/// root and entry. The caller owns the address space until it either switches
+/// to it (exec) or creates a process/thread for it (spawn).
+pub fn load_named_image(name: &[u8]) -> SysResult<(usize, u64)> {
+    let image = crate::initrd::find(name).ok_or(Error::NotFound)?;
+    crate::arch::load_user_image(image).ok_or(Error::InvalidArgument)
+}
+
 /// Spawn a static ELF from the initrd as a child of `parent`. The returned
 /// handle names a `Process` object with WAIT/DUPLICATE/MANAGE rights.
 pub fn spawn_child(
@@ -440,9 +448,7 @@ pub fn spawn_child(
     cap0: Option<Handle>,
     cap1: Option<Handle>,
 ) -> SysResult<Handle> {
-    let image = crate::initrd::find(name).ok_or(Error::NotFound)?;
-    let (address_space, entry) =
-        crate::arch::load_user_image(image).ok_or(Error::InvalidArgument)?;
+    let (address_space, entry) = load_named_image(name)?;
     let child = match create_process() {
         Some(child) => child,
         None => {
