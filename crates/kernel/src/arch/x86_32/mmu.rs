@@ -668,3 +668,41 @@ pub fn validate_user_write_current(dst: u64, len: usize) -> bool {
     }
     true
 }
+
+#[cfg(feature = "task-smoke")]
+fn release_frame(address: u64) {
+    if address != 0 {
+        crate::memory::free_zeroed_pages(address, 1);
+    }
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn destroy_user_address_space(root: usize) {
+    if root == 0 {
+        return;
+    }
+    let pdpt = root as u64;
+    let pdpt_entry = read_entry(pdpt, USER_PDPT_INDEX);
+    if pdpt_entry & PTE_PRESENT != 0 && pdpt_entry & PTE_USER != 0 && pdpt_entry & PTE_HUGE == 0 {
+        let pd = pdpt_entry & PTE_ADDRESS_MASK;
+        let mut pd_index = 0usize;
+        while pd_index < ENTRIES_PER_TABLE {
+            let pd_entry = read_entry(pd, pd_index);
+            if pd_entry & PTE_PRESENT != 0 && pd_entry & PTE_USER != 0 && pd_entry & PTE_HUGE == 0 {
+                let pt = pd_entry & PTE_ADDRESS_MASK;
+                let mut pt_index = 0usize;
+                while pt_index < ENTRIES_PER_TABLE {
+                    let leaf = read_entry(pt, pt_index);
+                    if leaf & PTE_PRESENT != 0 {
+                        release_frame(leaf & PTE_ADDRESS_MASK);
+                    }
+                    pt_index += 1;
+                }
+                release_frame(pt);
+            }
+            pd_index += 1;
+        }
+        release_frame(pd);
+    }
+    release_frame(pdpt);
+}

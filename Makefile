@@ -194,7 +194,8 @@ $(TASK_SMOKE_BUILD_TARGETS): task-smoke-build-%: build-%
 $(TASK_SMOKE_RUN_TARGETS): task-smoke-%: task-smoke-build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-smoke \
 	        --smoke --expect "funos: capability self-test ok" \
-	        --expect "funos: ipc self-test ok" --expect "funos: task starting" \
+	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
+	        --expect "funos: task starting" \
 	        --expect "funos-user: hello" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
@@ -295,7 +296,8 @@ $(TASK_IPC_SMOKE_BUILD_TARGETS): task-ipc-smoke-build-%: build-%
 $(TASK_IPC_SMOKE_RUN_TARGETS): task-ipc-smoke-%: task-ipc-smoke-build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-ipc-smoke \
 	        --smoke --expect "funos: capability self-test ok" \
-	        --expect "funos: ipc self-test ok" --expect "funos: task starting" \
+	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
+	        --expect "funos: task starting" \
 	        --expect "funos-user: ipc ok" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
@@ -330,7 +332,8 @@ init-smoke-arm64: init-smoke-build-arm64
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
 	        --smoke --initrd out/arm64/init.elf \
 	        --expect "funos: capability self-test ok" \
-	        --expect "funos: ipc self-test ok" --expect "funos: init starting" \
+	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
+	        --expect "funos: init starting" \
 	        --expect "funos-init: hello" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'

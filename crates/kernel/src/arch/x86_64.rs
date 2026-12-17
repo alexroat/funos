@@ -240,3 +240,8 @@ pub fn run_task_tlb_smoke() {
 pub fn run_task_stress_smoke() {
     user::run_task_stress_smoke();
 }
+
+#[cfg(feature = "task-smoke")]
+pub fn vm_teardown_self_test() -> bool {
+    user::vm_teardown_self_test()
+}

@@ -136,6 +136,10 @@ fn kernel_main(info: BootInfo) -> ! {
     {
         crate::process::init();
         crate::syscall::self_test();
+        if !crate::arch::vm_teardown_self_test() {
+            panic!("funos: VM teardown self-test failed");
+        }
+        console::print(format_args!("funos: vm self-test ok\n"));
     }
 
     #[cfg(all(

@@ -656,3 +656,56 @@ pub fn validate_user_write_current(dst: u64, len: usize) -> bool {
     }
     true
 }
+
+#[cfg(feature = "task-smoke")]
+fn release_frame(address: u64) {
+    if address != 0 {
+        crate::memory::free_zeroed_pages(address, 1);
+    }
+}
+
+/// Release every user leaf frame/page table below the private PML4 slot and the
+/// root table itself. Kernel PML4 entries are copied shared mappings and are
+/// intentionally left untouched.
+#[cfg(feature = "task-smoke")]
+pub(crate) fn destroy_user_address_space(root: usize) {
+    if root == 0 {
+        return;
+    }
+    let pml4 = root as u64;
+    let pdpt_entry = read_entry(pml4, USER_PML4_INDEX);
+    if pdpt_entry & PTE_PRESENT != 0 && pdpt_entry & PTE_USER != 0 && pdpt_entry & PTE_HUGE == 0 {
+        let pdpt = pdpt_entry & PTE_ADDRESS_MASK;
+        let mut pdpt_index = 0usize;
+        while pdpt_index < ENTRIES_PER_TABLE {
+            let pd_entry = read_entry(pdpt, pdpt_index);
+            if pd_entry & PTE_PRESENT != 0 && pd_entry & PTE_USER != 0 && pd_entry & PTE_HUGE == 0 {
+                let pd = pd_entry & PTE_ADDRESS_MASK;
+                let mut pd_index = 0usize;
+                while pd_index < ENTRIES_PER_TABLE {
+                    let pt_entry = read_entry(pd, pd_index);
+                    if pt_entry & PTE_PRESENT != 0
+                        && pt_entry & PTE_USER != 0
+                        && pt_entry & PTE_HUGE == 0
+                    {
+                        let pt = pt_entry & PTE_ADDRESS_MASK;
+                        let mut pt_index = 0usize;
+                        while pt_index < ENTRIES_PER_TABLE {
+                            let leaf = read_entry(pt, pt_index);
+                            if leaf & PTE_PRESENT != 0 {
+                                release_frame(leaf & PTE_ADDRESS_MASK);
+                            }
+                            pt_index += 1;
+                        }
+                        release_frame(pt);
+                    }
+                    pd_index += 1;
+                }
+                release_frame(pd);
+            }
+            pdpt_index += 1;
+        }
+        release_frame(pdpt);
+    }
+    release_frame(pml4);
+}

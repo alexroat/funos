@@ -12,7 +12,8 @@ blocking/wait queues), M3.1b2a (thread table / run-queue split), M3.1b2b
 capability-space, and object models), M3.2b (kernel process/capability
 wiring and native syscall dispatch), M3.2c1 (kernel endpoint/notification
 operations and self-test), M3.2c2 (user-pointer IPC syscalls and arm64 user
-IPC smoke), and M3.3a (static ELF init and arm64 initrd) are complete. M2.1 (physical frames and SMP-ready
+IPC smoke), M3.3a (static ELF init and arm64 initrd), and M3.3b1 (user
+address-space teardown) are complete. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -216,6 +217,24 @@ start.
 - `init-smoke` requires the capability/IPC self-test markers, init start,
   `funos-init: hello`, exit 42, and idle scheduling. It is arm64-first; other
   targets still compile with their existing smokes.
+
+## M3.3b1: user address-space teardown (complete 2026-12-17)
+
+- All four architectures now walk only the private user page-table branch and
+  free leaf frames, intermediate page-table frames, and the private root:
+  x86_64 PML4/PDPT/PD/PT, x86_32 PDPT/PD/PT, arm64 L0/L1/L2/L3, and arm32
+  L1/L2 (including the 16 KiB four-frame root).
+- The timer reaper frees a dead, non-current user thread's kernel stack and
+  then its private address space after dropping the scheduler lock. Shared
+  address spaces remain unsupported; a shared root needs a reference/lifetime
+  model.
+- A kernel self-test creates a private user address space, maps one user page,
+  destroys it, and checks that the free-frame count returns to its initial
+  value. `task-smoke`, `task-ipc-smoke`, and `init-smoke` require the marker
+  `funos: vm self-test ok` (the base task-smoke runs it on all four targets).
+- Process-table/address-space ownership, spawn/exec/wait, init capabilities,
+  and the console service are M3.3b2. Blocking/shared-memory IPC remains
+  deferred.
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -470,7 +489,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 80 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 83 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, arm64 `init-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 57 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 83 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, arm64 `init-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -584,11 +603,11 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, M3.2c1, M3.2c2, and M3.3a
-are complete. M3.3b is next: init manifest, spawn/exec/wait, process/address-space
-teardown, init capabilities, service restart, and a minimal console service.
-M3.2c3 blocking/shared-memory IPC remains deferred until the mapping/teardown
-path exists; M3.4 is the native shell.
+M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, M3.2c1, M3.2c2, M3.3a,
+and M3.3b1 are complete. M3.3b2 is next: process-table/address-space ownership,
+spawn/exec/wait, init manifest/capabilities, service restart, and a minimal
+console service. M3.2c3 blocking/shared-memory IPC remains deferred; M3.4 is the
+native shell.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -661,3 +680,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.2c1 kernel endpoint/notification operations: nonblocking endpoint send/recv with rights/badge, notification signal/take, pool cleanup on final revoke, and an extended all-target self-test requiring both capability and IPC markers. `make ci` passed in 67 s with 80 host tests.
 - 2026-12-17: M3.2c2 user-pointer IPC ABI and arm64 user smoke: message byte ABI, user read/write validation and copy-to-user, endpoint/notification syscalls, and arm64 EL0 IPC payload through real traps. `make ci` passed in 62 s with 81 host tests.
 - 2026-12-17: M3.3a static ELF init and arm64 initrd: user no_std ELF build, ELF64 parser/loader, QEMU custom-DTB initrd handoff, and init ELF execution. `make ci` passed in 80 s with 83 host tests.
+- 2026-12-17: M3.3b1 user address-space teardown: private page-table/leaf-frame destructors on all four targets, reaper integration, and VM self-test with frame-count restoration. `make ci` passed in 57 s with 83 host tests.

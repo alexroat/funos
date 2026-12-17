@@ -639,3 +639,22 @@ pub fn run_init_smoke(module_start: u64, module_len: u64) -> ! {
     crate::console::print(format_args!("funos: init starting\n"));
     crate::sched::start()
 }
+
+#[cfg(feature = "task-smoke")]
+pub fn vm_teardown_self_test() -> bool {
+    let before = crate::memory::free_frame_count();
+    let mut aspace = match mmu::UserAddressSpace::new() {
+        Some(aspace) => aspace,
+        None => return false,
+    };
+    let frame = match crate::memory::alloc_zeroed_page() {
+        Some(frame) => frame,
+        None => return false,
+    };
+    if !aspace.map_page(USER_CODE_64, frame, false, true) {
+        return false;
+    }
+    let root = aspace.root() as usize;
+    mmu::destroy_user_address_space(root);
+    crate::memory::free_frame_count() == before
+}

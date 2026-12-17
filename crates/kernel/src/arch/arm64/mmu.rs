@@ -858,3 +858,50 @@ pub fn validate_user_write_current(dst: u64, len: usize) -> bool {
     }
     true
 }
+
+#[cfg(feature = "task-smoke")]
+fn release_frame(address: u64) {
+    if address != 0 {
+        crate::memory::free_zeroed_pages(address, 1);
+    }
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn destroy_user_address_space(root: usize) {
+    if root == 0 {
+        return;
+    }
+    let l0 = root as u64;
+    let l1_entry = read_entry(l0, USER_L0_INDEX);
+    if l1_entry & 0b11 == DESC_TABLE {
+        let l1 = l1_entry & ADDRESS_MASK;
+        let mut l1_index = 0usize;
+        while l1_index < ENTRIES_PER_TABLE {
+            let l2_entry = read_entry(l1, l1_index);
+            if l2_entry & 0b11 == DESC_TABLE {
+                let l2 = l2_entry & ADDRESS_MASK;
+                let mut l2_index = 0usize;
+                while l2_index < ENTRIES_PER_TABLE {
+                    let l3_entry = read_entry(l2, l2_index);
+                    if l3_entry & 0b11 == DESC_TABLE {
+                        let l3 = l3_entry & ADDRESS_MASK;
+                        let mut l3_index = 0usize;
+                        while l3_index < ENTRIES_PER_TABLE {
+                            let leaf = read_entry(l3, l3_index);
+                            if leaf & DESC_PAGE == DESC_PAGE {
+                                release_frame(leaf & ADDRESS_MASK);
+                            }
+                            l3_index += 1;
+                        }
+                        release_frame(l3);
+                    }
+                    l2_index += 1;
+                }
+                release_frame(l2);
+            }
+            l1_index += 1;
+        }
+        release_frame(l1);
+    }
+    release_frame(l0);
+}

@@ -21,15 +21,18 @@ type KernelScheduler = SchedulerN<KERNEL_THREADS>;
 static SCHEDULER: IrqLock<KernelScheduler> = IrqLock::new(SchedulerN::new());
 
 /// Release the kernel-owned resources of a reclaimed thread after it has been
-/// switched out. The user address-space root/leaf teardown is M3.3 process
-/// loader work; kernel stacks are freed here.
+/// switched out: its kernel stack and, for a user thread, its private user
+/// address space. The thread must not be the current thread when this runs.
 fn release_thread_resources(resources: ThreadResources) {
     let stack_bytes = (THREAD_STACK_PAGES * PAGE_SIZE) as u64;
     if resources.stack_top() >= stack_bytes {
         let base = resources.stack_top() - stack_bytes;
         crate::memory::free_zeroed_pages(base, THREAD_STACK_PAGES);
     }
-    let _ = resources.address_space();
+    #[cfg(feature = "task-smoke")]
+    if resources.address_space() != 0 {
+        crate::arch::destroy_user_address_space(resources.address_space());
+    }
 }
 
 #[cfg(feature = "task-smoke")]

@@ -62,6 +62,11 @@ pub fn init(info: &BootInfo) -> usize {
 /// allocator until explicitly freed.
 ///
 /// All architectures use page tables from M2.2 onward.
+#[cfg(feature = "task-smoke")]
+pub fn free_frame_count() -> usize {
+    FRAME_ALLOCATOR.lock().free_frames()
+}
+
 pub fn alloc_zeroed_page() -> Option<u64> {
     let frame = {
         let mut frames = FRAME_ALLOCATOR.lock();

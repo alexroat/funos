@@ -352,6 +352,21 @@ Observed markers (QEMU/TCG, one vCPU):
   and address-space teardown, x86_64/arm32/x86_32 initrd, and blocking/shared
   memory IPC.
 
+## M3.3b1 user address-space teardown evidence (2026-12-17)
+
+- Host tests remain 21 ABI + 62 kernel-core (83 total); the new verification is
+  an architecture/VM kernel self-test.
+- `funos: vm self-test ok` runs on x86_32, x86_64, arm32, and arm64 task-smoke
+  images: each creates a private user address space, maps one user page,
+  destroys the tree, and requires the free-frame count to return to baseline.
+- The timer reaper now releases user address spaces after switching away from a
+  dead user thread; the M2 multi-task/guard/stress suites continue to pass.
+- `make ci`: exit 0 in 57 s (incremental full run), 83 host tests, all target
+  smokes plus arm64 `task-ipc-smoke` and `init-smoke`; every task-smoke image
+  printed `funos: vm self-test ok`.
+- Address-space teardown is private-root only; shared address spaces and
+  process-table ownership remain M3.3b2.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

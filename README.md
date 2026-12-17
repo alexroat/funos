@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 complete; M3 in progress (M3.0-M3.2c2 and M3.3a complete: capability/IPC ABI and objects, process table/native syscalls, user-pointer IPC, and static ELF init loading from an arm64 initrd).**
+**Current status: M0/M1/M2 complete; M3 in progress (M3.0-M3.2c2, M3.3a, and M3.3b1 complete: capability/IPC ABI and objects, process table/native syscalls, user-pointer IPC, static ELF init from arm64 initrd, and user address-space teardown).**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -141,8 +141,11 @@ console is the way to observe a boot.
 - M3.3a static ELF init: a separate no_std user crate builds an arm64 ELF;
   ELF64 parser/loader maps W^X segments, an arm64 custom DTB + QEMU loader
   provides the initrd boot module, and `init-smoke` executes `funos-init` in
-  EL0. Spawn/exec/wait, console service and the shell follow; blocking and
-  shared-memory IPC remain deferred.
+  EL0.
+- M3.3b1 address-space teardown: all four architectures free private user page
+  tables/leaf frames, the dead-thread reaper releases them, and a VM self-test
+  verifies frame-count restoration. Spawn/exec/wait, console service and the
+  shell follow; blocking/shared-memory IPC remain deferred.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault
@@ -195,7 +198,9 @@ network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
   [ADR-0017](docs/adr/0017-user-pointer-ipc-syscalls.md) for the user-pointer
   IPC syscall ABI and arm64 EL0 smoke,
   [ADR-0018](docs/adr/0018-static-elf-initrd.md) for the static ELF init,
-  arm64 initrd handoff, and user image layout.
+  arm64 initrd handoff, and user image layout,
+  [ADR-0019](docs/adr/0019-user-address-space-teardown.md) for user
+  address-space teardown and its VM self-test.
 - **Device abstraction** is capability-native, not a Linux clone: a resource
   graph plus per-driver capability bundles and async user-space driver
   lifecycle, with a small arch/platform seam for future boards. See
@@ -247,7 +252,7 @@ Makefile             build/run/test/CI entry points
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
 - [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
 - [Provenance and licenses](docs/provenance.md)
-- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md), [user-pointer IPC](docs/adr/0017-user-pointer-ipc-syscalls.md), [static ELF/initrd](docs/adr/0018-static-elf-initrd.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md), [user-pointer IPC](docs/adr/0017-user-pointer-ipc-syscalls.md), [static ELF/initrd](docs/adr/0018-static-elf-initrd.md), [address-space teardown](docs/adr/0019-user-address-space-teardown.md)
 
 ## License
 

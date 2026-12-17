@@ -830,3 +830,37 @@ pub fn validate_user_write_current(dst: u64, len: usize) -> bool {
     }
     true
 }
+
+#[cfg(feature = "task-smoke")]
+fn release_frame(address: u64) {
+    if address != 0 {
+        crate::memory::free_zeroed_pages(address, 1);
+    }
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn destroy_user_address_space(root: usize) {
+    if root == 0 {
+        return;
+    }
+    let l1 = root as u32;
+    let mut l1_index = USER_L1_INDEX;
+    while l1_index < L1_ENTRIES {
+        let entry = read_entry(l1, l1_index);
+        if entry & 0b11 == DESC_PAGE_TABLE {
+            let l2 = entry & PAGE_TABLE_ADDRESS_MASK;
+            let mut l2_index = 0usize;
+            while l2_index < L2_ENTRIES {
+                let leaf = read_entry(l2, l2_index);
+                if leaf & 0b11 == DESC_SMALL_PAGE {
+                    release_frame((leaf & 0xFFFF_F000) as u64);
+                }
+                l2_index += 1;
+            }
+            release_frame(l2 as u64);
+        }
+        l1_index += 1;
+    }
+    // The ARMv7 root is the 16 KiB, 16 KiB-aligned L1 table (4 frames).
+    crate::memory::free_zeroed_pages(l1 as u64, 4);
+}

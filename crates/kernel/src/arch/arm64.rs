@@ -148,3 +148,8 @@ pub fn run_task_stress_smoke() {
 pub fn run_init_smoke(module_start: u64, module_len: u64) -> ! {
     user::run_init_smoke(module_start, module_len);
 }
+
+#[cfg(feature = "task-smoke")]
+pub fn vm_teardown_self_test() -> bool {
+    user::vm_teardown_self_test()
+}

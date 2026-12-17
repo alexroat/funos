@@ -15,6 +15,8 @@ mod arm64;
 mod arm_serial;
 
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
+pub(crate) use arm32::mmu::destroy_user_address_space;
+#[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub(crate) use arm32::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
@@ -40,11 +42,15 @@ pub use arm32::sched::{sched_activate, sched_build_user_context};
 pub use arm32::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
+#[cfg(all(feature = "task-smoke", target_arch = "arm"))]
+pub use arm32::vm_teardown_self_test;
 #[cfg(target_arch = "arm")]
 pub use arm32::{
     halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
     serial_putc,
 };
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
@@ -75,11 +81,15 @@ pub use arm64::sched::sched_build_user_context;
 pub use arm64::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub use arm64::vm_teardown_self_test;
 #[cfg(target_arch = "aarch64")]
 pub use arm64::{
     halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
     serial_putc,
 };
+#[cfg(all(feature = "task-smoke", target_arch = "x86"))]
+pub(crate) use x86_32::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub(crate) use x86_32::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
@@ -106,11 +116,15 @@ pub use x86_32::sched::{sched_activate, sched_build_user_context};
 pub use x86_32::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
+#[cfg(all(feature = "task-smoke", target_arch = "x86"))]
+pub use x86_32::vm_teardown_self_test;
 #[cfg(target_arch = "x86")]
 pub use x86_32::{
     halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
     serial_putc,
 };
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
@@ -137,6 +151,8 @@ pub use x86_64::sched::{sched_activate, sched_build_user_context};
 pub use x86_64::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub use x86_64::vm_teardown_self_test;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
     halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
