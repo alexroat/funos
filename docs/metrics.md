@@ -584,13 +584,26 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make smp-sched-smoke`: all four targets report
   `acks=matched=online` at 2/4 vCPUs; the async self-test acks every CPU and
   the match mask confirms the local flush ran.
-- `make smp-tlb-smoke`: real user-stack unmapping/fault with 2 and 4 vCPUs on
-  arm64, x86_64, and x86_32; every run reports `acks=online` and `matched=1`.
+- `make smp-tlb-smoke`: at this increment, real user-stack unmapping/fault with
+  2 and 4 vCPUs on arm64, x86_64, and x86_32; every run reports `acks=online`
+  and `matched=1`.
 - `make task-tlb-smoke` remains green on all four targets at one vCPU.
 - Host tests remain 94 (23 ABI + 71 kernel-core).
 - `make ci`: exit 0 in 73 s (incremental full run), no warnings.
-- Open: arm32 four-vCPU user-task TLB stress exposes a per-CPU mapping/context
-  bug; the arm32 kernel-root self-test passes.
+- Follow-up: arm32 four-vCPU user-task TLB stress exposed a shared IRQ-mode
+  stack; fixed by f2a (per-CPU IRQ stacks).
+
+## M3.5f2a arm32 per-CPU IRQ stacks evidence (2026-12-18)
+
+- Root cause found: arm32 IRQ handlers execute in IRQ mode on a single global
+  16 KiB stack; four CPUs corrupted each other's handler/context frames.
+- Fix: four per-CPU 16 KiB IRQ stacks, initialized on the BSP and each AP
+  before vectors/timer enable.
+- arm32 `task-timer-smoke` `-smp 4`: 6/6 passes; arm32 real user-page TLB
+  stress `-smp 4`: 6/6 passes.
+- `make smp-tlb-smoke`: now all four targets with 2/4 vCPUs.
+- Host tests remain 94 (23 ABI + 71 kernel-core).
+- `make ci`: exit 0 in 61 s (incremental full run), no warnings.
 
 ## Next metrics to add
 

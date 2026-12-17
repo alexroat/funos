@@ -8,7 +8,6 @@
 .type arm32_scheduler_start, %function
 arm32_scheduler_start:
     cps #0x12
-    ldr sp, =arm32_irq_stack_top
     b arm32_restore_frame
 
 .global arm32_thread_trampoline

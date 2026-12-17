@@ -50,13 +50,12 @@ has acknowledged before the page tables or physical pages can be reclaimed.
    - `make task-tlb-smoke` remains the single-CPU user-page test on all four
      targets.
 
-## Open issue
+## Follow-up
 
-On arm32 with four vCPUs, the real user-task TLB stress intermittently exposes
-a scheduler/per-CPU mapping failure: `current_index()` can return `None` and the
-CPU's context frame can be an AP idle loop while the scheduler reports the user
-thread as current. The kernel-wide self-test passes on arm32, but the real
-arm32 user-page SMP stress is not in CI until that mapping/context bug is fixed.
+The arm32 four-vCPU user-task instability was traced to a shared global
+IRQ-mode stack, not to the TLB path or to hardware-id lookup. ADR-0035 replaces
+it with per-CPU IRQ stacks; arm32 is back in `make smp-tlb-smoke` with 2/4
+vCPUs.
 
 ## Verification
 
@@ -68,7 +67,8 @@ arm32 user-page SMP stress is not in CI until that mapping/context bug is fixed.
 
 ## Deferred
 
-- arm32 per-CPU mapping/context fix, real arm32 user-page SMP TLB stress.
+- arm32 per-CPU mapping/context fix and real arm32 user-page SMP TLB stress
+  (resolved by ADR-0035).
 - Scheduler lock split and cross-core IPC/wakeup stress.
 - Per-AP x86 TSS/user-mode scheduling.
 - Parallel loader/exec/exit and final IRQ/TLB stress. M4a remains blocked.

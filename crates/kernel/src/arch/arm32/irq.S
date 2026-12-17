@@ -64,12 +64,10 @@ arm32_restore_frame:
     ldr lr, [r0, #52]
     cps #0x12
     ldmia r0, {{r0-r12}}
-    ldr sp, =arm32_irq_stack_top
     movs pc, lr
 
 .section .bss
 .balign 16
-arm32_irq_stack:
-    .skip 16384
-.global arm32_irq_stack_top
-arm32_irq_stack_top:
+.global arm32_irq_stacks
+arm32_irq_stacks:
+    .skip 4 * 16384

@@ -66,6 +66,34 @@ extern "C" {
     fn arm32_secondary_entry();
 }
 
+#[cfg(feature = "user-smoke")]
+extern "C" {
+    static arm32_irq_stacks: u8;
+}
+
+#[cfg(feature = "user-smoke")]
+const IRQ_STACK_SIZE: usize = 16 * 1024;
+
+/// Install the executing CPU's dedicated IRQ-mode stack. Must run in SVC mode
+/// with interrupts masked; the IRQ handler executes in IRQ mode.
+#[cfg(feature = "user-smoke")]
+pub fn init_local_irq_stack() {
+    let cpu = crate::percpu::current_index().unwrap_or(0);
+    let base = unsafe { core::ptr::addr_of!(arm32_irq_stacks) } as usize;
+    let top = base + (cpu + 1) * IRQ_STACK_SIZE;
+    // SAFETY: banked SP_irq is private to this CPU; callers are in SVC mode
+    // with interrupts masked, and the array has MAX_CPUS slots.
+    unsafe {
+        core::arch::asm!(
+            "cps #0x12",
+            "mov sp, {top}",
+            "cps #0x13",
+            top = in(reg) top,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+}
+
 fn psci_cpu_on(target: u32, entry: u32, context: u32) -> i32 {
     // SAFETY: QEMU virt advertises the HVC PSCI conduit; the target MPIDR,
     // entry and context are identity-mapped physical values.
@@ -76,6 +104,8 @@ fn psci_cpu_on(target: u32, entry: u32, context: u32) -> i32 {
 /// per-CPU stack and passed the BootInfo CPU index.
 #[no_mangle]
 pub extern "C" fn arm32_secondary_entry_rust(index: usize) -> ! {
+    #[cfg(feature = "user-smoke")]
+    init_local_irq_stack();
     mmu::enable_secondary_cpu();
     #[cfg(feature = "sched-smoke")]
     {
@@ -100,6 +130,8 @@ pub extern "C" fn arm32_secondary_entry_rust(index: usize) -> ! {
 
 /// Bring up APs with PSCI CPU_ON over the QEMU virt HVC conduit.
 pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+    #[cfg(feature = "user-smoke")]
+    init_local_irq_stack();
     if info.cpu_start != CpuStartMethod::Psci || info.cpus().len() <= 1 {
         return;
     }

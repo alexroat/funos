@@ -22,9 +22,10 @@ GDT/IDT, run a 100 Hz LAPIC timer, enter the per-CPU scheduler, and receive ICR
 reschedule IPIs. On arm32, APs start via PSCI HVC; on x86_32, via a low-memory
 INIT/SIPI trampoline and LAPIC fixmap. All four targets now boot 2-4 vCPUs and
 run per-CPU schedulers, local timers, reschedule IPIs, and a rendezvous TLB
-shootdown with per-CPU IPI acknowledgement. Per-AP x86 TSS/user-mode
-scheduling, the scheduler lock split, the arm32 per-CPU mapping/context bug,
-and SMP stress remain. M4a is blocked until the gate is green.
+shootdown with per-CPU IPI acknowledgement. The arm32 four-vCPU instability was
+a shared IRQ-mode stack and is fixed with per-CPU IRQ stacks. Per-AP x86
+TSS/user-mode scheduling, the scheduler lock split, and SMP stress remain. M4a
+is blocked until the gate is green.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -211,14 +212,29 @@ is green.
 - The timer TLB test hook now runs before `preempt`/`activate`, while the
   current root is still active.
 - `make smp-sched-smoke` runs a kernel-root TLB self-test on all four targets and
-  requires `acks=matched=online` with 2/4 vCPUs. `make smp-tlb-smoke` runs the
-  real user-stack TLB test with 2/4 vCPUs on arm64, x86_64, and x86_32.
+  requires `acks=matched=online` with 2/4 vCPUs. At the f1 increment,
+  `make smp-tlb-smoke` ran the real user-stack TLB test with 2/4 vCPUs on
+  arm64, x86_64, and x86_32; f2a adds arm32.
 - Shared-TSS safety: x86 TSS.RSP0 is updated only for user threads; per-AP TSS
   descriptors remain to be added before APs run user threads.
-- Open arm32 issue: real user-task TLB stress with four vCPUs intermittently
-  hits a per-CPU mapping/context bug (`current_index` returning `None`); the
-  arm32 kernel-root self-test passes, but the real arm32 SMP user-page stress is
-  not in CI yet.
+- At this increment, arm32 four-vCPU user-task TLB stress intermittently hit a
+  shared IRQ-mode stack; f2a fixes it and restores arm32 to the real SMP TLB
+  smoke.
+
+## M3.5f2a: arm32 per-CPU IRQ stacks (complete 2026-12-18)
+
+- Root cause of the four-vCPU arm32 user-task/TLB instability: the IRQ handler
+  runs in IRQ mode on `SP_irq`, and every CPU shared one global 16 KiB
+  `arm32_irq_stack_top`. Concurrent timer IRQ handlers corrupted each other's
+  stack/context.
+- Replaced it with four 16 KiB per-CPU IRQ stacks. The BSP initializes
+  `SP_irq` in `start_secondary_cpus`; each AP does so before installing
+  vectors or enabling its GIC timer.
+- Removed the global IRQ-stack reset from the scheduler start and restore
+  paths. The per-CPU stack persists across switches.
+- arm32 `task-timer-smoke` and real user-page TLB stress with 4 vCPUs now pass
+  repeatedly; arm32 is back in `make smp-tlb-smoke` (2/4 vCPUs).
+- Host tests remain 94. `make ci`: exit 0 in 61 s, no warnings.
 
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
@@ -787,7 +803,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 73 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 94 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, arm64/x86_64/x86_32 `smp-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 61 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 94 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1003,3 +1019,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.5e1 arm32/x86_32 AP bring-up: PSCI CPU_ON, x86_32 INIT/SIPI trampoline, per-AP stacks, LAPIC fixmap, and all-target AP online smoke. `make ci` passed in 65 s with 94 host tests.
 - 2026-12-17: M3.5e2 32-bit per-CPU timer/scheduler/IPI: x86_32 LAPIC timer and ICR IPIs, arm32 GIC timer and SGI IPIs, scheduler entry, and all-target `smp-sched-smoke`. `make ci` passed in 60 s with 94 host tests.
 - 2026-12-18: M3.5f1 cross-core TLB shootdown: rendezvous request, per-CPU IPI acks and match mask, all-target self-test, and real SMP user-page TLB tests on arm64/x86_64/x86_32. `make ci` passed in 73 s with 94 host tests.
+- 2026-12-18: M3.5f2a arm32 per-CPU IRQ stacks: shared global IRQ stack replaced, four-vCPU user-task/TLB smokes stable, arm32 back in `smp-tlb-smoke`. `make ci` passed in 61 s with 94 host tests.

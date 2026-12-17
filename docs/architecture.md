@@ -213,9 +213,10 @@ PSCI AP bring-up and x86_32 INIT/SIPI with an LAPIC fixmap; all four targets
 now boot APs. M3.5e2 adds per-CPU timers, scheduler entry, and SGI/ICR
 reschedule IPIs on the 32-bit targets. M3.5f1 adds the cross-core TLB
 shootdown rendezvous with per-CPU IPI acknowledgement and a kernel-root
-self-test on all four targets. Per-AP x86 TSS/user scheduling, the arm32
-per-CPU mapping bug, and the scheduler lock split remain. M3.5 remains the gate
-before M4a.
+self-test on all four targets. M3.5f2a gives arm32 per-CPU IRQ stacks so
+concurrent timer handlers no longer share one global stack. Per-AP x86 TSS/user
+scheduling and the scheduler lock split remain. M3.5 remains the gate before
+M4a.
 
 ## Multicore model
 
@@ -487,3 +488,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0032: arm32 and x86_32 AP bring-up.
 - ADR-0033: arm32/x86_32 per-CPU timer, scheduler, and IPI.
 - ADR-0034: cross-core TLB shootdown and SMP TLB self-test.
+- ADR-0035: arm32 per-CPU IRQ stacks.
