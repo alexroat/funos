@@ -426,7 +426,8 @@ pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
             #[cfg(feature = "task-smoke")]
             {
                 crate::console::print(format_args!("funos: task exit code={}\n", code));
-                return crate::sched::terminate_current(frame as usize) as *mut InterruptFrame;
+                return crate::sched::terminate_current_with_status(frame as usize, code as u32)
+                    as *mut InterruptFrame;
             }
             #[cfg(not(feature = "task-smoke"))]
             {
@@ -442,7 +443,8 @@ pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
         #[cfg(feature = "task-smoke")]
         {
             crate::console::print(format_args!("funos: task fault terminated\n"));
-            return crate::sched::terminate_current(frame as usize) as *mut InterruptFrame;
+            return crate::sched::terminate_current_with_status(frame as usize, 139)
+                as *mut InterruptFrame;
         }
         #[cfg(not(feature = "task-smoke"))]
         {

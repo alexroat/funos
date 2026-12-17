@@ -5,12 +5,12 @@ model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
 M3.1b2a (thread table / run-queue split), M3.1b2b (thread identity and
 kernel-stack reclaim), M3.2a (native IPC message/capability-space/object
 models), M3.2b (kernel process/capability wiring and native syscall
-dispatch), M3.2c1 (kernel endpoint/notification operations and self-test), and
+dispatch), M3.2c1 (kernel endpoint/notification operations and self-test),
 M3.2c2 (user-pointer IPC syscalls and arm64 user IPC smoke), M3.3a (static
-ELF init loading and arm64 initrd), and M3.3b1 (user address-space teardown)
-are complete. Reference target: arm64 QEMU
-virt; validation order arm64 -> x86_64 -> arm32 -> x86_32. All four targets
-remain buildable and bootable.
+ELF init loading and arm64 initrd), M3.3b1 (user address-space teardown), and
+M3.3b2a (initrd archive, process objects, spawn/wait) are complete.
+Reference target: arm64 QEMU virt; validation order arm64 -> x86_64 -> arm32 ->
+x86_32. All four targets remain buildable and bootable.
 
 ## Objective
 
@@ -89,9 +89,15 @@ board support.
 - **M3.3b1 User address-space teardown (complete 2026-12-17):** architecture
   page-table/leaf-frame destructors on all four targets, reaper integration, and
   a frame-count VM self-test in task-smoke. See ADR-0019.
-- **M3.3b2 Init services and process lifecycle (next):** init manifest,
-  spawn/exec/wait, process-table/address-space ownership, service restart, init
-  capabilities, and minimal console service.
+- **M3.3b2a Initrd archive, process objects, and spawn/wait (complete
+  2026-12-17):** named initrd images, process exit state/code, `Process`
+  capability, spawn by name, nonblocking wait, and a process self-test. See
+  ADR-0020.
+- **M3.3b2b Process lifecycle completion (next):** exec, process/address-space
+  ownership, init capabilities/manifest, and service restart.
+- **M3.3b3 Console, runtime, and shell (M3.4):** minimal native runtime, console
+  service/input path, serial line shell, built-ins, child spawn/exit, and
+  deterministic transcripts.
 - **M3.4 Native shell:** minimal native user runtime, shell line editing,
   built-ins, child spawn/exit status, fault and restart handling; markers and
   deterministic transcripts over serial.
@@ -151,3 +157,4 @@ board support.
 - 2026-12-17: M3.2c2 user-pointer IPC ABI and arm64 user smoke: message byte encoding, copy/validate user ranges, endpoint/notification syscalls, and arm64 EL0 IPC payload through traps. `make ci` passed in 62 s with 81 host tests.
 - 2026-12-17: M3.3a static ELF init and arm64 initrd: user no_std ELF build, ELF64 parser, W^X loader, custom-DTB/QEMU-loader initrd, and init ELF execution. `make ci` passed in 80 s with 83 host tests.
 - 2026-12-17: M3.3b1 user address-space teardown: page-table/leaf-frame destructors, reaper integration, and VM self-test on all four task-smoke targets. `make ci` passed in 57 s with 83 host tests.
+- 2026-12-17: M3.3b2a initrd archive/process objects/spawn/wait: named initrd images, process exit state/code, Process capability, spawn by name, nonblocking wait, and process self-test; arm64 init spawns child (exit 7) and exits 42. `make ci` passed in 91 s with 87 host tests.

@@ -9,6 +9,7 @@
 pub mod alloc;
 pub mod cap;
 pub mod elf;
+pub mod initrd;
 pub mod ipc;
 pub mod object;
 pub mod process;

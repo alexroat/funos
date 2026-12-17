@@ -79,12 +79,13 @@ pub fn create_thread(kind: ThreadKind, priority: u8, entry: usize, arg: usize) -
     Some(id)
 }
 
-/// Create a user thread whose first trap frame returns to user mode. The
-/// address space root is stored in the thread record for the future multi-task
-/// switch implementation.
+/// Create a user thread bound to an existing process. The caller owns the
+/// process slot until this succeeds; failures leave the process slot for the
+/// caller to destroy.
 #[cfg(feature = "task-smoke")]
-pub fn create_user_thread(
+pub fn create_user_thread_for_process(
     priority: u8,
+    process: usize,
     address_space: usize,
     user_entry: u64,
     user_stack: u64,
@@ -113,18 +114,9 @@ pub fn create_user_thread(
             return None;
         }
     };
-    let process = match crate::process::create_process() {
-        Some(process) => process,
-        None => {
-            SCHEDULER.lock().mark_dead(id);
-            return None;
-        }
-    };
     let mut scheduler = SCHEDULER.lock();
     if !scheduler.set_process(id, process) {
         scheduler.mark_dead(id);
-        drop(scheduler);
-        crate::process::destroy_process(process);
         return None;
     }
     if !scheduler.publish(
@@ -136,11 +128,27 @@ pub fn create_user_thread(
         address_space,
     ) {
         scheduler.mark_dead(id);
-        drop(scheduler);
-        crate::process::destroy_process(process);
         return None;
     }
     Some(id)
+}
+
+/// Create a fresh process and a user thread bound to it.
+#[cfg(feature = "task-smoke")]
+pub fn create_user_thread(
+    priority: u8,
+    address_space: usize,
+    user_entry: u64,
+    user_stack: u64,
+) -> Option<ThreadId> {
+    let process = crate::process::create_process()?;
+    match create_user_thread_for_process(priority, process, address_space, user_entry, user_stack) {
+        Some(id) => Some(id),
+        None => {
+            crate::process::destroy_process(process);
+            None
+        }
+    }
 }
 
 /// Return the process bound to the currently running thread, if any.
@@ -187,6 +195,16 @@ pub fn create_timer_worker_thread() -> Option<ThreadId> {
 extern "C" fn timer_worker(_arg: usize) {
     crate::console::print(format_args!("funos: timer worker\n"));
     exit_current()
+}
+
+/// Record the current process exit status and terminate its user thread.
+/// Fault paths use status 139 (128 + SIGSEGV-like code).
+#[cfg(feature = "task-smoke")]
+pub fn terminate_current_with_status(context: usize, status: u32) -> usize {
+    if let Some(process) = current_process() {
+        crate::process::mark_exited(process, status);
+    }
+    terminate_current(context)
 }
 
 /// Terminate the current user thread while returning the next trap frame.

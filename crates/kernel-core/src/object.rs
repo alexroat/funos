@@ -124,6 +124,7 @@ impl ObjectId {
 pub enum ObjectKind {
     Thread,
     AddressSpace,
+    Process,
     Endpoint,
     Notification,
     SharedMemory,

@@ -7,7 +7,7 @@
 
 use funos_abi::{Badge, Error, Handle, Message, Rights, SysResult};
 use funos_kernel_core::ipc::{Endpoint, Notification, ReceivedMessage};
-use funos_kernel_core::object::{ObjectKind, ObjectTable};
+use funos_kernel_core::object::{ObjectId, ObjectKind, ObjectTable};
 use funos_kernel_core::process::ProcessTable;
 
 use crate::sync::IrqLock;
@@ -29,6 +29,7 @@ const NOTIFICATION_CREATOR_RIGHTS: Rights = Rights::WAIT
     .union(Rights::SIGNAL)
     .union(Rights::DUPLICATE)
     .union(Rights::MANAGE);
+const PROCESS_CREATOR_RIGHTS: Rights = Rights::WAIT.union(Rights::DUPLICATE).union(Rights::MANAGE);
 
 struct KernelState {
     objects: ObjectTable<MAX_OBJECTS>,
@@ -37,6 +38,7 @@ struct KernelState {
     endpoint_used: u32,
     notifications: [Notification<NOTIFICATION_WAITERS>; MAX_NOTIFICATIONS],
     notification_used: u32,
+    process_objects: [Option<ObjectId>; MAX_PROCESSES],
 }
 
 impl KernelState {
@@ -50,6 +52,7 @@ impl KernelState {
             notifications: [(); MAX_NOTIFICATIONS]
                 .map(|_| Notification::<NOTIFICATION_WAITERS>::new()),
             notification_used: 0,
+            process_objects: [None; MAX_PROCESSES],
         }
     }
 
@@ -221,6 +224,50 @@ impl KernelState {
         notifications[index].take(mask)
     }
 
+    fn wait_child(&mut self, parent: usize, handle: Handle) -> SysResult<u32> {
+        let KernelState {
+            objects, processes, ..
+        } = self;
+        let caps = processes.caps(parent).ok_or(Error::NotFound)?;
+        let capability = caps.lookup(handle, Rights::WAIT)?;
+        let info = objects.lookup(capability.object())?;
+        if info.kind() != ObjectKind::Process {
+            return Err(Error::InvalidHandle);
+        }
+        let child = info.object();
+        if child >= MAX_PROCESSES {
+            return Err(Error::Internal);
+        }
+        let code = processes.exit_code(child).ok_or(Error::WouldBlock)?;
+        if code > 0x7fff_ffff {
+            return Err(Error::Overflow);
+        }
+        Ok(code)
+    }
+
+    fn attach_process_object(&mut self, parent: usize, child: usize) -> SysResult<Handle> {
+        if child >= MAX_PROCESSES || self.process_objects[child].is_some() {
+            return Err(Error::AlreadyExists);
+        }
+        let KernelState {
+            objects,
+            processes,
+            process_objects,
+            ..
+        } = self;
+        let caps = processes.caps_mut(parent).ok_or(Error::NotFound)?;
+        let handle = caps.create(
+            objects,
+            ObjectKind::Process,
+            child,
+            PROCESS_CREATOR_RIGHTS,
+            Badge::NONE,
+        )?;
+        let id = caps.lookup(handle, Rights::EMPTY)?.object();
+        *process_objects.get_mut(child).ok_or(Error::Internal)? = Some(id);
+        Ok(handle)
+    }
+
     fn duplicate_cap(
         &mut self,
         process: usize,
@@ -242,6 +289,7 @@ impl KernelState {
             endpoint_used,
             notifications,
             notification_used,
+            process_objects,
             ..
         } = self;
 
@@ -269,6 +317,13 @@ impl KernelState {
                     notifications[payload] = Notification::<NOTIFICATION_WAITERS>::new();
                     *notification_used &= !(1u32 << payload);
                 }
+                ObjectKind::Process if payload < MAX_PROCESSES => {
+                    let exited = processes.exit_code(payload).is_some();
+                    process_objects[payload] = None;
+                    if exited {
+                        processes.destroy(payload, objects);
+                    }
+                }
                 _ => {}
             }
         }
@@ -291,9 +346,98 @@ pub fn create_process() -> Option<usize> {
 pub fn destroy_process(process: usize) -> bool {
     let mut kernel = KERNEL.lock();
     match kernel.as_mut() {
-        Some(state) => state.processes.destroy(process, &mut state.objects),
+        Some(state) => {
+            let destroyed = state.processes.destroy(process, &mut state.objects);
+            if let Some(object) = state.process_objects.get_mut(process) {
+                *object = None;
+            }
+            destroyed
+        }
         None => false,
     }
+}
+
+pub fn attach_process_object(parent: usize, child: usize) -> SysResult<Handle> {
+    let mut kernel = KERNEL.lock();
+    kernel
+        .as_mut()
+        .ok_or(Error::Internal)?
+        .attach_process_object(parent, child)
+}
+
+pub fn wait_child(parent: usize, handle: Handle) -> SysResult<u32> {
+    let mut kernel = KERNEL.lock();
+    kernel
+        .as_mut()
+        .ok_or(Error::Internal)?
+        .wait_child(parent, handle)
+}
+
+pub fn mark_exited(process: usize, code: u32) -> bool {
+    let mut kernel = KERNEL.lock();
+    let state = match kernel.as_mut() {
+        Some(state) => state,
+        None => return false,
+    };
+    if !state.processes.mark_exited(process, code) {
+        return false;
+    }
+    let object = state.process_objects.get(process).copied().flatten();
+    let object_alive = object
+        .map(|id| state.objects.lookup(id).is_ok())
+        .unwrap_or(false);
+    if !object_alive {
+        if let Some(slot) = state.process_objects.get_mut(process) {
+            *slot = None;
+        }
+        state.processes.destroy(process, &mut state.objects);
+    }
+    true
+}
+
+/// Spawn a static ELF from the initrd as a child of `parent`. The returned
+/// handle names a `Process` object with WAIT/DUPLICATE/MANAGE rights.
+pub fn spawn_child(parent: usize, name: &[u8]) -> SysResult<Handle> {
+    let image = crate::initrd::find(name).ok_or(Error::NotFound)?;
+    let (address_space, entry) =
+        crate::arch::load_user_image(image).ok_or(Error::InvalidArgument)?;
+    let child = match create_process() {
+        Some(child) => child,
+        None => {
+            crate::arch::destroy_user_address_space(address_space);
+            return Err(Error::OutOfMemory);
+        }
+    };
+    let handle = match attach_process_object(parent, child) {
+        Ok(handle) => handle,
+        Err(error) => {
+            destroy_process(child);
+            crate::arch::destroy_user_address_space(address_space);
+            return Err(error);
+        }
+    };
+    let thread = crate::sched::create_user_thread_for_process(
+        1,
+        child,
+        address_space,
+        entry,
+        funos_abi::USER_STACK_TOP_64,
+    );
+    if thread.is_none() {
+        let _ = revoke_cap(parent, handle);
+        destroy_process(child);
+        crate::arch::destroy_user_address_space(address_space);
+        return Err(Error::OutOfMemory);
+    }
+    Ok(handle)
+}
+
+pub fn is_active(process: usize) -> bool {
+    let kernel = KERNEL.lock();
+    kernel
+        .as_ref()
+        .map(|state| state.processes.active(process))
+        .unwrap_or(false)
 }
 
 pub fn create_endpoint(process: usize) -> SysResult<Handle> {

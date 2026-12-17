@@ -145,8 +145,15 @@ pub fn run_task_stress_smoke() {
 
 /// M3.3 init smoke: load the init ELF from the arm64 initrd boot module.
 #[cfg(feature = "init-smoke")]
-pub fn run_init_smoke(module_start: u64, module_len: u64) -> ! {
-    user::run_init_smoke(module_start, module_len);
+pub fn run_init_smoke() -> ! {
+    user::run_init_smoke();
+}
+
+/// Load a static user ELF into a private address space. M3.3b2 uses this for
+/// initrd children; the ELF loader is shared with the init path.
+#[cfg(feature = "task-smoke")]
+pub fn load_user_image(bytes: &[u8]) -> Option<(usize, u64)> {
+    user::load_user_image(bytes)
 }
 
 #[cfg(feature = "task-smoke")]

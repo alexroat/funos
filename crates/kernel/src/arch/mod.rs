@@ -50,6 +50,8 @@ pub use arm32::{
     serial_putc,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub use arm64::load_user_image;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::{
@@ -158,3 +160,8 @@ pub use x86_64::{
     halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
     serial_putc,
 };
+
+#[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
+pub fn load_user_image(_bytes: &[u8]) -> Option<(usize, u64)> {
+    None
+}

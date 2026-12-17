@@ -44,6 +44,8 @@ TASK_IPC_SMOKE_TARGETS := arm64
 TASK_IPC_SMOKE_BUILD_TARGETS := $(addprefix task-ipc-smoke-build-,$(TASK_IPC_SMOKE_TARGETS))
 TASK_IPC_SMOKE_RUN_TARGETS := $(addprefix task-ipc-smoke-,$(TASK_IPC_SMOKE_TARGETS))
 INIT_IMAGE_ARM64 := out/arm64/init.elf
+CHILD_IMAGE_ARM64 := out/arm64/child.elf
+INITRD_IMAGE_ARM64 := out/arm64/initrd.img
 
 ROOT := $(CURDIR)
 PYTHON ?= python3
@@ -56,7 +58,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke init-image-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -195,7 +197,7 @@ $(TASK_SMOKE_RUN_TARGETS): task-smoke-%: task-smoke-build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-smoke \
 	        --smoke --expect "funos: capability self-test ok" \
 	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: task starting" \
+	        --expect "funos: process self-test ok" --expect "funos: task starting" \
 	        --expect "funos-user: hello" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
@@ -297,12 +299,14 @@ $(TASK_IPC_SMOKE_RUN_TARGETS): task-ipc-smoke-%: task-ipc-smoke-build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-ipc-smoke \
 	        --smoke --expect "funos: capability self-test ok" \
 	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: task starting" \
+	        --expect "funos: process self-test ok" --expect "funos: task starting" \
 	        --expect "funos-user: ipc ok" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
 
 init-image-arm64: $(INIT_IMAGE_ARM64)
+
+initrd-image-arm64: $(INITRD_IMAGE_ARM64)
 
 $(INIT_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
                     user/init/Cargo.toml user/init/src/main.rs
@@ -315,9 +319,24 @@ $(INIT_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
 	        --target-dir $(ROOT)/target/build/user-init-arm64; \
 	    cp $(ROOT)/target/build/user-init-arm64/arm64-funos/release/funos-init $(ROOT)/out/arm64/init.elf
 
+$(CHILD_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+                    user/child/Cargo.toml user/child/src/main.rs
+	@mkdir -p out/arm64 target/build/user-child-arm64
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    cd $(ROOT)/user/child && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	        --target-dir $(ROOT)/target/build/user-child-arm64; \
+	    cp $(ROOT)/target/build/user-child-arm64/arm64-funos/release/funos-child $(ROOT)/out/arm64/child.elf
+
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) tools/make_initrd.py
+	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
+	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf
+
 init-smoke: init-smoke-arm64
 
-init-smoke-build-arm64: build-arm64 $(INIT_IMAGE_ARM64)
+init-smoke-build-arm64: build-arm64 $(INITRD_IMAGE_ARM64)
 	@mkdir -p out/arm64
 	@set -eu; \
 	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
@@ -330,11 +349,13 @@ init-smoke-build-arm64: build-arm64 $(INIT_IMAGE_ARM64)
 
 init-smoke-arm64: init-smoke-build-arm64
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
-	        --smoke --initrd out/arm64/init.elf \
+	        --smoke --initrd out/arm64/initrd.img \
 	        --expect "funos: capability self-test ok" \
 	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: init starting" \
-	        --expect "funos-init: hello" --expect "funos: task exit code=42" \
+	        --expect "funos: process self-test ok" --expect "funos: init starting" \
+	        --expect "funos-init: hello" --expect "funos-init: spawned child" \
+	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
+	        --expect "funos: task exit code=7" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
 

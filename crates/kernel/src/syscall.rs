@@ -9,6 +9,7 @@ use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
     SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_SEND,
     SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
+    SYSCALL_SPAWN, SYSCALL_WAIT,
 };
 
 fn handle_result(result: SysResult<Handle>) -> isize {
@@ -57,6 +58,27 @@ fn endpoint_recv(process: usize, args: [usize; 6]) -> isize {
         return Error::InvalidAddress.as_wire();
     }
     badge as isize
+}
+
+fn spawn(process: usize, args: [usize; 6]) -> isize {
+    let pointer = args[0] as u64;
+    let length = args[1];
+    if length == 0 || length > 16 {
+        return Error::InvalidArgument.as_wire();
+    }
+    let mut name = [0u8; 16];
+    if !crate::arch::copy_from_user_current(pointer, &mut name[..length]) {
+        return Error::InvalidAddress.as_wire();
+    }
+    handle_result(crate::process::spawn_child(process, &name[..length]))
+}
+
+fn wait(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    match crate::process::wait_child(process, handle) {
+        Ok(code) => code as isize,
+        Err(error) => error.as_wire(),
+    }
 }
 
 fn notification_wait(process: usize, args: [usize; 6]) -> isize {
@@ -109,6 +131,8 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
             ))
         }
         SYSCALL_NOTIFICATION_WAIT => Some(notification_wait(process, args)),
+        SYSCALL_SPAWN => Some(spawn(process, args)),
+        SYSCALL_WAIT => Some(wait(process, args)),
         _ => None,
     }
 }
@@ -125,7 +149,9 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_ENDPOINT_RECV
         | SYSCALL_NOTIFICATION_CREATE
         | SYSCALL_NOTIFICATION_SIGNAL
-        | SYSCALL_NOTIFICATION_WAIT => {
+        | SYSCALL_NOTIFICATION_WAIT
+        | SYSCALL_SPAWN
+        | SYSCALL_WAIT => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),
@@ -233,9 +259,37 @@ pub fn self_test() {
         panic!("funos: IPC self-test: notification revoke failed");
     }
 
+    let child = match crate::process::create_process() {
+        Some(child) => child,
+        None => panic!("funos: process self-test: child create failed"),
+    };
+    let child_handle = match crate::process::attach_process_object(process, child) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: process self-test: process object failed"),
+    };
+    if !matches!(
+        crate::process::wait_child(process, child_handle),
+        Err(Error::WouldBlock)
+    ) {
+        panic!("funos: process self-test: running child did not block");
+    }
+    if !crate::process::mark_exited(child, 7) {
+        panic!("funos: process self-test: child exit failed");
+    }
+    if !matches!(crate::process::wait_child(process, child_handle), Ok(7)) {
+        panic!("funos: process self-test: child exit code mismatch");
+    }
+    if !matches!(crate::process::revoke_cap(process, child_handle), Ok(())) {
+        panic!("funos: process self-test: child handle revoke failed");
+    }
+    if crate::process::is_active(child) {
+        panic!("funos: process self-test: child slot not reclaimed");
+    }
+
     if !crate::process::destroy_process(process) {
         panic!("funos: capability self-test: process destroy failed");
     }
     crate::console::print(format_args!("funos: capability self-test ok\n"));
     crate::console::print(format_args!("funos: ipc self-test ok\n"));
+    crate::console::print(format_args!("funos: process self-test ok\n"));
 }

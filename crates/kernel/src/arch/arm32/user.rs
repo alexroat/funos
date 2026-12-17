@@ -176,7 +176,7 @@ fn syscall_dispatch(frame: &mut [u32]) {
             #[cfg(feature = "task-smoke")]
             {
                 crate::console::print(format_args!("funos: task exit code={}\n", code));
-                let next = crate::sched::terminate_current(0);
+                let next = crate::sched::terminate_current_with_status(0, code as u32);
                 super::sched::sched_switch_to_frame(next);
             }
             #[cfg(not(feature = "task-smoke"))]
@@ -240,7 +240,7 @@ pub extern "C" fn arm32_data_abort_dispatch(abort_lr: u32, abort_spsr: u32) -> !
         #[cfg(feature = "task-smoke")]
         {
             crate::console::print(format_args!("funos: task fault terminated\n"));
-            let next = crate::sched::terminate_current(0);
+            let next = crate::sched::terminate_current_with_status(0, 139);
             super::sched::sched_switch_to_frame(next);
         }
     } else {

@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "funos-child"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "funos-child"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

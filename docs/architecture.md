@@ -183,8 +183,10 @@ syscalls, and an arm64 EL0 IPC smoke through real traps. M3.3a adds a standalone
 static user ELF build, an ELF64 parser/loader with W^X segment mapping, an arm64
 custom-DTB initrd boot path, and an EL0 init process. M3.3b1 adds private
 user-page-table teardown on all four targets, reaper integration, and a
-frame-count VM self-test; blocking/shared-memory IPC remains deferred and
-spawn/exec/wait plus the console service are next.
+frame-count VM self-test. M3.3b2a adds a named initrd archive, process
+exit-status/`Process` objects, spawn-by-name from the initrd, and nonblocking
+wait; blocking/shared-memory IPC remains deferred, and exec, the console
+service/runtime, and the serial shell are next.
 
 ## Multicore model
 
@@ -439,3 +441,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0018: static ELF init layout/parser/loader and the arm64 initrd handoff.
 - ADR-0019: private user address-space teardown, reaper ordering, and VM
   self-test.
+- ADR-0020: initrd archive, process exit state, `Process` capability, and
+  spawn/wait.

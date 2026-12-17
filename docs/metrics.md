@@ -89,12 +89,13 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (83 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (87 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
 object-table tests, the M3.1b2b generation/reclaim tests, the M3.2a
 message/capability-space/IPC model tests, the M3.2b process-table tests, the
 M3.2c1 notification signal/take test, the M3.2c2 message byte-encoding test,
-and the M3.3a ELF64 parser tests). The smoke images are 37,732 bytes (x86_32),
+the M3.3a ELF64 parser tests, the M3.3b2a initrd/process-lifecycle tests, and
+the process exit-status test). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -366,6 +367,21 @@ Observed markers (QEMU/TCG, one vCPU):
   printed `funos: vm self-test ok`.
 - Address-space teardown is private-root only; shared address spaces and
   process-table ownership remain M3.3b2.
+
+## M3.3b2a initrd/process/spawn evidence (2026-12-17)
+
+- Host tests: 21 ABI + 66 kernel-core (87 total). New tests cover initrd
+  parsing/find/bounds and process exit status.
+- User images: init 8,608 bytes, child 8,496 bytes, initrd archive 17,168 bytes
+  with `init` and `child`; kernel init-smoke image 160,240 bytes.
+- QEMU arm64 init transcript: `funos-init: hello`, spawn, `funos-child: hello`,
+  child exit code 7, init exit code 42. The kernel also prints
+  `funos: process self-test ok` after its process-object wait/revoke checks.
+- Address spaces remain thread-owned; per-process address-space ownership and
+  exec are M3.3b2b. Wait is nonblocking (`WouldBlock`) and the init test polls.
+- `make ci`: exit 0 in 91 s (incremental full run), 87 host tests, all target
+  smokes plus arm64 `task-ipc-smoke` and `init-smoke`; process self-test ran on
+  every task-smoke target.
 
 ## Next metrics to add
 

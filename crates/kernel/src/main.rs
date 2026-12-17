@@ -25,6 +25,8 @@
 mod arch;
 mod boot;
 mod console;
+#[cfg(feature = "task-smoke")]
+mod initrd;
 mod memory;
 mod platform;
 #[cfg(feature = "task-smoke")]
@@ -149,7 +151,12 @@ fn kernel_main(info: BootInfo) -> ! {
     ))]
     {
         match info.modules().first() {
-            Some(module) => crate::arch::run_init_smoke(module.start, module.len),
+            Some(module) => {
+                if !crate::initrd::init(module.start, module.len) {
+                    panic!("init-smoke: invalid initrd archive");
+                }
+                crate::arch::run_init_smoke()
+            }
             None => {
                 console::print(format_args!("funos: initrd module missing\n"));
                 panic!("init-smoke requires an initrd boot module");

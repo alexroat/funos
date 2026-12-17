@@ -12,8 +12,9 @@ blocking/wait queues), M3.1b2a (thread table / run-queue split), M3.1b2b
 capability-space, and object models), M3.2b (kernel process/capability
 wiring and native syscall dispatch), M3.2c1 (kernel endpoint/notification
 operations and self-test), M3.2c2 (user-pointer IPC syscalls and arm64 user
-IPC smoke), M3.3a (static ELF init and arm64 initrd), and M3.3b1 (user
-address-space teardown) are complete. M2.1 (physical frames and SMP-ready
+IPC smoke), M3.3a (static ELF init and arm64 initrd), M3.3b1 (user
+address-space teardown), and M3.3b2a (initrd archive, process objects,
+spawn/wait) are complete. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -235,6 +236,24 @@ start.
 - Process-table/address-space ownership, spawn/exec/wait, init capabilities,
   and the console service are M3.3b2. Blocking/shared-memory IPC remains
   deferred.
+
+## M3.3b2a: initrd archive, process objects, and spawn/wait (complete 2026-12-17)
+
+- The initrd boot module is now a validated `FUNOIRD1` archive with named
+  entries (`init`, `child`); `tools/make_initrd.py` builds it, and the arm64
+  init path finds `init`.
+- The process table tracks `Running`/`Exited` state and a 32-bit exit code.
+  User exit records the code; user fault termination records 139. `wait`
+  returns `WouldBlock` until the child exits.
+- `ObjectKind::Process` is a capability target. Spawn creates a child process
+  object plus capability (WAIT/DUPLICATE/MANAGE) in the parent,
+  `SYS_SPAWN(name)` loads a named static ELF from the initrd, and `SYS_WAIT`
+  returns the exit code. No raw process id crosses the ABI.
+- The kernel process self-test covers running/wait/exit/revoke/reclaim and
+  prints `funos: process self-test ok`. The arm64 initrd spawns `child`, waits
+  for exit 7, revokes the handle, and exits 42.
+- Still pending: exec, process-owned address spaces, init capabilities/manifest,
+  service restart, blocking wait, console service/runtime/shell.
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -489,7 +508,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 57 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 83 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, arm64 `init-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 91 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 87 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, arm64 `init-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -604,10 +623,10 @@ Observed boot-info evidence per target:
 ## Next step
 
 M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, M3.2c1, M3.2c2, M3.3a,
-and M3.3b1 are complete. M3.3b2 is next: process-table/address-space ownership,
-spawn/exec/wait, init manifest/capabilities, service restart, and a minimal
-console service. M3.2c3 blocking/shared-memory IPC remains deferred; M3.4 is the
-native shell.
+M3.3b1, and M3.3b2a are complete. M3.3b2b is next: exec, process-owned address
+spaces, init manifest/capabilities, and service restart. M3.3b3/M3.4 then add
+the minimal native runtime, console service/input, and serial shell. M3.2c3
+blocking/shared-memory IPC remains deferred.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -681,3 +700,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.2c2 user-pointer IPC ABI and arm64 user smoke: message byte ABI, user read/write validation and copy-to-user, endpoint/notification syscalls, and arm64 EL0 IPC payload through real traps. `make ci` passed in 62 s with 81 host tests.
 - 2026-12-17: M3.3a static ELF init and arm64 initrd: user no_std ELF build, ELF64 parser/loader, QEMU custom-DTB initrd handoff, and init ELF execution. `make ci` passed in 80 s with 83 host tests.
 - 2026-12-17: M3.3b1 user address-space teardown: private page-table/leaf-frame destructors on all four targets, reaper integration, and VM self-test with frame-count restoration. `make ci` passed in 57 s with 83 host tests.
+- 2026-12-17: M3.3b2a initrd archive/process objects/spawn/wait: named initrd images, process exit state/code, Process capability, spawn by name, nonblocking wait, and process self-test; arm64 init spawns child (exit 7) and exits 42. `make ci` passed in 91 s with 87 host tests.

@@ -11,7 +11,7 @@ use funos_abi::{
     SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE, USER_SPACE_BASE_64,
     USER_SPACE_END_64, USER_STACK_TOP_64,
 };
-#[cfg(feature = "init-smoke")]
+#[cfg(feature = "task-smoke")]
 use funos_kernel_core::elf::{parse_elf64, ElfImage, PF_W, PF_X};
 
 use super::mmu;
@@ -174,7 +174,8 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
                 #[cfg(feature = "task-smoke")]
                 {
                     crate::console::print(format_args!("funos: task exit code={}\n", code));
-                    return crate::sched::terminate_current(frame as usize) as *mut u64;
+                    return crate::sched::terminate_current_with_status(frame as usize, code as u32)
+                        as *mut u64;
                 }
                 #[cfg(not(feature = "task-smoke"))]
                 {
@@ -212,7 +213,8 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
             #[cfg(feature = "task-smoke")]
             {
                 crate::console::print(format_args!("funos: task fault terminated\n"));
-                return crate::sched::terminate_current(frame as usize) as *mut u64;
+                return crate::sched::terminate_current_with_status(frame as usize, 139)
+                    as *mut u64;
             }
             #[cfg(not(feature = "task-smoke"))]
             {
@@ -224,7 +226,8 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
             #[cfg(feature = "task-smoke")]
             {
                 crate::console::print(format_args!("funos: task fault terminated\n"));
-                return crate::sched::terminate_current(frame as usize) as *mut u64;
+                return crate::sched::terminate_current_with_status(frame as usize, 139)
+                    as *mut u64;
             }
             #[cfg(not(feature = "task-smoke"))]
             {
@@ -239,7 +242,8 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
             ));
             #[cfg(feature = "task-smoke")]
             {
-                return crate::sched::terminate_current(frame as usize) as *mut u64;
+                return crate::sched::terminate_current_with_status(frame as usize, 139)
+                    as *mut u64;
             }
             #[cfg(not(feature = "task-smoke"))]
             {
@@ -565,7 +569,7 @@ pub fn run_task_smoke() {
     crate::sched::start()
 }
 
-#[cfg(feature = "init-smoke")]
+#[cfg(feature = "task-smoke")]
 fn load_init_address_space(bytes: &[u8], image: &ElfImage) -> Option<mmu::UserAddressSpace> {
     let mut aspace = mmu::UserAddressSpace::new()?;
     for segment in image.segments() {
@@ -607,33 +611,28 @@ fn load_init_address_space(bytes: &[u8], image: &ElfImage) -> Option<mmu::UserAd
     Some(aspace)
 }
 
+#[cfg(feature = "task-smoke")]
+pub fn load_user_image(bytes: &[u8]) -> Option<(usize, u64)> {
+    let image = parse_elf64(bytes, USER_SPACE_BASE_64, USER_SPACE_END_64, 183).ok()?;
+    let aspace = load_init_address_space(bytes, &image)?;
+    Some((aspace.root() as usize, image.entry()))
+}
+
 #[cfg(feature = "init-smoke")]
-pub fn run_init_smoke(module_start: u64, module_len: u64) -> ! {
-    if module_len == 0 {
-        panic!("arm64: initrd module is empty");
-    }
-    // SAFETY: BootInfo modules are validated by the boot handoff, remain
-    // reserved by the frame allocator, and are identity-mapped in the kernel.
-    let bytes =
-        unsafe { core::slice::from_raw_parts(module_start as *const u8, module_len as usize) };
-    let image = match parse_elf64(bytes, USER_SPACE_BASE_64, USER_SPACE_END_64, 183) {
-        Ok(image) => image,
-        Err(error) => {
-            crate::console::print(format_args!("funos: init ELF error={:?}\n", error));
-            panic!("arm64: invalid init ELF");
-        }
-    };
-    let aspace = match load_init_address_space(bytes, &image) {
-        Some(aspace) => aspace,
-        None => panic!("arm64: failed to map init ELF"),
-    };
+pub fn run_init_smoke() -> ! {
+    let bytes = crate::initrd::find(b"init").unwrap_or_else(|| {
+        crate::console::print(format_args!("funos: init image missing from initrd\n"));
+        panic!("arm64: init image missing");
+    });
+    let (root, entry) = load_user_image(bytes).unwrap_or_else(|| {
+        crate::console::print(format_args!("funos: init ELF invalid\n"));
+        panic!("arm64: invalid init ELF");
+    });
     crate::arch::sched_prepare();
     if crate::sched::create_task_idle_thread().is_none() {
         panic!("arm64: failed to create init idle thread");
     }
-    if crate::sched::create_user_thread(1, aspace.root() as usize, image.entry(), USER_STACK_TOP_64)
-        .is_none()
-    {
+    if crate::sched::create_user_thread(1, root, entry, USER_STACK_TOP_64).is_none() {
         panic!("arm64: failed to create init thread");
     }
     crate::console::print(format_args!("funos: init starting\n"));
