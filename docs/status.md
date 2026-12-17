@@ -25,9 +25,9 @@ run per-CPU schedulers, local timers, reschedule IPIs, a rendezvous TLB
 shootdown with per-CPU IPI acknowledgement, and (on arm64) cross-core
 notification wakeup of a blocked user thread. The arm32 four-vCPU instability
 was a shared IRQ-mode stack and is fixed with per-CPU IRQ stacks. Per-AP x86
-TSS and a cross-CPU user-mode smoke are complete; cross-target blocking IPC,
-the scheduler lock split, parallel loader/exec/exit stress, and final IRQ/TLB
-stress remain. M4a is blocked until the gate is green.
+TSS, a cross-CPU user-mode smoke, and a parallel initrd loader/exec/exit stress
+are complete; cross-target blocking IPC, the scheduler lock split, and final
+IRQ/TLB stress remain. M4a is blocked until the gate is green.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -267,6 +267,19 @@ is green.
 - `make smp-user-smoke` creates one user thread per online CPU (separate
   process/address space each) on all four targets with 2/4 vCPUs and requires
   N hello and N exit-code markers. All four targets pass.
+
+## M3.5f2d: parallel loader/exec/exit stress (complete 2026-12-18)
+
+- `user/execstress` is a static ELF that writes a start marker and calls
+  `exec("child")`; the existing `child` image prints and exits 7.
+- The arm64 initrd now includes `execstress` alongside `child`.
+- `make smp-exec-smoke` creates two processes per online CPU, each with a
+  freshly loaded address space from the initrd, and runs 2/4 vCPUs.
+- With 2 vCPUs it requires 4 execstress starts, 4 child messages, and 4 exit-7
+  markers; with 4 vCPUs it requires 8 of each. All pass.
+- This exercises ELF loading, the native exec syscall, address-space teardown,
+  and exit across CPUs. The init/shell/exec smokes still pass with the extended
+  initrd.
 
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
@@ -835,7 +848,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 73 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 95 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, arm64 `smp-ipc-smoke`, all-target `smp-user-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 81 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 95 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, arm64 `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1054,3 +1067,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5f2a arm32 per-CPU IRQ stacks: shared global IRQ stack replaced, four-vCPU user-task/TLB smokes stable, arm32 back in `smp-tlb-smoke`. `make ci` passed in 61 s with 94 host tests.
 - 2026-12-18: M3.5f2b arm64 cross-core notification wakeup: blocked CPU0 user thread woken by CPU1 worker via notification and reschedule IPI; lock inventory and concurrent refcount test. `make ci` passed in 95 s with 95 host tests.
 - 2026-12-18: M3.5f2c per-AP x86 TSS and multi-CPU user mode: four TSS descriptors per x86 target, AP `ltr`, per-CPU RSP0/ESP0, arm64 AP user vectors, and all-target `smp-user-smoke` 2/4 vCPUs. `make ci` passed in 73 s with 95 host tests.
+- 2026-12-18: M3.5f2d parallel loader/exec/exit stress: arm64 initrd `execstress` ELF, two processes per online CPU, `exec("child")`, 4/8 processes at 2/4 vCPUs. `make ci` passed in 81 s with 95 host tests.

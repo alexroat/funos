@@ -201,13 +201,49 @@ fn kernel_main(info: BootInfo) -> ! {
         arch::halt_forever()
     }
 
+    #[cfg(all(
+        feature = "smp-exec-smoke",
+        not(feature = "panic-smoke"),
+        not(feature = "init-smoke"),
+        target_arch = "aarch64"
+    ))]
+    {
+        match info.modules().first() {
+            Some(module) => {
+                if !crate::initrd::init(module.start, module.len) {
+                    panic!("smp-exec-smoke: invalid initrd archive");
+                }
+                crate::arch::run_smp_exec_smoke()
+            }
+            None => {
+                console::print(format_args!("funos: initrd module missing\n"));
+                panic!("smp-exec-smoke requires an initrd boot module");
+            }
+        }
+    }
+
+    #[cfg(all(
+        feature = "smp-exec-smoke",
+        not(feature = "panic-smoke"),
+        not(feature = "init-smoke"),
+        not(target_arch = "aarch64")
+    ))]
+    {
+        console::print(format_args!("funos: smp-exec-smoke is arm64-only\n"));
+        arch::halt_forever()
+    }
+
     #[cfg(feature = "panic-smoke")]
     {
         console::print(format_args!("funos: panic smoke requested\n"));
         panic!("funos panic-smoke test");
     }
 
-    #[cfg(all(not(feature = "panic-smoke"), not(feature = "init-smoke")))]
+    #[cfg(all(
+        not(feature = "panic-smoke"),
+        not(feature = "init-smoke"),
+        not(feature = "smp-exec-smoke")
+    ))]
     {
         #[cfg(all(
             feature = "task-stress-smoke",

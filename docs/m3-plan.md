@@ -2,7 +2,7 @@
 
 Status: M3 objective complete (2026-12-17); process-owned address spaces, service
 restart, and non-arm64 user loaders are deferred hardening. M3.5 SMP gate is in
-progress (M3.5a, M3.5b, M3.5c1, M3.5c2, M3.5c3, M3.5d1, M3.5d2, M3.5e1, M3.5e2, M3.5f1, M3.5f2a, M3.5f2b, and M3.5f2c complete; see
+progress (M3.5a, M3.5b, M3.5c1, M3.5c2, M3.5c3, M3.5d1, M3.5d2, M3.5e1, M3.5e2, M3.5f1, M3.5f2a, M3.5f2b, M3.5f2c, and M3.5f2d complete; see
 `docs/m35-plan.md`) and remains before M4a. Started 2026-12-17; M3.0 (native ABI and capability-table
 model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
 M3.1b2a (thread table / run-queue split), M3.1b2b (thread identity and

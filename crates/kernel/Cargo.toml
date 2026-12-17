@@ -47,5 +47,7 @@ task-ipc-smoke = ["task-smoke"]
 smp-ipc-smoke = ["task-smoke"]
 # Test-only: one user thread on every online CPU.
 smp-user-smoke = ["task-smoke"]
+# Test-only: parallel initrd loader/exec/exit stress on arm64 APs.
+smp-exec-smoke = ["task-smoke"]
 # Test-only: load the init ELF from the arm64 initrd boot module.
 init-smoke = ["task-smoke"]

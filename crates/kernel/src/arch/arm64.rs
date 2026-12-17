@@ -302,6 +302,12 @@ pub fn run_smp_user_smoke() {
     user::run_smp_user_smoke();
 }
 
+/// Parallel initrd loader/exec/exit stress path.
+#[cfg(feature = "smp-exec-smoke")]
+pub fn run_smp_exec_smoke() -> ! {
+    user::run_smp_exec_smoke()
+}
+
 /// M2.5 feature-gated user-task exit/fault smoke path.
 #[cfg(feature = "task-smoke")]
 pub fn run_task_smoke() {

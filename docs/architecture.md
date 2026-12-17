@@ -218,9 +218,10 @@ concurrent timer handlers no longer share one global stack. M3.5f2b adds an
 arm64 cross-core notification wakeup test (blocked CPU0 user thread woken from
 CPU1) and documents the lock inventory in [locking](locking.md). M3.5f2c adds
 per-AP x86 TSS/GDT, arm64 AP user vectors, and an all-target user smoke that
-runs one user thread on every online CPU. Cross-target blocking IPC, the
-scheduler lock split, and parallel loader/exec/exit stress remain. M3.5 remains
-the gate before M4a.
+runs one user thread on every online CPU. M3.5f2d adds an arm64 initrd stress
+that runs two processes per CPU through `exec("child")` and exit. Cross-target
+blocking IPC, the scheduler lock split, and final IRQ/TLB stress remain. M3.5
+remains the gate before M4a.
 
 ## Multicore model
 
@@ -495,3 +496,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0035: arm32 per-CPU IRQ stacks.
 - ADR-0036: cross-core notification wakeup and locking inventory.
 - ADR-0037: per-AP x86 TSS and cross-CPU user mode.
+- ADR-0038: parallel loader/exec/exit stress.

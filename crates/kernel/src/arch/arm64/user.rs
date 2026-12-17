@@ -744,6 +744,50 @@ pub fn run_smp_user_smoke() {
     crate::sched::start()
 }
 
+#[cfg(feature = "smp-exec-smoke")]
+const SMP_EXEC_THREADS_PER_CPU: usize = 2;
+
+#[cfg(feature = "smp-exec-smoke")]
+pub fn run_smp_exec_smoke() -> ! {
+    let bytes = crate::initrd::find(b"execstress").unwrap_or_else(|| {
+        crate::console::print(format_args!(
+            "funos: execstress image missing from initrd\n"
+        ));
+        panic!("arm64: execstress image missing");
+    });
+    crate::arch::sched_prepare();
+    for cpu in 0..funos_abi::MAX_CPUS {
+        if !crate::percpu::is_online(cpu) {
+            continue;
+        }
+        for _ in 0..SMP_EXEC_THREADS_PER_CPU {
+            let (root, entry) = load_user_image(bytes).unwrap_or_else(|| {
+                crate::console::print(format_args!("funos: execstress ELF invalid\n"));
+                panic!("arm64: invalid execstress ELF");
+            });
+            let process = crate::process::create_process()
+                .expect("arm64: failed to create execstress process");
+            if crate::sched::create_user_thread_for_process_on(
+                cpu,
+                1,
+                process,
+                root,
+                entry,
+                USER_STACK_TOP_64,
+            )
+            .is_none()
+            {
+                panic!("arm64: failed to create execstress thread");
+            }
+        }
+    }
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("arm64: failed to create smp exec idle thread");
+    }
+    crate::console::print(format_args!("funos: smp exec starting\n"));
+    crate::sched::start()
+}
+
 #[cfg(feature = "task-smoke")]
 pub fn run_task_smoke() {
     let aspace = build_user_address_space().expect("arm64: failed to build user task image");

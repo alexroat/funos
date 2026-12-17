@@ -632,6 +632,17 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: each AP user thread has its own process/address space; loader/exec
   stress and cross-target blocking IPC are still pending.
 
+## M3.5f2d parallel loader/exec/exit stress evidence (2026-12-18)
+
+- `make smp-exec-smoke`: arm64 initrd stress, 2/4 vCPUs, 4/8 processes.
+- Each process starts from the `execstress` ELF, calls `exec("child")`, prints
+  the child marker, and exits code 7.
+- Required counts: 4 execstress starts / child messages / exit-7 markers at
+  2 vCPUs; 8 of each at 4 vCPUs.
+- `make ci`: exit 0 in 81 s, 95 host tests, no warnings.
+- Limits: arm64-first initrd/exec path; one exec hop per process; initial ELF
+  loads are serial on the boot CPU, exec loads run concurrently on CPUs.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

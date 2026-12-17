@@ -100,3 +100,5 @@ kernel lock; `-smp 1` still passes.
 - M3.5f2c: per-AP x86 TSS/GDT, AP `ltr`, per-CPU RSP0/ESP0, arm64 AP user
   vectors, and all-target `smp-user-smoke` 2/4. `make ci` passed in 73 s with
   95 host tests.
+- M3.5f2d: arm64 initrd exec stress with two processes per online CPU and 4/8
+  processes at 2/4 vCPUs. `make ci` passed in 81 s with 95 host tests.
