@@ -32,7 +32,6 @@ const PTE_WRITE: u64 = 1 << 1;
 const PTE_USER: u64 = 1 << 2;
 const PTE_HUGE: u64 = 1 << 7;
 const PTE_NX: u64 = 1 << 63;
-#[cfg(feature = "user-smoke")]
 const PTE_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
 
 #[cfg(feature = "user-smoke")]
@@ -365,6 +364,52 @@ pub fn enable_kernel_wx() {
     }
 
     crate::console::print(format_args!("funos: mmu=wx\n"));
+}
+
+/// Map the LAPIC MMIO page into the supervisor-only low fixmap window at
+/// virtual 0xF0000. User address spaces share this lower page table and keep
+/// the mapping.
+pub fn map_lapic_fixmap() -> bool {
+    const LAPIC_FIXMAP_VADDR: u32 = 0x000f_0000;
+    const LAPIC_PHYS: u64 = 0xfee0_0000;
+    let root = KERNEL_ROOT.load(Ordering::Acquire) as u64;
+    if root == 0 {
+        return false;
+    }
+    let pd = read_entry(root, 0) & PTE_ADDRESS_MASK;
+    let pt = read_entry(pd, 0) & PTE_ADDRESS_MASK;
+    if pt == 0 {
+        return false;
+    }
+    write_entry(
+        pt,
+        (LAPIC_FIXMAP_VADDR >> 12) as usize,
+        LAPIC_PHYS | PTE_PRESENT | PTE_WRITE | PTE_NX,
+    );
+    // SAFETY: invalidate the old identity translation for the fixmap page.
+    unsafe {
+        asm!(
+            "invlpg [{0}]",
+            in(reg) LAPIC_FIXMAP_VADDR,
+            options(nostack, preserves_flags),
+        );
+    }
+    true
+}
+
+/// Enable PAE/NX and paging on a secondary CPU using the shared kernel root.
+pub fn enable_secondary_cpu() {
+    let root = KERNEL_ROOT.load(Ordering::Acquire);
+    if root == 0 {
+        crate::arch::halt_forever();
+    }
+    enable_pae_nx();
+    // SAFETY: the shared kernel root is fully populated and all current
+    // code/stack addresses are identity mapped. Paging is off on entry.
+    unsafe {
+        asm!("mov cr3, {0}", in(reg) root, options(nostack, preserves_flags));
+        write_cr0(read_cr0() | CR0_PG | CR0_WP);
+    }
 }
 
 /// A private user address space. The PAE root keeps the supervisor kernel

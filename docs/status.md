@@ -19,9 +19,11 @@ interrupts, run their own scheduler/run queues, execute pinned worker threads,
 and receive GIC SGI reschedule IPIs. On x86_64, CPU1..3 are brought online by
 LAPIC INIT/SIPI through a low-memory long-mode trampoline, load the shared
 GDT/IDT, run a 100 Hz LAPIC timer, enter the per-CPU scheduler, and receive ICR
-reschedule IPIs. arm32/x86_32 AP bring-up, per-AP x86_64 TSS/user scheduling,
+reschedule IPIs. On arm32, APs start via PSCI HVC; on x86_32, via a low-memory
+INIT/SIPI trampoline and LAPIC fixmap. All four targets now boot 2-4 vCPUs.
+arm32/x86_32 per-CPU timers/schedulers, per-AP x86 TSS/user scheduling,
 cross-core TLB shootdown, the scheduler lock split, and SMP stress remain
-M3.5e-M3.5g. M4a is blocked until the gate is green.
+M3.5e2-M3.5g. M4a is blocked until the gate is green.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -162,6 +164,22 @@ is green.
   with pinned AP workers and exact `funos: smp ipi=1/3` markers.
 - Host tests remain 94. `make smp-sched-smoke` passes on both architectures
   with 2/4 vCPUs.
+
+## M3.5e1: arm32 and x86_32 AP bring-up (complete 2026-12-17)
+
+- arm32: BSP calls PSCI `CPU_ON` via HVC (`0x84000003`); APs select a 16 KiB
+  BSS stack, enable the shared short-descriptor MMU root, print `online`, mark
+  online, and park in WFI.
+- x86_32: a real/protected-mode trampoline is copied to 0x8000 (SIPI vector
+  0x08); APs read their APIC id, select a per-AP stack, jump to a kernel entry
+  and enable PAE/NXE/paging with the shared kernel root.
+- x86_32 LAPIC fixmap: the LAPIC page is mapped supervisor-only at virtual
+  0xF0000 by splitting an entry in the existing first-2 MiB page table; user
+  address spaces share the lower table. LINT0 ExtINT keeps PIC/PIT delivery.
+- `make ap-smoke` now runs all four targets with `-smp 2` and `-smp 4`,
+  requiring the last AP's `funos: cpu N online` and `smp online=2/4`.
+- x86_32 PIT scheduler tests still pass with the LAPIC enabled.
+- 32-bit APs park after online; per-CPU timers/vectors/scheduler remain next.
 
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
@@ -730,10 +748,10 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 63 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 94 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, arm64+x86_64 `smp-sched-smoke`, `ap-smoke`/`ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 65 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 94 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, arm64+x86_64 `smp-sched-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
-| `make ap-smoke` | arm64 CPU1..3 execute the PSCI trampoline and require `online`/`timer ok`/`ap_timers`; x86_64 CPU1..3 execute the INIT/SIPI trampoline and require `funos: cpu 1/3 online` + `smp online=2/4` |
+| `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
 | `make ap-init-smoke` | arm64 initrd/console/shell run with two vCPUs while CPU1 is online and taking timer interrupts; all init/shell markers still pass |
 | `make smp-sched-smoke` | arm64 and x86_64 APs run pinned workers on CPU1..N and CPU0's waiter prints `funos: smp sched ok` with exact `funos: smp ipi=1/3` markers with `-smp 2` and `-smp 4` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
@@ -943,3 +961,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.5c3 reschedule IPI: GIC SGI transport, pending-IPI routing, remote create/wake kicks, boot/AP IRQ classification, and exact IPI-count markers. `make ci` passed in 63 s with 94 host tests.
 - 2026-12-17: M3.5d1 x86_64 AP bring-up: low-memory long-mode trampoline, per-AP stacks, LAPIC INIT/SIPI, online markers, and PIC/PIT compatibility. `make ci` passed in 64 s with 94 host tests.
 - 2026-12-17: M3.5d2 x86_64 LAPIC timer/IPI/per-CPU scheduler: shared GDT/IDT, AP timers, ICR reschedule IPIs, and cross-architecture `smp-sched-smoke`. `make ci` passed in 63 s with 94 host tests.
+- 2026-12-17: M3.5e1 arm32/x86_32 AP bring-up: PSCI CPU_ON, x86_32 INIT/SIPI trampoline, per-AP stacks, LAPIC fixmap, and all-target AP online smoke. `make ci` passed in 65 s with 94 host tests.

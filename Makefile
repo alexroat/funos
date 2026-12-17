@@ -67,7 +67,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -343,7 +343,23 @@ $(SMP_SCHED_SMOKE_RUN_TARGETS): smp-sched-smoke-%: smp-sched-smoke-build-%
 	        --expect "funos: smp online=4"
 
 
-ap-smoke: ap-smoke-arm64 ap-smoke-x86_64
+ap-smoke: ap-smoke-arm64 ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32
+
+ap-smoke-x86_32: build-x86_32
+	@$(PYTHON) tools/qemu.py --target x86_32 --kernel out/x86_32/funos-kernel \
+	        --smoke --smp 2 --timeout 15 --expect "funos: cpu 1 online" \
+	        --expect "funos: smp online=2"
+	@$(PYTHON) tools/qemu.py --target x86_32 --kernel out/x86_32/funos-kernel \
+	        --smoke --smp 4 --timeout 15 --expect "funos: cpu 3 online" \
+	        --expect "funos: smp online=4"
+
+ap-smoke-arm32: build-arm32
+	@$(PYTHON) tools/qemu.py --target arm32 --kernel out/arm32/funos-kernel \
+	        --smoke --smp 2 --timeout 15 --expect "funos: cpu 1 online" \
+	        --expect "funos: smp online=2"
+	@$(PYTHON) tools/qemu.py --target arm32 --kernel out/arm32/funos-kernel \
+	        --smoke --smp 4 --timeout 15 --expect "funos: cpu 3 online" \
+	        --expect "funos: smp online=4"
 
 ap-smoke-x86_64: build-x86_64
 	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel \

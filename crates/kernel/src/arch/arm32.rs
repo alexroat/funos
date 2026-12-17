@@ -6,7 +6,9 @@
 
 use core::arch::asm;
 
-use funos_abi::Arch;
+use funos_abi::{Arch, CpuStartMethod};
+
+core::arch::global_asm!(include_str!("arm32/ap.S"));
 
 pub(crate) mod mmu;
 #[cfg(feature = "sched-smoke")]
@@ -55,6 +57,64 @@ pub extern "C" fn funos_boot(dtb: u32) -> ! {
     // the QEMU virt fallback; the parser validates the blob header before use.
     let info = unsafe { crate::boot::parse_arm(dtb, Arch::Arm32) };
     crate::kernel_main(info)
+}
+
+const PSCI_CPU_ON_32: u32 = 0x8400_0003;
+
+extern "C" {
+    fn arm32_psci_call(function: u32, arg0: u32, arg1: u32, arg2: u32) -> i32;
+    fn arm32_secondary_entry();
+}
+
+fn psci_cpu_on(target: u32, entry: u32, context: u32) -> i32 {
+    // SAFETY: QEMU virt advertises the HVC PSCI conduit; the target MPIDR,
+    // entry and context are identity-mapped physical values.
+    unsafe { arm32_psci_call(PSCI_CPU_ON_32, target, entry, context) }
+}
+
+/// Rust entry for a PSCI-started AP. The assembly stub already selected the
+/// per-CPU stack and passed the BootInfo CPU index.
+#[no_mangle]
+pub extern "C" fn arm32_secondary_entry_rust(index: usize) -> ! {
+    mmu::enable_secondary_cpu();
+    crate::console::print(format_args!("funos: cpu {} online\n", index));
+    let _ = crate::percpu::mark_online(index);
+    loop {
+        // SAFETY: the AP is parked with interrupts masked in this increment.
+        unsafe {
+            core::arch::asm!("wfi", options(nomem, nostack, preserves_flags));
+        }
+    }
+}
+
+/// Bring up APs with PSCI CPU_ON over the QEMU virt HVC conduit.
+pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+    if info.cpu_start != CpuStartMethod::Psci || info.cpus().len() <= 1 {
+        return;
+    }
+    let boot_index = crate::percpu::boot_index();
+    let boot_id = cpu_hardware_id();
+    let entry = arm32_secondary_entry as unsafe extern "C" fn() as usize as u32;
+    let mut expected = crate::percpu::online_count();
+    let mut index = 0usize;
+    while index < info.cpus().len() {
+        let cpu = info.cpus()[index];
+        if index != boot_index && cpu.hardware_id != boot_id {
+            let result = psci_cpu_on(cpu.hardware_id as u32, entry, index as u32);
+            if result == 0 {
+                expected += 1;
+            } else {
+                crate::console::print(format_args!(
+                    "funos: cpu {} start failed ret={}\n",
+                    index, result
+                ));
+            }
+        }
+        index += 1;
+    }
+    while crate::percpu::online_count() < expected {
+        core::hint::spin_loop();
+    }
 }
 
 /// Replace the MMU-off boot view with the W^X kernel mapping.

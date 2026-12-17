@@ -6,7 +6,13 @@
 
 use core::arch::asm;
 
+use funos_abi::{CpuStartMethod, MAX_CPUS};
+
 use crate::boot;
+
+mod apic;
+
+core::arch::global_asm!(include_str!("x86_32/ap.S"));
 
 pub(crate) mod mmu;
 #[cfg(feature = "sched-smoke")]
@@ -66,6 +72,83 @@ pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
     // to the boot structure described by `magic`.
     let boot_info = unsafe { boot::parse_x86_32(magic, info as u64) };
     crate::kernel_main(boot_info)
+}
+
+const AP_STACK_SIZE: usize = 16 * 1024;
+const AP_STACK_TABLE: usize = 256;
+
+#[repr(align(4096))]
+#[derive(Clone, Copy)]
+struct ApStack([u8; AP_STACK_SIZE]);
+
+static mut AP_STACKS: [ApStack; MAX_CPUS] = [ApStack([0; AP_STACK_SIZE]); MAX_CPUS];
+static mut AP_STACK_TOPS: [u32; AP_STACK_TABLE] = [0; AP_STACK_TABLE];
+
+extern "C" {
+    static x86_32_ap_trampoline_start: u8;
+    static x86_32_ap_trampoline_end: u8;
+    fn x86_32_ap_entry();
+}
+
+#[no_mangle]
+pub extern "C" fn x86_32_secondary_entry(apic_id: u32) -> ! {
+    mmu::enable_secondary_cpu();
+    let index = crate::percpu::current_index().unwrap_or(apic_id as usize);
+    crate::console::print(format_args!("funos: cpu {} online\n", index));
+    let _ = crate::percpu::mark_online(index);
+    loop {
+        // SAFETY: the AP stays parked with interrupts masked in this increment.
+        unsafe {
+            asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
+        }
+    }
+}
+
+/// Bring up APs with INIT/SIPI through the BSP local APIC.
+pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+    if info.cpu_start != CpuStartMethod::Apic || info.cpus().len() <= 1 {
+        return;
+    }
+    if !mmu::map_lapic_fixmap() {
+        panic!("x86_32: failed to map LAPIC fixmap");
+    }
+    let stacks = unsafe { core::ptr::addr_of!(AP_STACKS) } as usize;
+    let tops = unsafe { core::ptr::addr_of_mut!(AP_STACK_TOPS) } as *mut u32;
+    let mut index = 0usize;
+    while index < info.cpus().len() {
+        let hardware_id = info.cpus()[index].hardware_id as usize;
+        if hardware_id < AP_STACK_TABLE {
+            let top = (stacks + (index + 1) * AP_STACK_SIZE) as u32;
+            // SAFETY: the table index is validated and private BSS.
+            unsafe {
+                tops.add(hardware_id).write(top);
+            }
+        }
+        index += 1;
+    }
+    let start = unsafe { core::ptr::addr_of!(x86_32_ap_trampoline_start) } as usize;
+    let end = unsafe { core::ptr::addr_of!(x86_32_ap_trampoline_end) } as usize;
+    if end <= start || end - start > 4096 {
+        panic!("x86_32: AP trampoline does not fit in one page");
+    }
+    let entry = x86_32_ap_entry as unsafe extern "C" fn() as usize as u32;
+    // SAFETY: the first 1 MiB is reserved; 0x8000 is the SIPI vector page.
+    unsafe {
+        core::ptr::write_bytes(0x8000 as *mut u8, 0, 4096);
+        core::ptr::copy_nonoverlapping(start as *const u8, 0x8000 as *mut u8, end - start);
+        (0x8f30 as *mut u32).write_volatile(tops as u32);
+        (0x8f34 as *mut u32).write_volatile(entry);
+    }
+    apic::init_bsp();
+    apic::send_init_all_excluding_self();
+    apic::delay(10_000);
+    apic::send_sipi_all_excluding_self(0x08);
+    apic::delay(1_000);
+    apic::send_sipi_all_excluding_self(0x08);
+    let expected = info.cpus().len();
+    while crate::percpu::online_count() < expected {
+        core::hint::spin_loop();
+    }
 }
 
 /// Replace the M1 flat paging-off execution model with a W^X PAE mapping.

@@ -181,4 +181,5 @@ pub fn sched_wait_for_interrupt() {
 /// Acknowledge the master PIC's timer IRQ.
 pub fn timer_ack() {
     outb(PIC1_CMD, 0x20);
+    super::apic::eoi();
 }

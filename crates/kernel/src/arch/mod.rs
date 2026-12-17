@@ -44,6 +44,8 @@ pub use arm32::sched::{
 };
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub use arm32::serial_try_read_byte;
+#[cfg(target_arch = "arm")]
+pub use arm32::start_secondary_cpus;
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub use arm32::vm_teardown_self_test;
 #[cfg(target_arch = "arm")]
@@ -132,6 +134,8 @@ pub use x86_32::sched::{
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub use x86_32::serial_try_read_byte;
+#[cfg(target_arch = "x86")]
+pub use x86_32::start_secondary_cpus;
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub use x86_32::vm_teardown_self_test;
 #[cfg(target_arch = "x86")]
@@ -192,9 +196,6 @@ pub fn load_user_image(_bytes: &[u8]) -> Option<(usize, u64)> {
 pub(crate) fn map_user_shared_pages_current(_frames: &[u64], _writable: bool) -> bool {
     false
 }
-
-#[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-pub fn start_secondary_cpus(_info: &funos_abi::BootInfo) {}
 
 #[cfg(all(
     feature = "sched-smoke",

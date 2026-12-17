@@ -427,6 +427,16 @@ fn enable_mmu(l1: u32) {
     }
 }
 
+/// Enable the shared W^X kernel mapping on a secondary CPU. The AP must
+/// already have a valid kernel stack and run with interrupts masked.
+pub fn enable_secondary_cpu() {
+    let root = KERNEL_ROOT.load(Ordering::Acquire);
+    if root == 0 {
+        crate::arch::halt_forever();
+    }
+    enable_mmu(root);
+}
+
 /// Build and install the W^X kernel short-descriptor page tables.
 pub fn enable_kernel_wx(info: &BootInfo) {
     // SAFETY: linker symbols are addresses; no reference to their contents is

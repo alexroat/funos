@@ -556,6 +556,17 @@ Observed markers (QEMU/TCG, one vCPU):
 - Still open: per-AP x86_64 TSS/user-mode scheduling, arm32/x86_32 AP bring-up,
   TLB shootdown, scheduler lock split, and stress.
 
+## M3.5e1 arm32/x86_32 AP bring-up evidence (2026-12-17)
+
+- `make ap-smoke` now requires AP online markers and `smp online=2/4` on all
+  four targets: arm64 PSCI, x86_64 INIT/SIPI, arm32 PSCI, x86_32 INIT/SIPI.
+- x86_32 maps LAPIC at the supervisor fixmap 0xF0000 and keeps PIT/PIC
+  scheduling working while APs are online.
+- Host tests remain 94 (23 ABI + 71 kernel-core).
+- `make ci`: exit 0 in 65 s (incremental full run).
+- 32-bit APs are only online/parked; per-CPU timer/vector/scheduler work
+  remains.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.
