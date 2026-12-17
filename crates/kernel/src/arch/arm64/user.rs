@@ -660,28 +660,6 @@ pub fn run_task_multi_smoke() {
 }
 
 #[cfg(feature = "smp-ipc-smoke")]
-extern "C" fn smp_ipc_worker(user_raw: usize) {
-    let user = funos_kernel_core::sched::ThreadId::from_raw(user_raw as u32);
-    loop {
-        match crate::sched::thread_state(user) {
-            Some(funos_kernel_core::sched::ThreadState::Blocked) => break,
-            Some(funos_kernel_core::sched::ThreadState::Dead) | None => {
-                crate::console::print(format_args!("funos: smp ipc user gone\n"));
-                return;
-            }
-            _ => core::hint::spin_loop(),
-        }
-    }
-    crate::console::print(format_args!(
-        "funos: smp ipc signal cpu={}\n",
-        crate::percpu::current_index().unwrap_or(99)
-    ));
-    if !crate::process::signal_last_notification(1) {
-        crate::console::print(format_args!("funos: smp ipc signal failed\n"));
-    }
-}
-
-#[cfg(feature = "smp-ipc-smoke")]
 pub fn run_smp_ipc_smoke() {
     let aspace = build_user_address_space().expect("failed to build smp ipc image");
     crate::arch::sched_prepare();
@@ -701,7 +679,7 @@ pub fn run_smp_ipc_smoke() {
         1,
         funos_kernel_core::sched::ThreadKind::Kernel,
         1,
-        smp_ipc_worker as usize,
+        crate::sched::smp_ipc_worker as usize,
         user.raw() as usize,
     )
     .is_none()

@@ -204,6 +204,12 @@ pub fn run_smp_user_smoke() {
     user::run_smp_user_smoke();
 }
 
+/// Cross-core notification wakeup smoke path.
+#[cfg(feature = "smp-ipc-smoke")]
+pub fn run_smp_ipc_smoke() {
+    user::run_smp_ipc_smoke();
+}
+
 /// M2.5 feature-gated user-task exit/fault smoke path.
 #[cfg(feature = "task-smoke")]
 pub fn run_task_smoke() {

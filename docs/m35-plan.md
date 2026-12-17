@@ -102,3 +102,5 @@ kernel lock; `-smp 1` still passes.
   95 host tests.
 - M3.5f2d: arm64 initrd exec stress with two processes per online CPU and 4/8
   processes at 2/4 vCPUs. `make ci` passed in 81 s with 95 host tests.
+- M3.5f2e: cross-target blocking IPC, arm32 full SVC frame, and all-target
+  notification wakeup smoke 2/4. `make ci` passed in 39 s with 95 host tests.

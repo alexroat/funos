@@ -643,6 +643,18 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: arm64-first initrd/exec path; one exec hop per process; initial ELF
   loads are serial on the boot CPU, exec loads run concurrently on CPUs.
 
+## M3.5f2e cross-target blocking IPC evidence (2026-12-18)
+
+- `make smp-ipc-smoke`: arm64, x86_64, x86_32, arm32, 2/4 vCPUs.
+- CPU0 user thread blocks on a real notification; CPU1 kernel worker waits for
+  `Blocked`, signals, and the reschedule IPI wakes CPU0. Required sequence:
+  signal cpu=1 -> `funos-user: smp ipc ok` -> exit 42.
+- arm32 SVC now saves/restores the full scheduler TrapFrame, including USR
+  SP/LR; blocking passes the full frame to `block_current`.
+- `make ci`: exit 0 in 39 s, 95 host tests, no warnings.
+- Limits: kernel worker is the signal source; endpoint blocking and a second
+  user process are not yet cross-core tested.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

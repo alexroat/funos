@@ -28,6 +28,8 @@ pub(crate) use arm32::mmu::{
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "arm"))]
 pub use arm32::run_sched_smoke;
+#[cfg(all(feature = "smp-ipc-smoke", target_arch = "arm"))]
+pub use arm32::run_smp_ipc_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "arm"))]
 pub use arm32::run_smp_sched_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "arm"))]
@@ -138,6 +140,8 @@ pub(crate) use x86_32::mmu::{
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
 pub use x86_32::run_sched_smoke;
+#[cfg(all(feature = "smp-ipc-smoke", target_arch = "x86"))]
+pub use x86_32::run_smp_ipc_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86"))]
 pub use x86_32::run_smp_sched_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "x86"))]
@@ -187,6 +191,8 @@ pub(crate) use x86_64::mmu::{
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_sched_smoke;
+#[cfg(all(feature = "smp-ipc-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_smp_ipc_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_smp_sched_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "x86_64"))]

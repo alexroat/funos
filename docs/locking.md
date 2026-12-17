@@ -75,5 +75,5 @@ than parallel scalability.
 - Host tests: `refcount_roundtrip`, `concurrent_adds_and_releases`, and
   `concurrent_last_release_has_one_winner`.
 - Kernel stress: `make smp-sched-smoke`, `make smp-tlb-smoke`,
-  `make smp-ipc-smoke` (arm64 cross-core notification wakeup), and the
+  `make smp-ipc-smoke` (all-target cross-core notification wakeup), and the
   `ap-smoke`/`task-*` matrices.

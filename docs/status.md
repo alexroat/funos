@@ -281,6 +281,21 @@ is green.
   and exit across CPUs. The init/shell/exec smokes still pass with the extended
   initrd.
 
+## M3.5f2e: cross-target blocking IPC and arm32 SVC frame (complete 2026-12-18)
+
+- Native blocking waits are enabled on all four targets; x86_64/x86_32 already
+  converted `SYSCALL_BLOCKED` to `WouldBlock` and called `block_current`.
+- The arm32 SVC handler now builds the full 80-byte scheduler `TrapFrame`
+  (r0-r12, LR_svc/PC, SPSR, SP_svc, USR SP/LR, pad) and returns through
+  `arm32_restore_frame`. The blocking path passes that frame to
+  `block_current` and switches to the next frame.
+- The cross-core notification test worker is shared in `sched::smp_ipc_worker`;
+  x86_64/x86_32/arm32 gain native notification-wait payloads.
+- `make smp-ipc-smoke` now covers all four targets with 2/4 vCPUs and requires
+  signal-on-CPU1 -> user-ok -> exit-42.
+- Arm32 task/timer/multi/stress/guard smokes remain green after the SVC frame
+  change.
+
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
 - ADR-0013 is accepted: `ThreadId` stays scheduler-private; user-visible thread
@@ -848,7 +863,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 81 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 95 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, arm64 `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 39 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 95 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1068,3 +1083,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5f2b arm64 cross-core notification wakeup: blocked CPU0 user thread woken by CPU1 worker via notification and reschedule IPI; lock inventory and concurrent refcount test. `make ci` passed in 95 s with 95 host tests.
 - 2026-12-18: M3.5f2c per-AP x86 TSS and multi-CPU user mode: four TSS descriptors per x86 target, AP `ltr`, per-CPU RSP0/ESP0, arm64 AP user vectors, and all-target `smp-user-smoke` 2/4 vCPUs. `make ci` passed in 73 s with 95 host tests.
 - 2026-12-18: M3.5f2d parallel loader/exec/exit stress: arm64 initrd `execstress` ELF, two processes per online CPU, `exec("child")`, 4/8 processes at 2/4 vCPUs. `make ci` passed in 81 s with 95 host tests.
+- 2026-12-18: M3.5f2e cross-target blocking IPC: block flag honored on all targets, arm32 full 80-byte SVC trap frame, shared notification-wake worker, and all-target `smp-ipc-smoke` 2/4. `make ci` passed in 39 s with 95 host tests.

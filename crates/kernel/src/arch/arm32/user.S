@@ -67,11 +67,29 @@ arm32_unhandled:
 .global arm32_svc_handler
 arm32_svc_handler:
     cpsid aif
-    push {{r0-r12, lr}}
+    sub sp, sp, #80
+    stmia sp, {{r0-r12}}
+    // Save the synchronous return state in the scheduler TrapFrame layout:
+    // LR_svc/PC, SPSR, SP_svc, USR SP/LR, and the pad word.
+    str lr, [sp, #52]
+    str lr, [sp, #60]
+    mrs r1, spsr
+    str r1, [sp, #64]
+    add r1, sp, #80
+    str r1, [sp, #56]
+    cps #0x1f
+    mov r1, sp
+    mov r2, lr
+    cps #0x13
+    str r1, [sp, #72]
+    str r2, [sp, #68]
+    mov r1, #0
+    str r1, [sp, #76]
     mov r0, sp
     bl arm32_svc_dispatch
-    pop {{r0-r12, lr}}
-    movs pc, lr
+    mov r0, sp
+    cps #0x12
+    b arm32_restore_frame
 
 .balign 4
 .global arm32_data_abort_handler
@@ -207,3 +225,44 @@ funos_user_tlb_msg:
     .ascii "funos-user: timer loop\n"
 .global funos_user_tlb_end
 funos_user_tlb_end:
+
+.section .rodata.smp_ipc, "a"
+.global funos_user_smp_ipc_start
+funos_user_smp_ipc_start:
+    sub sp, sp, #32
+    mov r0, #0
+    mov r7, #0x20
+    svc #0
+    mov r5, r0
+    tst r0, #0x80000000
+    bne funos_user_smp_ipc_fail
+1:
+    mov r0, r5
+    mov r1, #1
+    add r2, sp, #16
+    mov r3, #1
+    mov r7, #0x22
+    svc #0
+    cmp r0, #0
+    bne 1b
+    ldr r1, [sp, #16]
+    cmp r1, #1
+    bne funos_user_smp_ipc_fail
+    adr r1, funos_user_smp_ipc_msg
+    mov r2, #23
+    mov r0, #1
+    mov r7, #1
+    svc #0
+    mov r0, #42
+    mov r7, #2
+    svc #0
+funos_user_smp_ipc_fail:
+    mov r0, #1
+    mov r7, #2
+    svc #0
+2:
+    b 2b
+funos_user_smp_ipc_msg:
+    .ascii "funos-user: smp ipc ok\n"
+.global funos_user_smp_ipc_end
+funos_user_smp_ipc_end:

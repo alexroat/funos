@@ -464,3 +464,47 @@ funos_user_tlb_write:
     jmp funos_user_tlb_continue
 .global funos_user_tlb_end
 funos_user_tlb_end:
+
+.section .rodata.smp_ipc, "a"
+.global funos_user_smp_ipc_start
+funos_user_smp_ipc_start:
+    sub esp, 32
+    mov eax, 0x20
+    xor ebx, ebx
+    int 0x80
+    mov [esp], eax
+    test eax, eax
+    js funos_user_smp_ipc_fail
+1:
+    mov ebx, [esp]
+    mov ecx, 1
+    lea edx, [esp + 16]
+    mov esi, 1
+    mov eax, 0x22
+    int 0x80
+    test eax, eax
+    jnz 1b
+    mov eax, [esp + 16]
+    cmp eax, 1
+    jne funos_user_smp_ipc_fail
+    call funos_user_smp_ipc_write
+    .ascii "funos-user: smp ipc ok\n"
+funos_user_smp_ipc_continue:
+    mov ebx, 42
+    mov eax, 2
+    int 0x80
+funos_user_smp_ipc_fail:
+    mov ebx, 1
+    mov eax, 2
+    int 0x80
+2:
+    jmp 2b
+funos_user_smp_ipc_write:
+    pop ecx
+    mov edx, 23
+    mov ebx, 1
+    mov eax, 1
+    int 0x80
+    jmp funos_user_smp_ipc_continue
+.global funos_user_smp_ipc_end
+funos_user_smp_ipc_end:

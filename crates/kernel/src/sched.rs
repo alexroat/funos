@@ -250,6 +250,31 @@ pub fn thread_state(id: ThreadId) -> Option<ThreadState> {
     SCHEDULER.lock().state(id)
 }
 
+/// Test-only worker for the cross-core notification wakeup smoke. It waits
+/// until the target user thread is blocked, then signals the last notification
+/// and lets the normal wake/IPI path resume that thread.
+#[cfg(feature = "smp-ipc-smoke")]
+pub extern "C" fn smp_ipc_worker(user_raw: usize) {
+    let user = ThreadId::from_raw(user_raw as u32);
+    loop {
+        match thread_state(user) {
+            Some(ThreadState::Blocked) => break,
+            Some(ThreadState::Dead) | None => {
+                crate::console::print(format_args!("funos: smp ipc user gone\n"));
+                return;
+            }
+            _ => core::hint::spin_loop(),
+        }
+    }
+    crate::console::print(format_args!(
+        "funos: smp ipc signal cpu={}\n",
+        crate::percpu::current_index().unwrap_or(99)
+    ));
+    if !crate::process::signal_last_notification(1) {
+        crate::console::print(format_args!("funos: smp ipc signal failed\n"));
+    }
+}
+
 /// Wake a blocked thread by id. The owner CPU's run queue receives the thread
 /// and the target CPU is kicked with a reschedule IPI when needed. Kernel
 /// object paths call this while holding the process/object lock.

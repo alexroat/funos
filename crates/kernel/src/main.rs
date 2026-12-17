@@ -295,7 +295,15 @@ fn kernel_main(info: BootInfo) -> ! {
         ))]
         arch::run_task_multi_smoke();
 
-        #[cfg(all(feature = "smp-ipc-smoke", target_arch = "aarch64"))]
+        #[cfg(all(
+            feature = "smp-ipc-smoke",
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64"
+            )
+        ))]
         arch::run_smp_ipc_smoke();
 
         #[cfg(all(

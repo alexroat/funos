@@ -21,18 +21,11 @@ use funos_abi::{
 /// Internal sentinel, never part of the user ABI.
 pub const SYSCALL_BLOCKED: isize = isize::MIN;
 
-/// Blocking waits are arm64-first in M3; other targets preserve nonblocking
-/// syscall semantics while their user IPC stories remain bring-up only.
+/// Native blocking waits are enabled on all SMP targets. The architecture trap
+/// handler converts `SYSCALL_BLOCKED` into `WouldBlock` in the saved user frame
+/// and blocks the current thread until the object wait queue wakes it.
 fn blocking_requested(flag: usize) -> bool {
-    #[cfg(target_arch = "aarch64")]
-    {
-        flag & 1 != 0
-    }
-    #[cfg(not(target_arch = "aarch64"))]
-    {
-        let _ = flag;
-        false
-    }
+    flag & 1 != 0
 }
 
 fn handle_result(result: SysResult<Handle>) -> isize {
