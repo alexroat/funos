@@ -94,8 +94,20 @@ extern "C" {
 pub extern "C" fn x86_32_secondary_entry(apic_id: u32) -> ! {
     mmu::enable_secondary_cpu();
     let index = crate::percpu::current_index().unwrap_or(apic_id as usize);
+    #[cfg(feature = "sched-smoke")]
+    {
+        user::load_shared_gdt();
+        user::load_shared_idt();
+    }
     crate::console::print(format_args!("funos: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
+    #[cfg(feature = "sched-smoke")]
+    {
+        apic::init_ap();
+        apic::start_periodic_timer();
+        crate::sched::start_secondary_cpu(index)
+    }
+    #[cfg(not(feature = "sched-smoke"))]
     loop {
         // SAFETY: the AP stays parked with interrupts masked in this increment.
         unsafe {
@@ -139,6 +151,12 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
         (0x8f30 as *mut u32).write_volatile(tops as u32);
         (0x8f34 as *mut u32).write_volatile(entry);
     }
+    #[cfg(feature = "sched-smoke")]
+    {
+        // APs load these shared tables before enabling their own LAPIC/timer.
+        user::init_gdt_tss();
+        user::init_idt();
+    }
     apic::init_bsp();
     apic::send_init_all_excluding_self();
     apic::delay(10_000);
@@ -149,6 +167,24 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
     while crate::percpu::online_count() < expected {
         core::hint::spin_loop();
     }
+    #[cfg(feature = "sched-smoke")]
+    {
+        let expected_aps = expected.saturating_sub(1);
+        while crate::percpu::timer_ok_count() < expected_aps {
+            core::hint::spin_loop();
+        }
+    }
+}
+
+#[cfg(feature = "sched-smoke")]
+pub fn send_reschedule_ipi(cpu: usize) {
+    let apic_id = crate::percpu::hardware_id(cpu).unwrap_or(cpu as u64) as u32;
+    apic::send_ipi(apic_id, apic::IPC_VECTOR as u8);
+}
+
+#[cfg(feature = "smp-sched-smoke")]
+pub fn run_smp_sched_smoke() {
+    crate::sched::run_smp_sched_smoke()
 }
 
 /// Replace the M1 flat paging-off execution model with a W^X PAE mapping.

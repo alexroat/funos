@@ -18,6 +18,7 @@ const GIC_SPURIOUS: u32 = 1023;
 const KERNEL_SVC_CPSR: u32 = 0x13;
 
 const GICD_CTLR: u32 = 0x0000;
+const GICD_SGIR: u32 = 0x0f00;
 const GICD_ISENABLER0: u32 = 0x0100;
 const GICD_IGROUPR0: u32 = 0x0080;
 const GICD_IPRIORITYR: u32 = 0x0400;
@@ -25,6 +26,7 @@ const GICC_CTLR: u32 = 0x0000;
 const GICC_PMR: u32 = 0x0004;
 const GICC_IAR: u32 = 0x000c;
 const GICC_EOIR: u32 = 0x0010;
+const SGI_IRQ: u32 = 0;
 
 const GICD_BASE: u32 = crate::platform::qemu_virt::GICD_BASE as u32;
 const GICC_BASE: u32 = crate::platform::qemu_virt::GICC_BASE as u32;
@@ -87,14 +89,51 @@ fn write8(address: u32, value: u8) {
     unsafe { (address as *mut u8).write_volatile(value) }
 }
 
-fn init_gic() {
-    // QEMU direct-boot EL1 is the platform secure state. Use Group 0.
+fn init_local_gic() {
+    // QEMU direct-boot EL1 is the platform secure state. Use Group 0. GICv2
+    // PPI/SGI configuration is banked per CPU, so each AP repeats this.
     write32(GICD_BASE + GICD_IGROUPR0, 0);
     write8(GICD_BASE + GICD_IPRIORITYR + TIMER_IRQ, 0x80);
-    write32(GICD_BASE + GICD_ISENABLER0, 1 << TIMER_IRQ);
-    write32(GICD_BASE + GICD_CTLR, 1);
+    write8(GICD_BASE + GICD_IPRIORITYR + SGI_IRQ, 0x80);
+    write32(
+        GICD_BASE + GICD_ISENABLER0,
+        (1 << TIMER_IRQ) | (1 << SGI_IRQ),
+    );
     write32(GICC_BASE + GICC_PMR, 0xff);
     write32(GICC_BASE + GICC_CTLR, 1);
+}
+
+fn init_gic() {
+    init_local_gic();
+    write32(GICD_BASE + GICD_CTLR, 1);
+}
+
+/// Enable global Group 0 forwarding before secondary CPUs are started.
+pub fn init_gic_distributor() {
+    write32(GICD_BASE + GICD_CTLR, 1);
+}
+
+/// Configure this AP's banked timer/SGI PPIs and CPU interface.
+pub fn init_secondary_gic() {
+    init_local_gic();
+}
+
+/// Start this AP's 100 Hz generic timer.
+pub fn start_secondary_timer() {
+    timer_start();
+}
+
+/// Send a reschedule SGI to one CPU.
+pub fn send_sgi(target_cpu: usize) {
+    if target_cpu >= funos_abi::MAX_CPUS {
+        return;
+    }
+    let target = (1u32 << target_cpu) << 16;
+    write32(GICD_BASE + GICD_SGIR, target | SGI_IRQ);
+    // SAFETY: make the distributor write visible before continuing.
+    unsafe {
+        asm!("dsb", options(nostack, preserves_flags));
+    }
 }
 
 fn read_cntfrq() -> u32 {
@@ -264,9 +303,20 @@ pub fn timer_interrupt(frame: usize) -> usize {
         return frame;
     }
     write32(GICC_BASE + GICC_EOIR, intid);
-    if intid != TIMER_IRQ {
-        return frame;
+    if intid == TIMER_IRQ {
+        timer_rearm();
+        if let Some(index) = crate::percpu::current_index() {
+            if Some(index) != Some(crate::percpu::boot_index()) {
+                let ticks = crate::percpu::note_timer_tick(index);
+                if ticks == 3 {
+                    let _ = crate::percpu::mark_timer_ok(index);
+                }
+            }
+        }
+        return crate::sched::on_timer(frame);
     }
-    timer_rearm();
-    crate::sched::on_timer(frame)
+    if intid == SGI_IRQ {
+        return crate::smp::handle_ipi(frame);
+    }
+    frame
 }

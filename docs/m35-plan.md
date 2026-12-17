@@ -39,8 +39,9 @@ kernel lock; `-smp 1` still passes.
 - **M3.5e1 arm32/x86_32 AP bring-up (complete 2026-12-17):** arm32 PSCI
   CPU_ON, x86_32 INIT/SIPI low-memory trampoline, per-AP stacks, LAPIC fixmap,
   and all-target AP online smoke. See ADR-0032.
-- **M3.5e2 arm32/x86_32 per-CPU timer and scheduler (next):** GIC/LAPIC
-  timers, AP vectors/IDTs, scheduler entry, and IPIs on the 32-bit targets.
+- **M3.5e2 arm32/x86_32 per-CPU timer, scheduler, and IPI (complete
+  2026-12-17):** shared AP GDT/IDT or vectors, LAPIC/GIC timers, scheduler
+  entry, and SGI/ICR reschedule IPIs on both 32-bit targets. See ADR-0033.
 - **M3.5f Cross-core TLB shootdown, IPC/wakeup migration, and concurrency
   hardening.**
 - **M3.5g Stress/acceptance matrix, metrics, docs, and gate review.**
@@ -81,3 +82,7 @@ kernel lock; `-smp 1` still passes.
   INIT/SIPI; `make ap-smoke` now requires `funos: cpu 1/3 online` plus
   `smp online=2/4` on all four targets. `make ci` passed in 65 s with 94 host
   tests.
+- M3.5e2: all four targets now run per-CPU schedulers, local timers, and
+  reschedule IPIs; `make smp-sched-smoke` exercises 2/4 vCPUs on each with
+  workers, timer evidence, and exact IPI counts. `make ci` passed in 60 s with
+  94 host tests.

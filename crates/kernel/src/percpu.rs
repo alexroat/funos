@@ -26,6 +26,8 @@ static TICKS: [AtomicU32; MAX_CPUS] = [
     AtomicU32::new(0),
 ];
 static TIMER_OK: AtomicU32 = AtomicU32::new(0);
+#[cfg(all(target_arch = "arm", feature = "sched-smoke"))]
+static TIMER_ANNOUNCED: AtomicU32 = AtomicU32::new(0);
 
 /// Match the executing CPU to the BootInfo topology and mark it online.
 pub fn init(info: &BootInfo) {
@@ -119,4 +121,13 @@ pub fn mark_timer_ok(index: usize) -> bool {
 
 pub fn timer_ok_count() -> usize {
     TIMER_OK.load(Ordering::Acquire).count_ones() as usize
+}
+
+/// Claim the one-time timer-ok announcement for an AP idle thread.
+#[cfg(all(target_arch = "arm", feature = "sched-smoke"))]
+pub fn claim_timer_announce(index: usize) -> bool {
+    if index >= MAX_CPUS || TIMER_OK.load(Ordering::Acquire) & (1u32 << index) == 0 {
+        return false;
+    }
+    TIMER_ANNOUNCED.fetch_or(1u32 << index, Ordering::AcqRel) & (1u32 << index) == 0
 }

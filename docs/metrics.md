@@ -567,6 +567,18 @@ Observed markers (QEMU/TCG, one vCPU):
 - 32-bit APs are only online/parked; per-CPU timer/vector/scheduler work
   remains.
 
+## M3.5e2 32-bit per-CPU scheduler evidence (2026-12-17)
+
+- `make smp-sched-smoke` now covers all four targets with 2 and 4 vCPUs and
+  exact `funos: smp ipi=1/3` markers.
+- x86_32 APs run LAPIC timers and ICR IPIs through the LAPIC fixmap.
+- arm32 APs run GIC generic timers and SGI IPIs; timer-ok announcement is made
+  by the AP idle thread, not from the timer IRQ.
+- Host tests remain 94 (23 ABI + 71 kernel-core).
+- `make ci`: exit 0 in 60 s (incremental full run).
+- Remaining: per-AP x86 TSS/user mode, TLB shootdown, scheduler lock split,
+  parallel loader/exec/exit and IRQ/TLB stress.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

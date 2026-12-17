@@ -78,6 +78,8 @@ extern "C" {
     fn x86_32_isr_80();
     #[cfg(feature = "sched-smoke")]
     fn x86_32_isr_timer();
+    #[cfg(feature = "sched-smoke")]
+    fn x86_32_isr_ipi();
     fn x86_32_isr_unhandled();
     fn x86_32_enter_user(root: u32, entry: u32, stack_top: u32);
     fn x86_32_load_gdt(pointer: *const TablePointer);
@@ -211,6 +213,34 @@ fn tss_descriptor(base: u32, limit: u32) -> u64 {
     low
 }
 
+/// Load the already-initialized kernel GDT on a secondary CPU.
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn load_shared_gdt() {
+    let gdt_pointer = TablePointer {
+        limit: (GDT_ENTRIES * 8 - 1) as u16,
+        base: unsafe { core::ptr::addr_of!(GDT) } as usize as u32,
+    };
+    // SAFETY: the BSP initialized GDT before SIPI; the helper also reloads CS
+    // and the flat data segments.
+    unsafe {
+        x86_32_load_gdt(&gdt_pointer);
+    }
+}
+
+/// Load the already-initialized kernel IDT on a secondary CPU.
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn load_shared_idt() {
+    let idt_pointer = TablePointer {
+        limit: (256 * 8 - 1) as u16,
+        base: unsafe { core::ptr::addr_of!(IDT) } as usize as u32,
+    };
+    // SAFETY: the BSP initialized IDT before SIPI; it is mapped in the kernel
+    // root and shared by all CPUs.
+    unsafe {
+        asm!("lidt [{}]", in(reg) &idt_pointer, options(nostack));
+    }
+}
+
 pub(crate) fn init_gdt_tss() {
     // SAFETY: addresses of private boot statics; no references are created.
     let (kernel_stack, tss_base, gdt_base) = unsafe {
@@ -274,6 +304,7 @@ pub(crate) fn init_idt() {
         #[cfg(feature = "sched-smoke")]
         {
             IDT[0x20] = IdtEntry::new(x86_32_isr_timer as usize as u32, KERNEL_CODE_SELECTOR, 0);
+            IDT[0x21] = IdtEntry::new(x86_32_isr_ipi as usize as u32, KERNEL_CODE_SELECTOR, 0);
         }
     }
 
@@ -384,8 +415,26 @@ pub extern "C" fn x86_32_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
     let selected = unsafe { &mut *frame };
     #[cfg(feature = "sched-smoke")]
     if selected.vector == 0x20 {
-        super::sched::timer_ack();
+        let boot = crate::percpu::boot_index();
+        let current = crate::percpu::current_index();
+        if current == Some(boot) {
+            super::sched::timer_ack();
+        } else {
+            super::apic::eoi();
+            if let Some(index) = current {
+                let ticks = crate::percpu::note_timer_tick(index);
+                if ticks == 3 {
+                    crate::console::print(format_args!("funos: cpu {} timer ok\n", index));
+                    let _ = crate::percpu::mark_timer_ok(index);
+                }
+            }
+        }
         return crate::sched::on_timer(frame as usize) as *mut InterruptFrame;
+    }
+    #[cfg(feature = "sched-smoke")]
+    if selected.vector == 0x21 {
+        super::apic::eoi();
+        return crate::smp::handle_ipi(frame as usize) as *mut InterruptFrame;
     }
     if selected.vector == 0x80 {
         if selected.eax == SYSCALL_EXIT {

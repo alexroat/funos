@@ -77,8 +77,19 @@ fn psci_cpu_on(target: u32, entry: u32, context: u32) -> i32 {
 #[no_mangle]
 pub extern "C" fn arm32_secondary_entry_rust(index: usize) -> ! {
     mmu::enable_secondary_cpu();
+    #[cfg(feature = "sched-smoke")]
+    {
+        user::install_vectors();
+        sched::init_secondary_gic();
+        sched::start_secondary_timer();
+    }
     crate::console::print(format_args!("funos: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
+    #[cfg(feature = "sched-smoke")]
+    {
+        crate::sched::start_secondary_cpu(index)
+    }
+    #[cfg(not(feature = "sched-smoke"))]
     loop {
         // SAFETY: the AP is parked with interrupts masked in this increment.
         unsafe {
@@ -91,6 +102,10 @@ pub extern "C" fn arm32_secondary_entry_rust(index: usize) -> ! {
 pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
     if info.cpu_start != CpuStartMethod::Psci || info.cpus().len() <= 1 {
         return;
+    }
+    #[cfg(feature = "sched-smoke")]
+    {
+        sched::init_gic_distributor();
     }
     let boot_index = crate::percpu::boot_index();
     let boot_id = cpu_hardware_id();
@@ -115,6 +130,23 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
     while crate::percpu::online_count() < expected {
         core::hint::spin_loop();
     }
+    #[cfg(feature = "sched-smoke")]
+    {
+        let expected_aps = expected.saturating_sub(1);
+        while crate::percpu::timer_ok_count() < expected_aps {
+            core::hint::spin_loop();
+        }
+    }
+}
+
+#[cfg(feature = "sched-smoke")]
+pub fn send_reschedule_ipi(cpu: usize) {
+    sched::send_sgi(cpu);
+}
+
+#[cfg(feature = "smp-sched-smoke")]
+pub fn run_smp_sched_smoke() {
+    crate::sched::run_smp_sched_smoke()
 }
 
 /// Replace the MMU-off boot view with the W^X kernel mapping.

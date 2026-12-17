@@ -7,7 +7,12 @@
 
 #[cfg(all(
     feature = "smp-sched-smoke",
-    any(target_arch = "aarch64", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86",
+        target_arch = "arm"
+    )
 ))]
 use core::sync::atomic::AtomicUsize;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -480,6 +485,12 @@ pub fn start() -> ! {
 extern "C" fn secondary_idle_thread(_arg: usize) {
     loop {
         crate::arch::sched_wait_for_interrupt();
+        #[cfg(target_arch = "arm")]
+        if let Some(index) = crate::percpu::current_index() {
+            if crate::percpu::claim_timer_announce(index) {
+                crate::console::print(format_args!("funos: cpu {} timer ok\n", index));
+            }
+        }
     }
 }
 
@@ -545,18 +556,33 @@ pub fn run_smoke() -> ! {
 
 #[cfg(all(
     feature = "smp-sched-smoke",
-    any(target_arch = "aarch64", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86",
+        target_arch = "arm"
+    )
 ))]
 static AP_WORKERS_DONE: AtomicUsize = AtomicUsize::new(0);
 #[cfg(all(
     feature = "smp-sched-smoke",
-    any(target_arch = "aarch64", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86",
+        target_arch = "arm"
+    )
 ))]
 static AP_WORKER_TARGET: AtomicUsize = AtomicUsize::new(0);
 
 #[cfg(all(
     feature = "smp-sched-smoke",
-    any(target_arch = "aarch64", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86",
+        target_arch = "arm"
+    )
 ))]
 extern "C" fn smp_ap_worker(cpu: usize) {
     crate::console::print(format_args!("funos: cpu {} sched worker\n", cpu));
@@ -565,7 +591,12 @@ extern "C" fn smp_ap_worker(cpu: usize) {
 
 #[cfg(all(
     feature = "smp-sched-smoke",
-    any(target_arch = "aarch64", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86",
+        target_arch = "arm"
+    )
 ))]
 extern "C" fn smp_waiter(_arg: usize) {
     let target = AP_WORKER_TARGET.load(Ordering::Acquire);
@@ -581,7 +612,12 @@ extern "C" fn smp_waiter(_arg: usize) {
 
 #[cfg(all(
     feature = "smp-sched-smoke",
-    any(target_arch = "aarch64", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86",
+        target_arch = "arm"
+    )
 ))]
 extern "C" fn smp_idle(_arg: usize) {
     loop {
@@ -592,7 +628,12 @@ extern "C" fn smp_idle(_arg: usize) {
 /// Each online AP runs a worker pinned to its CPU; a CPU0 waiter gathers them.
 #[cfg(all(
     feature = "smp-sched-smoke",
-    any(target_arch = "aarch64", target_arch = "x86_64")
+    any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "x86",
+        target_arch = "arm"
+    )
 ))]
 pub fn run_smp_sched_smoke() -> ! {
     crate::arch::sched_prepare();
