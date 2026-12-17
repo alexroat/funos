@@ -271,7 +271,10 @@ fn kernel_main(info: BootInfo) -> ! {
         ))]
         arch::run_task_smoke();
 
-        #[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+        #[cfg(all(
+            feature = "smp-sched-smoke",
+            any(target_arch = "aarch64", target_arch = "x86_64")
+        ))]
         arch::run_smp_sched_smoke();
 
         #[cfg(all(

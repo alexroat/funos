@@ -17,10 +17,11 @@ complete. On arm64, CPU1..3 execute the kernel trampoline, enable the shared
 kernel mapping, configure their banked GICv2 timer PPI, take local timer
 interrupts, run their own scheduler/run queues, execute pinned worker threads,
 and receive GIC SGI reschedule IPIs. On x86_64, CPU1..3 are brought online by
-LAPIC INIT/SIPI through a low-memory long-mode trampoline. x86_64 per-CPU
-timer/scheduler and IPIs, arm32/x86_32 AP bring-up, cross-core TLB shootdown,
-concurrency hardening, and SMP stress remain M3.5d2-M3.5g. M4a is blocked until
-the gate is green.
+LAPIC INIT/SIPI through a low-memory long-mode trampoline, load the shared
+GDT/IDT, run a 100 Hz LAPIC timer, enter the per-CPU scheduler, and receive ICR
+reschedule IPIs. arm32/x86_32 AP bring-up, per-AP x86_64 TSS/user scheduling,
+cross-core TLB shootdown, the scheduler lock split, and SMP stress remain
+M3.5e-M3.5g. M4a is blocked until the gate is green.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -144,6 +145,23 @@ is green.
   online marker + `smp online=2/4`; arm64 AP timer checks remain.
 - x86_64 `sched-smoke` still passes with the LAPIC enabled and APs online;
   `timer_ack` sends both the PIC EOI and (when enabled) the LAPIC EOI.
+
+## M3.5d2: x86_64 LAPIC timer, IPI, and per-CPU scheduler (complete 2026-12-17)
+
+- In scheduler builds the BSP initializes the kernel GDT/TSS and IDT before
+  SIPI. APs load the shared GDT (with a far return to selector 0x08) and IDT;
+  per-AP TSS/GDT state is not yet created.
+- APs enable their local APIC and start a periodic vector-0x20 LAPIC timer.
+  QEMU's xAPIC timer counts virtual nanoseconds at divide-by-1, so 10,000,000
+  counts gives 100 Hz (real-hardware calibration remains).
+- Vector 0x20 is per-CPU: BSP PIT acks PIC+LAPIC, APs ack LAPIC, record timer
+  evidence, and schedule. APs create an idle thread and enter the per-CPU
+  scheduler; the BSP waits for online/timer evidence.
+- Vector 0x21 is an ICR-delivered reschedule IPI. The shared pending-IPI path
+  and `kick_cpu` now work on x86_64; `smp-sched-smoke` covers arm64 and x86_64
+  with pinned AP workers and exact `funos: smp ipi=1/3` markers.
+- Host tests remain 94. `make smp-sched-smoke` passes on both architectures
+  with 2/4 vCPUs.
 
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
@@ -712,12 +730,12 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 64 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 94 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, arm64 `smp-sched-smoke`, `ap-smoke`/`ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 63 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 94 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, arm64+x86_64 `smp-sched-smoke`, `ap-smoke`/`ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | arm64 CPU1..3 execute the PSCI trampoline and require `online`/`timer ok`/`ap_timers`; x86_64 CPU1..3 execute the INIT/SIPI trampoline and require `funos: cpu 1/3 online` + `smp online=2/4` |
 | `make ap-init-smoke` | arm64 initrd/console/shell run with two vCPUs while CPU1 is online and taking timer interrupts; all init/shell markers still pass |
-| `make smp-sched-smoke` | arm64 APs run pinned workers on CPU1..N and CPU0's waiter prints `funos: smp sched ok` with exact `funos: smp ipi=1/3` markers with `-smp 2` and `-smp 4` |
+| `make smp-sched-smoke` | arm64 and x86_64 APs run pinned workers on CPU1..N and CPU0's waiter prints `funos: smp sched ok` with exact `funos: smp ipi=1/3` markers with `-smp 2` and `-smp 4` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
 | `make size-check` | 28,996 / 33,328 / 98,628 / 94,704 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
@@ -924,3 +942,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.5c2 per-CPU scheduler/current-thread state: global thread table + per-CPU run queues, owner-CPU pinning, AP idle threads, pinned AP workers, and `smp-sched-smoke`. Host tests increased to 94; `make ci` passed in 81 s.
 - 2026-12-17: M3.5c3 reschedule IPI: GIC SGI transport, pending-IPI routing, remote create/wake kicks, boot/AP IRQ classification, and exact IPI-count markers. `make ci` passed in 63 s with 94 host tests.
 - 2026-12-17: M3.5d1 x86_64 AP bring-up: low-memory long-mode trampoline, per-AP stacks, LAPIC INIT/SIPI, online markers, and PIC/PIT compatibility. `make ci` passed in 64 s with 94 host tests.
+- 2026-12-17: M3.5d2 x86_64 LAPIC timer/IPI/per-CPU scheduler: shared GDT/IDT, AP timers, ICR reschedule IPIs, and cross-architecture `smp-sched-smoke`. `make ci` passed in 63 s with 94 host tests.

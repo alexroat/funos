@@ -149,6 +149,8 @@ pub(crate) use x86_64::mmu::{
 pub(crate) use x86_64::mmu::{tlb_shootdown, unmap_user_page};
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_sched_smoke;
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_smp_sched_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
@@ -167,6 +169,8 @@ pub use x86_64::sched::{sched_activate, sched_build_user_context};
 pub use x86_64::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
+#[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
+pub use x86_64::send_reschedule_ipi;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub use x86_64::serial_try_read_byte;
 #[cfg(target_arch = "x86_64")]
@@ -192,5 +196,8 @@ pub(crate) fn map_user_shared_pages_current(_frames: &[u64], _writable: bool) ->
 #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
 pub fn start_secondary_cpus(_info: &funos_abi::BootInfo) {}
 
-#[cfg(all(feature = "sched-smoke", not(target_arch = "aarch64")))]
+#[cfg(all(
+    feature = "sched-smoke",
+    not(any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 pub fn send_reschedule_ipi(_cpu: usize) {}

@@ -544,6 +544,18 @@ Observed markers (QEMU/TCG, one vCPU):
   scheduler participation yet.
 - `make ci`: exit 0 in 64 s (incremental full run), 94 host tests.
 
+## M3.5d2 x86_64 per-CPU timer/scheduler evidence (2026-12-17)
+
+- `make smp-sched-smoke` now covers x86_64 as well as arm64. With 2 vCPUs it
+  requires pinned AP workers and `funos: smp ipi=1`; with 4 vCPUs it requires
+  `funos: smp ipi=3` and workers on CPU1..3.
+- x86_64 APs run a 100 Hz QEMU LAPIC timer and per-CPU scheduler idle threads;
+  BSP PIT scheduling continues to pass.
+- Host tests remain 94 (23 ABI + 71 kernel-core).
+- `make ci`: exit 0 in 63 s (incremental full run).
+- Still open: per-AP x86_64 TSS/user-mode scheduling, arm32/x86_32 AP bring-up,
+  TLB shootdown, scheduler lock split, and stress.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

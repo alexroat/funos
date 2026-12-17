@@ -3,13 +3,13 @@
 //! The pending-bit router lives in `funos_kernel_core::smp`; this module sends
 //! arm64 SGIs and turns a reschedule IPI into a per-CPU preemption.
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use funos_kernel_core::smp::{CpuId, IpiKind, PendingIpis};
 
 static PENDING: PendingIpis = PendingIpis::new();
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 static RESCHEDULE_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /// Post a reschedule IPI to one CPU and send the GIC SGI when the pending bit
@@ -27,7 +27,7 @@ pub fn send_reschedule_ipi(target: usize) -> bool {
 }
 
 /// Handle an SGI on the executing CPU and return the trap frame to resume.
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 pub fn handle_ipi(frame: usize) -> usize {
     let index = match crate::percpu::current_index() {
         Some(index) => index,
@@ -45,7 +45,10 @@ pub fn handle_ipi(frame: usize) -> usize {
     frame
 }
 
-#[cfg(all(target_arch = "aarch64", feature = "smp-sched-smoke"))]
+#[cfg(all(
+    any(target_arch = "aarch64", target_arch = "x86_64"),
+    feature = "smp-sched-smoke"
+))]
 pub fn reschedule_ipi_count() -> usize {
     RESCHEDULE_COUNT.load(Ordering::Acquire)
 }

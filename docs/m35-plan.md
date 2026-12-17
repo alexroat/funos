@@ -33,9 +33,10 @@ kernel lock; `-smp 1` still passes.
 - **M3.5d1 x86_64 INIT/SIPI AP bring-up (complete 2026-12-17):**
   low-memory real/protected/long-mode trampoline, per-AP stacks, LAPIC
   INIT/SIPI, online markers, and PIC/PIT compatibility. See ADR-0030.
-- **M3.5d2 x86_64 LAPIC timer/IPI and per-CPU scheduler (next):** AP IDT/TSS,
-  local LAPIC timer, ICR IPIs, and x86_64 per-CPU scheduler integration.
-- **M3.5e arm32/x86_32 AP bring-up and per-CPU timer/scheduler.**
+- **M3.5d2 x86_64 LAPIC timer, IPI, and per-CPU scheduler (complete
+  2026-12-17):** shared GDT/IDT on APs, local LAPIC timer, ICR reschedule IPIs,
+  and x86_64 `smp-sched-smoke`. See ADR-0031.
+- **M3.5e arm32/x86_32 AP bring-up and per-CPU timer/scheduler (next).**
 - **M3.5f Cross-core TLB shootdown, IPC/wakeup migration, and concurrency
   hardening.**
 - **M3.5g Stress/acceptance matrix, metrics, docs, and gate review.**
@@ -68,3 +69,7 @@ kernel lock; `-smp 1` still passes.
   INIT/SIPI and requires `funos: cpu 1/3 online` plus `smp online=2/4`. The
   x86_64 PIT scheduler still passes with the LAPIC enabled. `make ci` passed in
   64 s with 94 host tests.
+- M3.5d2: x86_64 APs load the shared GDT/IDT, run a 100 Hz QEMU LAPIC timer,
+  enter the per-CPU scheduler, and receive ICR reschedule IPIs.
+  `make smp-sched-smoke` now covers arm64 and x86_64 with exact IPI counts.
+  `make ci` passed in 63 s with 94 host tests.

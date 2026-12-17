@@ -109,3 +109,23 @@ x86_64_ap_entry:
     hlt
     jmp 1b
 .size x86_64_ap_entry, . - x86_64_ap_entry
+
+.section .text, "ax"
+.global x86_64_load_ap_gdt
+.type x86_64_load_ap_gdt, @function
+x86_64_load_ap_gdt:
+    lgdt [rdi]
+    lea rax, [rip + 1f]
+    push 0x08
+    push rax
+    retfq
+1:
+    mov ax, 0x10
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    xor ax, ax
+    mov fs, ax
+    mov gs, ax
+    ret
+.size x86_64_load_ap_gdt, . - x86_64_load_ap_gdt

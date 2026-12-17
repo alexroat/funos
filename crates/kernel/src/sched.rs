@@ -5,7 +5,10 @@
 //! preemption hook. It is feature-gated while the scheduler is being brought
 //! up on each target.
 
-#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+#[cfg(all(
+    feature = "smp-sched-smoke",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 use core::sync::atomic::AtomicUsize;
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -540,18 +543,30 @@ pub fn run_smoke() -> ! {
     start()
 }
 
-#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+#[cfg(all(
+    feature = "smp-sched-smoke",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 static AP_WORKERS_DONE: AtomicUsize = AtomicUsize::new(0);
-#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+#[cfg(all(
+    feature = "smp-sched-smoke",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 static AP_WORKER_TARGET: AtomicUsize = AtomicUsize::new(0);
 
-#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+#[cfg(all(
+    feature = "smp-sched-smoke",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 extern "C" fn smp_ap_worker(cpu: usize) {
     crate::console::print(format_args!("funos: cpu {} sched worker\n", cpu));
     AP_WORKERS_DONE.fetch_add(1, Ordering::AcqRel);
 }
 
-#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+#[cfg(all(
+    feature = "smp-sched-smoke",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 extern "C" fn smp_waiter(_arg: usize) {
     let target = AP_WORKER_TARGET.load(Ordering::Acquire);
     while AP_WORKERS_DONE.load(Ordering::Acquire) < target {
@@ -564,7 +579,10 @@ extern "C" fn smp_waiter(_arg: usize) {
     ));
 }
 
-#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+#[cfg(all(
+    feature = "smp-sched-smoke",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 extern "C" fn smp_idle(_arg: usize) {
     loop {
         crate::arch::sched_wait_for_interrupt();
@@ -572,7 +590,10 @@ extern "C" fn smp_idle(_arg: usize) {
 }
 
 /// Each online AP runs a worker pinned to its CPU; a CPU0 waiter gathers them.
-#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+#[cfg(all(
+    feature = "smp-sched-smoke",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 pub fn run_smp_sched_smoke() -> ! {
     crate::arch::sched_prepare();
     crate::console::print(format_args!("funos: smp sched starting\n"));

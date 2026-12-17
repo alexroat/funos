@@ -182,8 +182,20 @@ extern "C" {
 #[no_mangle]
 pub extern "C" fn x86_64_secondary_entry(apic_id: u64) -> ! {
     let index = crate::percpu::current_index().unwrap_or(apic_id as usize);
+    #[cfg(feature = "sched-smoke")]
+    {
+        user::load_shared_gdt();
+        user::load_shared_idt();
+    }
     crate::console::print(format_args!("funos: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
+    #[cfg(feature = "sched-smoke")]
+    {
+        apic::init_ap();
+        apic::start_periodic_timer();
+        crate::sched::start_secondary_cpu(index)
+    }
+    #[cfg(not(feature = "sched-smoke"))]
     loop {
         // SAFETY: the AP stays parked with interrupts masked in this increment.
         unsafe {
@@ -199,6 +211,12 @@ pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
     // boot structure described by `magic` (or by the PVH start magic).
     let boot_info = unsafe { boot::parse_x86_64(magic, info as u64) };
     crate::kernel_main(boot_info)
+}
+
+#[cfg(feature = "sched-smoke")]
+pub fn send_reschedule_ipi(cpu: usize) {
+    let apic_id = crate::percpu::hardware_id(cpu).unwrap_or(cpu as u64) as u32;
+    apic::send_ipi(apic_id, apic::IPC_VECTOR as u8);
 }
 
 /// Bring up APs with INIT/SIPI through the BSP local APIC.
@@ -244,6 +262,12 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
         (0x8f48 as *mut u64).write_volatile(tops as u64);
     }
 
+    #[cfg(feature = "sched-smoke")]
+    {
+        // APs load these shared tables before enabling their own LAPIC/timer.
+        user::init_gdt_tss();
+        user::init_idt();
+    }
     apic::init_bsp();
     apic::send_init_all_excluding_self();
     apic::delay(10_000);
@@ -254,6 +278,13 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
     let expected = info.cpus().len();
     while crate::percpu::online_count() < expected {
         core::hint::spin_loop();
+    }
+    #[cfg(feature = "sched-smoke")]
+    {
+        let expected_aps = expected.saturating_sub(1);
+        while crate::percpu::timer_ok_count() < expected_aps {
+            core::hint::spin_loop();
+        }
     }
 }
 
@@ -273,6 +304,11 @@ pub fn run_user_smoke() {
 #[cfg(feature = "sched-smoke")]
 pub fn run_sched_smoke() {
     crate::sched::run_smoke();
+}
+
+#[cfg(feature = "smp-sched-smoke")]
+pub fn run_smp_sched_smoke() {
+    crate::sched::run_smp_sched_smoke()
 }
 
 /// M2.5 feature-gated user-task exit/fault smoke path.

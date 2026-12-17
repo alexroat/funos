@@ -24,3 +24,9 @@ x86_64_isr_timer:
     push 0
     push 0x20
     jmp x86_64_isr_common
+
+.global x86_64_isr_ipi
+x86_64_isr_ipi:
+    push 0
+    push 0x21
+    jmp x86_64_isr_common

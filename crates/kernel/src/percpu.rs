@@ -51,6 +51,15 @@ pub fn init(info: &BootInfo) {
 
 /// Translate the executing CPU's hardware id back to its BootInfo index.
 #[allow(dead_code)]
+pub fn hardware_id(index: usize) -> Option<u64> {
+    let count = CPU_COUNT.load(Ordering::Acquire);
+    if index >= count {
+        return None;
+    }
+    Some(HARDWARE_IDS[index].load(Ordering::Acquire) as u64)
+}
+
+#[allow(dead_code)]
 pub fn current_index() -> Option<usize> {
     let current = crate::arch::cpu_hardware_id() as usize;
     let count = CPU_COUNT.load(Ordering::Acquire);

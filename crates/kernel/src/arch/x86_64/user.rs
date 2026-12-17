@@ -91,7 +91,11 @@ extern "C" {
     #[cfg(feature = "sched-smoke")]
     fn x86_64_isr_timer();
     fn x86_64_isr_unhandled();
+    #[cfg(feature = "sched-smoke")]
+    fn x86_64_isr_ipi();
     fn x86_64_enter_user(root: u64, entry: u64, stack_top: u64);
+    #[cfg(feature = "sched-smoke")]
+    fn x86_64_load_ap_gdt(pointer: *const TablePointer);
     #[cfg(all(
         not(feature = "user-fault-smoke"),
         not(feature = "task-guard-smoke"),
@@ -239,6 +243,35 @@ fn tss_descriptor(base: u64, limit: u64) -> (u64, u64) {
     (low, base >> 32)
 }
 
+/// Load the already-initialized kernel GDT on a secondary CPU and reload the
+/// 64-bit code selector. The AP TSS is intentionally not loaded yet.
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn load_shared_gdt() {
+    let gdt_pointer = TablePointer {
+        limit: (GDT_ENTRIES * 8 - 1) as u16,
+        base: unsafe { core::ptr::addr_of!(GDT) } as usize as u64,
+    };
+    // SAFETY: the boot CPU initialized GDT; the helper performs LGDT and a far
+    // return to reload CS with selector 0x08 before returning.
+    unsafe {
+        x86_64_load_ap_gdt(&gdt_pointer);
+    }
+}
+
+/// Load the already-initialized kernel IDT on a secondary CPU.
+#[cfg(feature = "sched-smoke")]
+pub(crate) fn load_shared_idt() {
+    let idt_pointer = TablePointer {
+        limit: (256 * 16 - 1) as u16,
+        base: unsafe { core::ptr::addr_of!(IDT) } as usize as u64,
+    };
+    // SAFETY: the boot CPU initialized IDT before SIPI; the table is mapped in
+    // the kernel root and shared by all CPUs.
+    unsafe {
+        asm!("lidt [{}]", in(reg) &idt_pointer, options(nostack));
+    }
+}
+
 pub(crate) fn init_gdt_tss() {
     // SAFETY: these are addresses of private boot statics; no references with
     // aliasing obligations are created, and the boot path is single-threaded.
@@ -310,6 +343,7 @@ pub(crate) fn init_idt() {
         #[cfg(feature = "sched-smoke")]
         {
             IDT[0x20] = IdtEntry::new(x86_64_isr_timer as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+            IDT[0x21] = IdtEntry::new(x86_64_isr_ipi as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
         }
     }
 
@@ -423,8 +457,26 @@ pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
     let selected = unsafe { &mut *frame };
     #[cfg(feature = "sched-smoke")]
     if selected.vector == 0x20 {
-        super::sched::timer_ack();
+        let boot = crate::percpu::boot_index();
+        let current = crate::percpu::current_index();
+        if current == Some(boot) {
+            super::sched::timer_ack();
+        } else {
+            super::apic::eoi();
+            if let Some(index) = current {
+                let ticks = crate::percpu::note_timer_tick(index);
+                if ticks == 3 {
+                    crate::console::print(format_args!("funos: cpu {} timer ok\n", index));
+                    let _ = crate::percpu::mark_timer_ok(index);
+                }
+            }
+        }
         return crate::sched::on_timer(frame as usize) as *mut InterruptFrame;
+    }
+    #[cfg(feature = "sched-smoke")]
+    if selected.vector == 0x21 {
+        super::apic::eoi();
+        return crate::smp::handle_ipi(frame as usize) as *mut InterruptFrame;
     }
     if selected.vector == 0x80 {
         if selected.rax as u32 == SYSCALL_EXIT {

@@ -207,8 +207,10 @@ global scheduler lock is documented as transitional. M3.5c3 adds GIC SGI
 reschedule IPIs, pending-IPI coalescing, remote create/wake kicks, and boot/AP
 IRQ classification. M3.5d1 adds an x86_64 low-memory long-mode AP trampoline,
 per-AP stacks, LAPIC INIT/SIPI, and online verification while preserving
-PIC/PIT delivery. x86_64 per-CPU timer/scheduler, arm32/x86_32 APs, TLB
-shootdown, and the lock split remain. M3.5 remains the gate before M4a.
+PIC/PIT delivery. M3.5d2 adds shared GDT/IDT loading, per-AP LAPIC timers,
+x86_64 per-CPU scheduler entry, and ICR reschedule IPIs. Per-AP x86_64 TSS/user
+scheduling, arm32/x86_32 APs, TLB shootdown, and the lock split remain. M3.5
+remains the gate before M4a.
 
 ## Multicore model
 
@@ -476,3 +478,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0028: per-CPU scheduler and current-thread state.
 - ADR-0029: reschedule IPI and idle-target wakeup.
 - ADR-0030: x86_64 INIT/SIPI AP bring-up.
+- ADR-0031: x86_64 LAPIC timer, per-CPU scheduler, and ICR IPIs.
