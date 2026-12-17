@@ -168,10 +168,12 @@ event-driven. Parallelism comes primarily from separate service processes and
 application threads; a server gains worker threads only when measurement
 justifies them.
 
-Messages of 64 bytes or less travel inline over endpoints. Larger transfers use
-shared-memory rings or explicit shared memory capabilities with ownership rules.
-Reply capabilities and ordering rules will be specified with the endpoint
-implementation in M3.
+Messages of 64 bytes or less travel inline over endpoints: a 32-bit tag, a
+32-bit valid-word count, and fourteen 32-bit words on every target (ADR-0015).
+Larger transfers use shared-memory capabilities with ownership rules. M3.2a
+adds the message ABI, refcounted `CapabilitySpace`, and host-tested
+endpoint/notification/shared-memory models; reply capabilities/order and the
+kernel syscall wiring remain M3.2b/M3.2c.
 
 ## Multicore model
 
@@ -413,7 +415,9 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0011: user address-space layout, guard pages, and the first syscall ABI.
 - ADR-0012: thread objects, priority/round-robin scheduler, timer preemption,
   and IRQ-safe locking.
-- ADR-0013 (proposed): scheduler-private thread ids, capability handles with
+- ADR-0013 (accepted): scheduler-private thread ids, capability handles with
   generation/rights, object refcounts, and the M3 error/Capability model.
 - ADR-0014: arm64 QEMU virt reference target and arm64 → x86_64 → arm32 →
   x86_32 validation order.
+- ADR-0015: native 64-byte IPC message, capability-space ownership, endpoint,
+  notification, and shared-memory object semantics.

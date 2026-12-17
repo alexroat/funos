@@ -7,8 +7,9 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 
 M0/M1/M2 are complete and **M3 is in progress**: M3.0 (native ABI and
 capability-table model), M3.1a (global object table), M3.1b1 (explicit
-blocking/wait queues), M3.1b2a (thread table / run-queue split), and M3.1b2b
-(thread identity and kernel-stack reclaim) are complete. M2.1 (physical frames and SMP-ready
+blocking/wait queues), M3.1b2a (thread table / run-queue split), M3.1b2b
+(thread identity and kernel-stack reclaim), and M3.2a (native IPC message,
+capability-space, and object models) are complete. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -103,6 +104,24 @@ start.
 - The kernel first-run trampoline now carries the raw generation-bearing id.
 - User address-space root/leaf teardown is intentionally not claimed here; it
   is part of M3.3 process loading/teardown.
+
+## M3.2a: native IPC ABI and object models (complete 2026-12-17)
+
+- `funos-abi::Message` is exactly 64 bytes: 32-bit tag, 32-bit valid-word count
+  (0..=14), and fourteen 32-bit words. Larger payloads use shared-memory
+  capabilities; addresses are never cross-process message payloads.
+- `funos-kernel-core::cap::CapabilitySpace` pairs a per-process capability table
+  with the global object table: create consumes the initial object reference,
+  install/duplicate retain, revoke releases, duplicate requires `DUPLICATE` and
+  can only remove rights, and duplicate preserves the badge.
+- Host-tested IPC object state machines: bounded FIFO `Endpoint` with sender
+  badges and receiver/sender wait queues, coalesced 32-bit `Notification` with
+  signal/take and waiter wakeup, and page-granular `SharedMemory` with mapping
+  counts.
+- Wait queues are now generic over `SchedulerN<N>`, so the kernel's 64-thread
+  scheduler can use the same blocking primitives. Kernel process/syscall wiring
+  and frame mapping are M3.2b/M3.2c.
+- ADR-0015 records the message and object semantics.
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -319,7 +338,7 @@ M0 (repository/tooling) and M1 (serial boot on all four targets) are implemented
 and pass the local CI gate. Planning decisions accepted on 2026-12-16: ADR-0008
 (user-space module layering and the visual-first stack), ADR-0009 (SMP-ready
 design and the M3.5 SMP gate), ADR-0010 (kernel W^X and direct-map policy),
-and ADR-0011/ADR-0012 for the M2.3/M2.4 boundaries. ADR-0013 is proposed for
+and ADR-0011/ADR-0012 for the M2.3/M2.4 boundaries. ADR-0013 is accepted for
 M3 thread-handle/capability identity; it records constraints only and does not
 change the M2.4 scheduler. ADR-0014 makes arm64 QEMU virt the reference target
 and sets the validation order arm64 → x86_64 → arm32 → x86_32.
@@ -357,7 +376,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 120 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 65 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 122 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 74 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -471,11 +490,12 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-M3.0, M3.1a, M3.1b1, M3.1b2a, and M3.1b2b are complete. M3.2 is next:
-wire per-process capability tables to object references, add endpoints,
-notifications and shared-memory IPC, and replace the M2 syscall stubs with the
-native capability ABI. User address-space teardown lands with M3.3 process
-loading. Then M3.3 init/initrd/ELF and M3.4 native shell over serial.
+M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, and M3.2a are complete. M3.2b is next:
+add a kernel process table, associate the current thread with its capability
+space, and expose capability create/duplicate/revoke through the first native
+syscall dispatch path. M3.2c then wires kernel endpoints/notifications/shared
+memory and adds a user IPC smoke. User address-space teardown remains M3.3;
+then M3.3 init/initrd/ELF and M3.4 native shell over serial.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -521,7 +541,7 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
   tests.
 - 2026-12-16: BootInfo fail-closed hardening: memory-map/module truncation is
   flagged and boot aborts with a marker; ABI host tests cover the flags.
-  Proposed ADR-0013 records M3 thread-handle/capability constraints. ADR-0014
+  ADR-0013 records M3 thread-handle/capability constraints. ADR-0014
   sets arm64 QEMU virt as the M3/M4a reference target and fixes the validation
   order arm64 -> x86_64 -> arm32 -> x86_32; all four targets keep boot smoke.
 - 2026-12-16: M2.4 arm64/arm32 scheduler slices: ARM64 trap frame with
@@ -543,3 +563,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.1b1 explicit blocking and wait queues: immediate block/switch with saved context, fixed FIFO WaitQueue with remove/wake-one/wake-all, and host tests. Clean-tree `make ci` passed in 137 s with 54 host tests.
 - 2026-12-17: M3.1b2a thread table / run-queue split: ThreadTable metadata, RunQueue per-CPU state, SchedulerN facade, 64-thread kernel configuration. Clean-tree `make ci` passed in 120 s with 62 host tests.
 - 2026-12-17: M3.1b2b thread identity and kernel-stack reclaim: generation-protected ThreadId, dead-slot reclaim, generation-wrap retirement, IRQ-safe frame allocator, timer reaper for non-current thread stacks. Clean-tree `make ci` passed in 120 s with 65 host tests. User address-space teardown remains M3.3.
+- 2026-12-17: M3.2a native IPC ABI and object models: 64-byte Message, CapabilitySpace, endpoint/notification/shared-memory models, scheduler-generic wait queues. Clean-tree `make ci` passed in 122 s with 74 host tests.

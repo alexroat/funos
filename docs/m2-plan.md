@@ -61,7 +61,7 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   preemption is exercised on all four targets, and a local single-CPU
   TLB-shootdown interface/test is covered. Stress tests remain; cross-CPU TLB
   IPIs are deferred to the M3.5 SMP gate.
-  BootInfo truncation is fail-closed; proposed ADR-0013 records M3
+  BootInfo truncation is fail-closed; ADR-0013 records M3
   thread-handle/capability constraints, and ADR-0014 sets arm64 as reference
   target. Kernel VA/KPTI/MMIO layout remains an M3 precondition.
 

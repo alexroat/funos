@@ -89,9 +89,10 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (65 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (74 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
-object-table tests, and the M3.1b2b generation/reclaim tests). The smoke images are 37,732 bytes (x86_32),
+object-table tests, the M3.1b2b generation/reclaim tests, and the M3.2a
+message/capability-space/IPC model tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -258,6 +259,19 @@ Observed markers (QEMU/TCG, one vCPU):
 - User address-space root/leaf teardown is not implemented yet; it is M3.3
   process-loader work. Dead user page tables are still leaked by the current
   feature-gated smoke paths.
+
+## M3.2a native IPC and capability-space evidence (2026-12-17)
+
+- Host tests: 19 ABI and 55 kernel-core tests (74 total). The ABI message is
+  exactly 64 bytes; capability spaces retain/release object references and
+  reject rights escalation/badge changes; endpoint queues are bounded FIFO with
+  badge preservation and scheduler-integrated waiter wakeup; notifications
+  coalesce bits and wake all waiters; shared memory tracks mappings.
+- Clean-tree `make ci`: exit 0 in 122 s; all four targets and existing M2 QEMU
+  suites remain green.
+- No kernel process table or capability/IPC syscall is wired yet. Kernel
+  process/syscall integration is M3.2b, kernel object syscalls and user IPC
+  smoke are M3.2c.
 
 ## Next metrics to add
 

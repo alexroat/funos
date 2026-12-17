@@ -8,6 +8,7 @@
 
 pub mod alloc;
 pub mod cap;
+pub mod ipc;
 pub mod object;
 pub mod runqueue;
 pub mod sched;

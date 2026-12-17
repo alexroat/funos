@@ -6,7 +6,7 @@
   tables, IPC object lifetime, and error taxonomy
 - Related: ADR-0005 (security/performance gates), ADR-0009 (SMP-ready),
   ADR-0012 (M2.4 scheduler), ADR-0011 (user address spaces), ADR-0014
-  (arm64 reference target)
+  (arm64 reference target), ADR-0015 (native IPC message/object model)
 
 ## Context
 

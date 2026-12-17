@@ -2,11 +2,13 @@
 //!
 //! This is the pure, host-testable lookup structure behind the native handle
 //! ABI: slot 0 is reserved as invalid, slot generations prevent ABA reuse after
-//! a capability is revoked, and rights/badges live in the entry. The global
-//! object table (and its `RefCount` ownership) is the next M3 increment; this
-//! model stores an opaque object reference per entry.
+//! a capability is revoked, and rights/badges live in the entry. A
+//! `CapabilitySpace` pairs the table with the global object table so installing
+//! or revoking a capability retains or releases the object reference.
 
 use funos_abi::{Badge, Error, Handle, Rights, SysResult};
+
+use crate::object::{ObjectId, ObjectKind, ObjectTable};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SlotState {
@@ -157,9 +159,139 @@ impl<const N: usize> Default for CapabilityTable<N> {
     }
 }
 
+/// A resolved capability: object identity plus its granted rights and badge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapRef {
+    object: ObjectId,
+    rights: Rights,
+    badge: Badge,
+}
+
+impl CapRef {
+    pub const fn object(self) -> ObjectId {
+        self.object
+    }
+
+    pub const fn rights(self) -> Rights {
+        self.rights
+    }
+
+    pub const fn badge(self) -> Badge {
+        self.badge
+    }
+}
+
+/// One process's capability table paired with the global object table.
+///
+/// `create` consumes the initial object reference into the new capability;
+/// `install` retains an existing object reference; `revoke` releases it.
+/// Duplication requires `DUPLICATE` and may only remove rights. Badges are
+/// preserved across duplication.
+pub struct CapabilitySpace<const N: usize> {
+    table: CapabilityTable<N>,
+}
+
+impl<const N: usize> CapabilitySpace<N> {
+    pub const fn new() -> CapabilitySpace<N> {
+        CapabilitySpace {
+            table: CapabilityTable::new(),
+        }
+    }
+
+    /// Create an object and install the initial reference as a capability.
+    pub fn create<const O: usize>(
+        &mut self,
+        objects: &mut ObjectTable<O>,
+        kind: ObjectKind,
+        payload: usize,
+        rights: Rights,
+        badge: Badge,
+    ) -> SysResult<Handle> {
+        let id = objects.create(kind, payload)?;
+        match self.table.allocate(id.raw() as usize, rights, badge) {
+            Ok(handle) => Ok(handle),
+            Err(error) => {
+                let _ = objects.release(id);
+                Err(error)
+            }
+        }
+    }
+
+    /// Retain an existing object and install it as a capability.
+    pub fn install<const O: usize>(
+        &mut self,
+        objects: &mut ObjectTable<O>,
+        id: ObjectId,
+        rights: Rights,
+        badge: Badge,
+    ) -> SysResult<Handle> {
+        objects.retain(id)?;
+        match self.table.allocate(id.raw() as usize, rights, badge) {
+            Ok(handle) => Ok(handle),
+            Err(error) => {
+                let _ = objects.release(id);
+                Err(error)
+            }
+        }
+    }
+
+    pub fn lookup(&self, handle: Handle, required: Rights) -> SysResult<CapRef> {
+        let capability = self.table.lookup(handle, required)?;
+        Ok(CapRef {
+            object: ObjectId::from_raw(capability.object() as u32),
+            rights: capability.rights(),
+            badge: capability.badge(),
+        })
+    }
+
+    /// Derive a capability with equal or reduced rights. The source must carry
+    /// `DUPLICATE`; the badge is preserved so a client cannot spoof identity.
+    pub fn duplicate<const O: usize>(
+        &mut self,
+        objects: &mut ObjectTable<O>,
+        handle: Handle,
+        new_rights: Rights,
+    ) -> SysResult<Handle> {
+        let source = self.table.lookup(handle, Rights::DUPLICATE)?;
+        if !source.rights().contains(new_rights) {
+            return Err(Error::AccessDenied);
+        }
+        let id = ObjectId::from_raw(source.object() as u32);
+        objects.retain(id)?;
+        match self
+            .table
+            .allocate(source.object(), new_rights, source.badge())
+        {
+            Ok(handle) => Ok(handle),
+            Err(error) => {
+                let _ = objects.release(id);
+                Err(error)
+            }
+        }
+    }
+
+    /// Remove this capability and release the object reference it held.
+    pub fn revoke<const O: usize>(
+        &mut self,
+        objects: &mut ObjectTable<O>,
+        handle: Handle,
+    ) -> SysResult<()> {
+        let removed = self.table.revoke(handle)?;
+        let id = ObjectId::from_raw(removed.object() as u32);
+        objects.release(id)
+    }
+}
+
+impl<const N: usize> Default for CapabilitySpace<N> {
+    fn default() -> CapabilitySpace<N> {
+        CapabilitySpace::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CapabilityTable, SlotState};
+    use super::{CapabilitySpace, CapabilityTable, SlotState};
+    use crate::object::{ObjectKind, ObjectTable};
     use funos_abi::{Badge, Error, Handle, Rights};
 
     fn cap<const N: usize>(
@@ -254,5 +386,83 @@ mod tests {
             table.allocate(3, Rights::READ, Badge::NONE),
             Err(Error::NoSlots)
         );
+    }
+
+    #[test]
+    fn capability_space_retains_and_releases_objects() {
+        let mut objects = ObjectTable::<8>::new();
+        let mut caps = CapabilitySpace::<8>::new();
+        let badge = Badge::new(0x55);
+        let rights = Rights::READ.union(Rights::WRITE).union(Rights::DUPLICATE);
+        let handle = caps
+            .create(&mut objects, ObjectKind::Endpoint, 0x100, rights, badge)
+            .unwrap();
+        let found = caps.lookup(handle, Rights::READ).unwrap();
+        assert_eq!(found.badge(), badge);
+        assert_eq!(objects.references(found.object()), Ok(1));
+        let duplicate = caps.duplicate(&mut objects, handle, Rights::READ).unwrap();
+        assert_eq!(objects.references(found.object()), Ok(2));
+        assert_eq!(
+            caps.lookup(duplicate, Rights::READ).unwrap().rights(),
+            Rights::READ
+        );
+        assert_eq!(caps.lookup(duplicate, Rights::READ).unwrap().badge(), badge);
+        caps.revoke(&mut objects, duplicate).unwrap();
+        assert_eq!(objects.references(found.object()), Ok(1));
+        caps.revoke(&mut objects, handle).unwrap();
+        assert_eq!(objects.lookup(found.object()), Err(Error::StaleHandle));
+    }
+
+    #[test]
+    fn duplicate_cannot_add_rights_or_skip_duplicate_right() {
+        let mut objects = ObjectTable::<8>::new();
+        let mut caps = CapabilitySpace::<8>::new();
+        let handle = caps
+            .create(
+                &mut objects,
+                ObjectKind::Notification,
+                1,
+                Rights::READ.union(Rights::DUPLICATE),
+                Badge::NONE,
+            )
+            .unwrap();
+        assert_eq!(
+            caps.duplicate(&mut objects, handle, Rights::READ.union(Rights::WRITE)),
+            Err(Error::AccessDenied)
+        );
+        let object = objects.create(ObjectKind::Notification, 2).unwrap();
+        let no_duplicate = caps
+            .install(&mut objects, object, Rights::READ, Badge::NONE)
+            .unwrap();
+        objects.release(object).unwrap();
+        assert_eq!(
+            caps.duplicate(&mut objects, no_duplicate, Rights::READ),
+            Err(Error::AccessDenied)
+        );
+        caps.revoke(&mut objects, handle).unwrap();
+        caps.revoke(&mut objects, no_duplicate).unwrap();
+        assert_eq!(objects.lookup(object), Err(Error::StaleHandle));
+    }
+
+    #[test]
+    fn full_capability_table_rolls_back_object_reference() {
+        let mut objects = ObjectTable::<8>::new();
+        let mut caps = CapabilitySpace::<2>::new();
+        caps.create(
+            &mut objects,
+            ObjectKind::Endpoint,
+            1,
+            Rights::READ,
+            Badge::NONE,
+        )
+        .unwrap();
+        let extra = objects.create(ObjectKind::Endpoint, 2).unwrap();
+        assert_eq!(
+            caps.install(&mut objects, extra, Rights::READ, Badge::NONE),
+            Err(Error::NoSlots)
+        );
+        assert_eq!(objects.references(extra), Ok(1));
+        objects.release(extra).unwrap();
+        assert_eq!(objects.lookup(extra), Err(Error::StaleHandle));
     }
 }

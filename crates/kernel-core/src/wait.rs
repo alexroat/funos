@@ -6,7 +6,7 @@
 //! caller is responsible for doing the `block_current_and_switch` after pushing
 //! itself, and for holding the object's lock across the state change.
 
-use crate::sched::{Scheduler, ThreadId};
+use crate::sched::{SchedulerN, ThreadId};
 
 const EMPTY_WAITER: ThreadId = ThreadId::INVALID;
 
@@ -84,7 +84,7 @@ impl<const N: usize> WaitQueue<N> {
     }
 
     /// Pop waiters until one is successfully marked runnable.
-    pub fn wake_one(&mut self, scheduler: &mut Scheduler) -> Option<ThreadId> {
+    pub fn wake_one<const M: usize>(&mut self, scheduler: &mut SchedulerN<M>) -> Option<ThreadId> {
         while let Some(id) = self.pop() {
             if scheduler.wake(id) {
                 return Some(id);
@@ -94,7 +94,7 @@ impl<const N: usize> WaitQueue<N> {
     }
 
     /// Wake every queued waiter that is still blocked.
-    pub fn wake_all(&mut self, scheduler: &mut Scheduler) -> usize {
+    pub fn wake_all<const M: usize>(&mut self, scheduler: &mut SchedulerN<M>) -> usize {
         let mut woken = 0;
         while let Some(id) = self.pop() {
             if scheduler.wake(id) {

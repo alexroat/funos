@@ -9,11 +9,13 @@
 pub mod bootinfo;
 pub mod error;
 pub mod handle;
+pub mod ipc;
 pub mod syscall;
 pub mod user;
 
 pub use bootinfo::*;
 pub use error::*;
 pub use handle::*;
+pub use ipc::*;
 pub use syscall::*;
 pub use user::*;
