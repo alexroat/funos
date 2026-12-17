@@ -9,6 +9,7 @@ use funos_abi::{Badge, Error, Handle, Message, Rights, SysResult};
 use funos_kernel_core::ipc::{Endpoint, Notification, ReceivedMessage, SharedMemory};
 use funos_kernel_core::object::{ObjectId, ObjectKind, ObjectTable};
 use funos_kernel_core::process::ProcessTable;
+use funos_kernel_core::wait::WaitQueue;
 
 use crate::sync::IrqLock;
 
@@ -22,6 +23,14 @@ const MAX_NOTIFICATIONS: usize = 16;
 const NOTIFICATION_WAITERS: usize = 8;
 const MAX_SHARED_MEMORY: usize = 8;
 const MAX_SHARED_PAGES: usize = funos_abi::USER_SHARED_PAGES_MAX as usize;
+
+/// Result of a syscall that may either complete or block the current thread.
+/// A blocked API registers the current thread on the object's wait queue and
+/// returns to user with `WouldBlock` after a wake, so callers retry.
+pub enum Blockable<T> {
+    Ready(T),
+    Blocked,
+}
 
 const ENDPOINT_CREATOR_RIGHTS: Rights = Rights::SEND
     .union(Rights::RECV)
@@ -99,6 +108,7 @@ struct KernelState {
     notifications: [Notification<NOTIFICATION_WAITERS>; MAX_NOTIFICATIONS],
     notification_used: u32,
     process_objects: [Option<ObjectId>; MAX_PROCESSES],
+    process_waiters: WaitQueue<MAX_PROCESSES>,
     shared_memory: [SharedMemoryRecord; MAX_SHARED_MEMORY],
     process_shared: [Option<usize>; MAX_PROCESSES],
 }
@@ -115,6 +125,7 @@ impl KernelState {
                 .map(|_| Notification::<NOTIFICATION_WAITERS>::new()),
             notification_used: 0,
             process_objects: [None; MAX_PROCESSES],
+            process_waiters: WaitQueue::new(),
             shared_memory: [(); MAX_SHARED_MEMORY].map(|_| SharedMemoryRecord::new()),
             process_shared: [None; MAX_PROCESSES],
         }
@@ -201,112 +212,239 @@ impl KernelState {
     }
 
     fn endpoint_send(&mut self, process: usize, handle: Handle, message: Message) -> SysResult<()> {
-        let KernelState {
-            objects,
-            processes,
-            endpoints,
-            ..
-        } = self;
-        let capability = processes
-            .caps(process)
-            .ok_or(Error::NotFound)?
-            .lookup(handle, Rights::SEND)?;
-        let info = objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::Endpoint {
-            return Err(Error::InvalidHandle);
+        match self.endpoint_send_blockable(process, handle, message, false)? {
+            Blockable::Ready(()) => Ok(()),
+            Blockable::Blocked => Err(Error::WouldBlock),
         }
-        let index = info.object();
-        if index >= MAX_ENDPOINTS {
-            return Err(Error::Internal);
+    }
+
+    fn endpoint_send_blockable(
+        &mut self,
+        process: usize,
+        handle: Handle,
+        message: Message,
+        block: bool,
+    ) -> SysResult<Blockable<()>> {
+        let (index, badge) = {
+            let KernelState {
+                objects, processes, ..
+            } = self;
+            let capability = processes
+                .caps(process)
+                .ok_or(Error::NotFound)?
+                .lookup(handle, Rights::SEND)?;
+            let info = objects.lookup(capability.object())?;
+            if info.kind() != ObjectKind::Endpoint {
+                return Err(Error::InvalidHandle);
+            }
+            let index = info.object();
+            if index >= MAX_ENDPOINTS {
+                return Err(Error::Internal);
+            }
+            (index, capability.badge())
+        };
+        match self.endpoints[index].try_send(message, badge) {
+            Ok(()) => {
+                while let Some(waiter) = self.endpoints[index].pop_receiver_waiter() {
+                    if crate::sched::wake_thread(waiter) {
+                        break;
+                    }
+                }
+                Ok(Blockable::Ready(()))
+            }
+            Err(Error::WouldBlock) => {
+                if !block {
+                    return Err(Error::WouldBlock);
+                }
+                let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+                if !self.endpoints[index].register_sender(current) {
+                    return Err(Error::Busy);
+                }
+                Ok(Blockable::Blocked)
+            }
+            Err(error) => Err(error),
         }
-        endpoints[index].try_send(message, capability.badge())
     }
 
     fn endpoint_recv(&mut self, process: usize, handle: Handle) -> SysResult<ReceivedMessage> {
-        let KernelState {
-            objects,
-            processes,
-            endpoints,
-            ..
-        } = self;
-        let capability = processes
-            .caps(process)
-            .ok_or(Error::NotFound)?
-            .lookup(handle, Rights::RECV)?;
-        let info = objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::Endpoint {
-            return Err(Error::InvalidHandle);
+        match self.endpoint_recv_blockable(process, handle, false)? {
+            Blockable::Ready(message) => Ok(message),
+            Blockable::Blocked => Err(Error::WouldBlock),
         }
-        let index = info.object();
-        if index >= MAX_ENDPOINTS {
-            return Err(Error::Internal);
+    }
+
+    fn endpoint_recv_blockable(
+        &mut self,
+        process: usize,
+        handle: Handle,
+        block: bool,
+    ) -> SysResult<Blockable<ReceivedMessage>> {
+        let index = {
+            let KernelState {
+                objects, processes, ..
+            } = self;
+            let capability = processes
+                .caps(process)
+                .ok_or(Error::NotFound)?
+                .lookup(handle, Rights::RECV)?;
+            let info = objects.lookup(capability.object())?;
+            if info.kind() != ObjectKind::Endpoint {
+                return Err(Error::InvalidHandle);
+            }
+            let index = info.object();
+            if index >= MAX_ENDPOINTS {
+                return Err(Error::Internal);
+            }
+            index
+        };
+        match self.endpoints[index].try_recv() {
+            Some(message) => {
+                while let Some(waiter) = self.endpoints[index].pop_sender_waiter() {
+                    if crate::sched::wake_thread(waiter) {
+                        break;
+                    }
+                }
+                Ok(Blockable::Ready(message))
+            }
+            None => {
+                if !block {
+                    return Err(Error::WouldBlock);
+                }
+                let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+                if !self.endpoints[index].register_receiver(current) {
+                    return Err(Error::Busy);
+                }
+                Ok(Blockable::Blocked)
+            }
         }
-        endpoints[index].try_recv().ok_or(Error::WouldBlock)
     }
 
     fn notification_signal(&mut self, process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
-        let KernelState {
-            objects,
-            processes,
-            notifications,
-            ..
-        } = self;
-        let capability = processes
-            .caps(process)
-            .ok_or(Error::NotFound)?
-            .lookup(handle, Rights::SIGNAL)?;
-        let info = objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::Notification {
-            return Err(Error::InvalidHandle);
+        let index = {
+            let KernelState {
+                objects, processes, ..
+            } = self;
+            let capability = processes
+                .caps(process)
+                .ok_or(Error::NotFound)?
+                .lookup(handle, Rights::SIGNAL)?;
+            let info = objects.lookup(capability.object())?;
+            if info.kind() != ObjectKind::Notification {
+                return Err(Error::InvalidHandle);
+            }
+            let index = info.object();
+            if index >= MAX_NOTIFICATIONS {
+                return Err(Error::Internal);
+            }
+            index
+        };
+        let word = self.notifications[index].signal_bits(mask);
+        if mask != 0 {
+            while let Some(waiter) = self.notifications[index].pop_waiter() {
+                let _ = crate::sched::wake_thread(waiter);
+            }
         }
-        let index = info.object();
-        if index >= MAX_NOTIFICATIONS {
-            return Err(Error::Internal);
-        }
-        Ok(notifications[index].signal_bits(mask))
+        Ok(word)
     }
 
     fn notification_take(&mut self, process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
-        let KernelState {
-            objects,
-            processes,
-            notifications,
-            ..
-        } = self;
-        let capability = processes
-            .caps(process)
-            .ok_or(Error::NotFound)?
-            .lookup(handle, Rights::WAIT)?;
-        let info = objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::Notification {
-            return Err(Error::InvalidHandle);
+        match self.notification_take_blockable(process, handle, mask, false)? {
+            Blockable::Ready(bits) => Ok(bits),
+            Blockable::Blocked => Err(Error::WouldBlock),
         }
-        let index = info.object();
-        if index >= MAX_NOTIFICATIONS {
-            return Err(Error::Internal);
+    }
+
+    fn notification_take_blockable(
+        &mut self,
+        process: usize,
+        handle: Handle,
+        mask: u32,
+        block: bool,
+    ) -> SysResult<Blockable<u32>> {
+        let index = {
+            let KernelState {
+                objects, processes, ..
+            } = self;
+            let capability = processes
+                .caps(process)
+                .ok_or(Error::NotFound)?
+                .lookup(handle, Rights::WAIT)?;
+            let info = objects.lookup(capability.object())?;
+            if info.kind() != ObjectKind::Notification {
+                return Err(Error::InvalidHandle);
+            }
+            let index = info.object();
+            if index >= MAX_NOTIFICATIONS {
+                return Err(Error::Internal);
+            }
+            index
+        };
+        match self.notifications[index].take(mask) {
+            Ok(bits) => Ok(Blockable::Ready(bits)),
+            Err(Error::WouldBlock) => {
+                if !block {
+                    return Err(Error::WouldBlock);
+                }
+                let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+                if !self.notifications[index].register_waiter(current) {
+                    return Err(Error::Busy);
+                }
+                Ok(Blockable::Blocked)
+            }
+            Err(error) => Err(error),
         }
-        notifications[index].take(mask)
     }
 
     fn wait_child(&mut self, parent: usize, handle: Handle) -> SysResult<u32> {
-        let KernelState {
-            objects, processes, ..
-        } = self;
-        let caps = processes.caps(parent).ok_or(Error::NotFound)?;
-        let capability = caps.lookup(handle, Rights::WAIT)?;
-        let info = objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::Process {
-            return Err(Error::InvalidHandle);
+        match self.wait_child_blockable(parent, handle, false)? {
+            Blockable::Ready(code) => Ok(code),
+            Blockable::Blocked => Err(Error::WouldBlock),
         }
-        let child = info.object();
-        if child >= MAX_PROCESSES {
-            return Err(Error::Internal);
-        }
-        let code = processes.exit_code(child).ok_or(Error::WouldBlock)?;
+    }
+
+    fn wait_child_blockable(
+        &mut self,
+        parent: usize,
+        handle: Handle,
+        block: bool,
+    ) -> SysResult<Blockable<u32>> {
+        let (child, code) = {
+            let KernelState {
+                objects, processes, ..
+            } = self;
+            let caps = processes.caps(parent).ok_or(Error::NotFound)?;
+            let capability = caps.lookup(handle, Rights::WAIT)?;
+            let info = objects.lookup(capability.object())?;
+            if info.kind() != ObjectKind::Process {
+                return Err(Error::InvalidHandle);
+            }
+            let child = info.object();
+            if child >= MAX_PROCESSES {
+                return Err(Error::Internal);
+            }
+            if !processes.active(child) {
+                return Err(Error::NotFound);
+            }
+            (child, processes.exit_code(child))
+        };
+        let code = match code {
+            Some(code) => code,
+            None => {
+                if !block {
+                    return Err(Error::WouldBlock);
+                }
+                let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+                if !self.process_waiters.push(current) {
+                    return Err(Error::Busy);
+                }
+                return Ok(Blockable::Blocked);
+            }
+        };
         if code > 0x7fff_ffff {
             return Err(Error::Overflow);
         }
-        Ok(code)
+        let _ = child;
+        Ok(Blockable::Ready(code))
     }
 
     fn create_shared_memory(&mut self, process: usize, pages: usize) -> SysResult<Handle> {
@@ -649,6 +787,18 @@ pub fn wait_child(parent: usize, handle: Handle) -> SysResult<u32> {
         .wait_child(parent, handle)
 }
 
+pub fn wait_child_blockable(
+    parent: usize,
+    handle: Handle,
+    block: bool,
+) -> SysResult<Blockable<u32>> {
+    let mut kernel = KERNEL.lock();
+    kernel
+        .as_mut()
+        .ok_or(Error::Internal)?
+        .wait_child_blockable(parent, handle, block)
+}
+
 pub fn mark_exited(process: usize, code: u32) -> bool {
     let mut kernel = KERNEL.lock();
     let state = match kernel.as_mut() {
@@ -664,6 +814,9 @@ pub fn mark_exited(process: usize, code: u32) -> bool {
         .unwrap_or(false);
     if !object_alive {
         state.release_process_slot(process);
+    }
+    while let Some(waiter) = state.process_waiters.pop() {
+        let _ = crate::sched::wake_thread(waiter);
     }
     true
 }
@@ -774,12 +927,37 @@ pub fn endpoint_send(process: usize, handle: Handle, message: Message) -> SysRes
         .endpoint_send(process, handle, message)
 }
 
+pub fn endpoint_send_blockable(
+    process: usize,
+    handle: Handle,
+    message: Message,
+    block: bool,
+) -> SysResult<Blockable<()>> {
+    let mut kernel = KERNEL.lock();
+    kernel
+        .as_mut()
+        .ok_or(Error::Internal)?
+        .endpoint_send_blockable(process, handle, message, block)
+}
+
 pub fn endpoint_recv(process: usize, handle: Handle) -> SysResult<ReceivedMessage> {
     let mut kernel = KERNEL.lock();
     kernel
         .as_mut()
         .ok_or(Error::Internal)?
         .endpoint_recv(process, handle)
+}
+
+pub fn endpoint_recv_blockable(
+    process: usize,
+    handle: Handle,
+    block: bool,
+) -> SysResult<Blockable<ReceivedMessage>> {
+    let mut kernel = KERNEL.lock();
+    kernel
+        .as_mut()
+        .ok_or(Error::Internal)?
+        .endpoint_recv_blockable(process, handle, block)
 }
 
 pub fn notification_signal(process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
@@ -796,4 +974,17 @@ pub fn notification_take(process: usize, handle: Handle, mask: u32) -> SysResult
         .as_mut()
         .ok_or(Error::Internal)?
         .notification_take(process, handle, mask)
+}
+
+pub fn notification_take_blockable(
+    process: usize,
+    handle: Handle,
+    mask: u32,
+    block: bool,
+) -> SysResult<Blockable<u32>> {
+    let mut kernel = KERNEL.lock();
+    kernel
+        .as_mut()
+        .ok_or(Error::Internal)?
+        .notification_take_blockable(process, handle, mask, block)
 }

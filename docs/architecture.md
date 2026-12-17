@@ -191,8 +191,11 @@ native serial shell with line editing and initrd child execution. M3.3b2b adds
 arm64 in-place exec with capability preservation and old-tree teardown. M3.2c3a
 adds frame-owned SharedMemory objects, fixed-window create/map syscalls, mapping
 lifetime, shared-window teardown skipping, and a cross-process
-init/shared-child magic test. Blocking IPC, further shared-mapping policy,
-service restart, and process-owned address spaces remain open.
+init/shared-child magic test. M3.2c3b adds block flags on endpoint send/recv,
+notification wait, and process wait, wait-queue registration/wakeup, a
+blocked-syscall trap handoff, runtime retry wrappers, and a notifier test.
+Further shared-mapping policy, service restart, and process-owned address spaces
+remain deferred; M3.5 is the gate before M4a.
 
 ## Multicore model
 
@@ -453,3 +456,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
   transfer, and the serial shell.
 - ADR-0022: in-place `exec` preserving process/capability/thread identity.
 - ADR-0023: frame-owned SharedMemory objects, fixed mappings, and lifetime.
+- ADR-0024: blocking endpoint, notification, and process waits.

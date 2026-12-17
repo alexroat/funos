@@ -259,6 +259,10 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
                         frame_slice[5] as usize,
                     ];
                     if let Some(result) = crate::syscall::try_dispatch(other, args) {
+                        if result == crate::syscall::SYSCALL_BLOCKED {
+                            frame_slice[0] = Error::WouldBlock.as_wire() as u64;
+                            return crate::sched::block_current(frame as usize) as *mut u64;
+                        }
                         frame_slice[0] = result as u64;
                         return frame;
                     }

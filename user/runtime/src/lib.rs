@@ -17,6 +17,12 @@ pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
 pub const SYSCALL_SHARED_CREATE: u64 = 0x19;
 pub const SYSCALL_SHARED_MAP: u64 = 0x1a;
+pub const SYSCALL_NOTIFICATION_CREATE: u64 = 0x20;
+pub const SYSCALL_NOTIFICATION_SIGNAL: u64 = 0x21;
+pub const SYSCALL_NOTIFICATION_WAIT: u64 = 0x22;
+
+/// Syscall flag: block the current thread while the operation would fail.
+pub const FLAG_BLOCK: u64 = 1;
 
 /// Error wire values used by polling loops.
 pub const ERROR_INVALID_ARGUMENT: i64 = -1;
@@ -208,6 +214,74 @@ pub fn endpoint_recv(handle: u32) -> SysResult<Message> {
     decode(value).map(|_| message)
 }
 
+pub fn endpoint_send_blocking(handle: u32, message: &Message) -> SysResult<()> {
+    loop {
+        let value = unsafe {
+            syscall3(
+                SYSCALL_ENDPOINT_SEND,
+                handle as u64,
+                message as *const Message as u64,
+                FLAG_BLOCK,
+            )
+        };
+        match decode(value) {
+            Ok(_) => return Ok(()),
+            Err(ERROR_WOULD_BLOCK) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+pub fn endpoint_recv_blocking(handle: u32) -> SysResult<Message> {
+    loop {
+        let mut message = Message::new(0);
+        let value = unsafe {
+            syscall3(
+                SYSCALL_ENDPOINT_RECV,
+                handle as u64,
+                &mut message as *mut Message as u64,
+                FLAG_BLOCK,
+            )
+        };
+        match decode(value) {
+            Ok(_) => return Ok(message),
+            Err(ERROR_WOULD_BLOCK) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+pub fn notification_create() -> SysResult<u32> {
+    let value = unsafe { syscall3(SYSCALL_NOTIFICATION_CREATE, 0, 0, 0) };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn notification_signal(handle: u32, mask: u32) -> SysResult<()> {
+    let value = unsafe { syscall3(SYSCALL_NOTIFICATION_SIGNAL, handle as u64, mask as u64, 0) };
+    decode(value).map(|_| ())
+}
+
+pub fn notification_wait(handle: u32, mask: u32, blocking: bool) -> SysResult<u32> {
+    loop {
+        let mut bits = 0u32;
+        let flag = if blocking { FLAG_BLOCK } else { 0 };
+        let value = unsafe {
+            syscall4(
+                SYSCALL_NOTIFICATION_WAIT,
+                handle as u64,
+                mask as u64,
+                &mut bits as *mut u32 as u64,
+                flag,
+            )
+        };
+        match decode(value) {
+            Ok(_) => return Ok(bits),
+            Err(ERROR_WOULD_BLOCK) if blocking => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 pub fn spawn(name: &[u8], cap0: u32, cap1: u32) -> SysResult<u32> {
     if name.is_empty() || name.len() > 16 {
         return Err(ERROR_INVALID_ARGUMENT);
@@ -252,6 +326,17 @@ pub fn exec(name: &[u8]) -> SysResult<()> {
 pub fn wait(handle: u32) -> SysResult<u32> {
     let value = unsafe { syscall3(SYSCALL_WAIT, handle as u64, 0, 0) };
     decode(value).map(|value| value as u32)
+}
+
+pub fn wait_blocking(handle: u32) -> SysResult<u32> {
+    loop {
+        let value = unsafe { syscall3(SYSCALL_WAIT, handle as u64, FLAG_BLOCK, 0) };
+        match decode(value) {
+            Ok(code) => return Ok(code as u32),
+            Err(ERROR_WOULD_BLOCK) => continue,
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 pub fn console_read() -> SysResult<u8> {

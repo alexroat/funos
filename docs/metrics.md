@@ -439,6 +439,24 @@ Observed markers (QEMU/TCG, one vCPU):
   smokes plus arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, and
   `exec-smoke`.
 
+## M3.2c3b blocking IPC evidence (2026-12-17)
+
+- Host tests remain 22 ABI + 67 kernel-core (89 total); host wait-queue tests
+  already cover scheduler wake transitions, and the new kernel integration is
+  exercised by user waits.
+- Images: notifier child 4,352 bytes; initrd 43,376 bytes with six entries;
+  init-smoke kernel 164,336 bytes.
+- `make init-smoke` logs `funos-init: notification wait ok` after init blocks
+  in notification wait while the notifier child signals bits 0b101 and exits 7.
+- `make shell-smoke`/`make exec-smoke` pass with blocking endpoint send/recv and
+  blocking process wait. Console service remains nonblocking on endpoints to
+  poll serial input.
+- Blocking is arm64-first; other targets ignore the flag and remain
+  nonblocking. No timeouts/reply ordering yet.
+- `make ci`: exit 0 in 84 s (incremental full run), 89 host tests, all target
+  smokes plus arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, and
+  `exec-smoke`.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

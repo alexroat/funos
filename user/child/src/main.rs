@@ -20,7 +20,7 @@ pub extern "C" fn _start() -> ! {
         None => rt::exit(8),
     };
     loop {
-        match rt::endpoint_send(rt::BOOTSTRAP_CAP0, &message) {
+        match rt::endpoint_send_blocking(rt::BOOTSTRAP_CAP0, &message) {
             Ok(()) => break,
             Err(rt::ERROR_WOULD_BLOCK) => continue,
             Err(_) => {

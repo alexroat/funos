@@ -126,6 +126,17 @@ impl<const Q: usize, const W: usize> Endpoint<Q, W> {
         self.senders.remove(id)
     }
 
+    /// Pop one blocked sender waiter. The kernel wakes it through its scheduler
+    /// after the endpoint lock is released.
+    pub fn pop_sender_waiter(&mut self) -> Option<ThreadId> {
+        self.senders.pop()
+    }
+
+    /// Pop one blocked receiver waiter.
+    pub fn pop_receiver_waiter(&mut self) -> Option<ThreadId> {
+        self.receivers.pop()
+    }
+
     pub fn cancel_receiver(&mut self, id: ThreadId) -> bool {
         self.receivers.remove(id)
     }
@@ -195,6 +206,10 @@ impl<const W: usize> Notification<W> {
 
     pub fn cancel_waiter(&mut self, id: ThreadId) -> bool {
         self.waiters.remove(id)
+    }
+
+    pub fn pop_waiter(&mut self) -> Option<ThreadId> {
+        self.waiters.pop()
     }
 
     pub fn waiters(&self) -> usize {

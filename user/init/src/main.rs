@@ -22,6 +22,9 @@ static SHELL_EXIT: &[u8] = b"funos-init: shell exit=";
 static SHARED_NAME: &[u8] = b"shared";
 static SHARED_OK: &[u8] = b"funos-init: shared memory ok\n";
 static SHARED_FAILED: &[u8] = b"funos-init: shared memory failed\n";
+static NOTIFIER_NAME: &[u8] = b"notifier";
+static NOTIFICATION_OK: &[u8] = b"funos-init: notification wait ok\n";
+static NOTIFICATION_FAILED: &[u8] = b"funos-init: notification wait failed\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -31,7 +34,7 @@ fn send_output(handle: u32, mut bytes: &[u8]) {
             None => return,
         };
         loop {
-            match rt::endpoint_send(handle, &message) {
+            match rt::endpoint_send_blocking(handle, &message) {
                 Ok(()) => break,
                 Err(rt::ERROR_WOULD_BLOCK) => continue,
                 Err(_) => return,
@@ -63,7 +66,7 @@ fn send_decimal(handle: u32, value: u32) {
 
 fn wait_for_exit(handle: u32) -> Option<u32> {
     loop {
-        match rt::wait(handle) {
+        match rt::wait_blocking(handle) {
             Ok(code) => return Some(code),
             Err(rt::ERROR_WOULD_BLOCK) => continue,
             Err(_) => return None,
@@ -129,6 +132,36 @@ pub extern "C" fn _start() -> ! {
         }
     }
     let _ = rt::cap_revoke(child);
+
+    let notification = match rt::notification_create() {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(NOTIFICATION_FAILED);
+            rt::exit(5);
+        }
+    };
+    let notifier = spawn_required(NOTIFIER_NAME, notification, 0);
+    let bits = match rt::notification_wait(notification, 0b101, true) {
+        Ok(bits) => bits,
+        Err(_) => {
+            let _ = rt::write(NOTIFICATION_FAILED);
+            rt::exit(5);
+        }
+    };
+    if bits != 0b101 {
+        let _ = rt::write(NOTIFICATION_FAILED);
+        rt::exit(5);
+    }
+    match wait_for_exit(notifier) {
+        Some(7) => {}
+        _ => {
+            let _ = rt::write(UNEXPECTED);
+            rt::exit(5);
+        }
+    }
+    let _ = rt::cap_revoke(notifier);
+    let _ = rt::cap_revoke(notification);
+    let _ = rt::write(NOTIFICATION_OK);
 
     let output_endpoint = match rt::endpoint_create() {
         Ok(handle) => handle,

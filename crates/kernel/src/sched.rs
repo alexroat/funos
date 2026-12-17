@@ -172,6 +172,36 @@ pub fn set_current_address_space(address_space: usize) -> bool {
     scheduler.set_address_space(current, address_space)
 }
 
+/// Return the currently running thread id.
+#[cfg(feature = "task-smoke")]
+pub fn current_thread() -> Option<ThreadId> {
+    SCHEDULER.lock().current()
+}
+
+/// Wake a blocked thread by id. Kernel object paths call this while holding
+/// their object lock; M3 is single-core and IRQ-disabled in syscall paths.
+#[cfg(feature = "task-smoke")]
+pub fn wake_thread(id: ThreadId) -> bool {
+    SCHEDULER.lock().wake(id)
+}
+
+/// Block the current thread and switch to the next runnable frame. The caller
+/// holds no scheduler lock; the current trap frame remains the blocked
+/// thread's saved context.
+#[cfg(feature = "task-smoke")]
+pub fn block_current(context: usize) -> usize {
+    let mut scheduler = SCHEDULER.lock();
+    let next = match scheduler.block_current_and_switch(context) {
+        Some(id) => id,
+        None => crate::arch::halt_forever(),
+    };
+    activate(&scheduler, next);
+    match scheduler.context(next) {
+        Some(context) => context,
+        None => crate::arch::halt_forever(),
+    }
+}
+
 /// Return the process bound to the currently running thread, if any.
 #[cfg(feature = "task-smoke")]
 pub fn current_process() -> Option<usize> {

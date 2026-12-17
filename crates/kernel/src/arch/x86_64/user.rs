@@ -382,7 +382,7 @@ fn syscall_write(frame: &mut InterruptFrame) {
     frame.rax = length;
 }
 
-fn syscall_dispatch(frame: &mut InterruptFrame) {
+fn syscall_dispatch(frame: &mut InterruptFrame) -> *mut InterruptFrame {
     match frame.rax as u32 {
         SYSCALL_WRITE => syscall_write(frame),
         _ => {
@@ -397,13 +397,19 @@ fn syscall_dispatch(frame: &mut InterruptFrame) {
                     frame.r9 as usize,
                 ];
                 if let Some(result) = crate::syscall::try_dispatch(frame.rax as u32, args) {
+                    if result == crate::syscall::SYSCALL_BLOCKED {
+                        frame.rax = funos_abi::Error::WouldBlock.as_wire() as u64;
+                        return crate::sched::block_current(frame as *mut InterruptFrame as usize)
+                            as *mut InterruptFrame;
+                    }
                     frame.rax = result as u64;
-                    return;
+                    return frame as *mut InterruptFrame;
                 }
             }
             frame.rax = SYSCALL_ERROR;
         }
     }
+    frame as *mut InterruptFrame
 }
 
 /// Rust side of the common x86_64 interrupt stub. The stub saves a full
@@ -435,8 +441,7 @@ pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
                 crate::arch::halt_forever()
             }
         }
-        syscall_dispatch(selected);
-        return frame;
+        return syscall_dispatch(selected);
     }
     if selected.cs & 3 == 3 {
         report_user_exception(selected);

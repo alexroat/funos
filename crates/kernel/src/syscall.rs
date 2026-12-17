@@ -4,7 +4,12 @@
 //! `(number, args[0..6])` and call `try_dispatch`. Legacy M2 write/exit remain
 //! in the architecture-specific handlers; capability syscalls use the native
 //! signed-word result (non-negative success, negative `Error::as_wire()`).
+//! A native syscall that registers the current thread on an object wait queue
+//! returns the kernel-internal `SYSCALL_BLOCKED` sentinel; the architecture
+//! trap handler converts it to `WouldBlock` in the saved user frame and blocks
+//! the thread, so the user runtime retries after a wake.
 
+use crate::process::Blockable;
 use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
     SYSCALL_CONSOLE_READ, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_SEND,
@@ -12,6 +17,23 @@ use funos_abi::{
     SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP, SYSCALL_SPAWN,
     SYSCALL_WAIT,
 };
+
+/// Internal sentinel, never part of the user ABI.
+pub const SYSCALL_BLOCKED: isize = isize::MIN;
+
+/// Blocking waits are arm64-first in M3; other targets preserve nonblocking
+/// syscall semantics while their user IPC stories remain bring-up only.
+fn blocking_requested(flag: usize) -> bool {
+    #[cfg(target_arch = "aarch64")]
+    {
+        flag & 1 != 0
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let _ = flag;
+        false
+    }
+}
 
 fn handle_result(result: SysResult<Handle>) -> isize {
     match result {
@@ -37,7 +59,12 @@ fn endpoint_send(process: usize, args: [usize; 6]) -> isize {
         Some(message) => message,
         None => return Error::InvalidArgument.as_wire(),
     };
-    unit_result(crate::process::endpoint_send(process, handle, message))
+    let block = blocking_requested(args[2]);
+    match crate::process::endpoint_send_blockable(process, handle, message, block) {
+        Ok(Blockable::Ready(())) => 0,
+        Ok(Blockable::Blocked) => SYSCALL_BLOCKED,
+        Err(error) => error.as_wire(),
+    }
 }
 
 fn endpoint_recv(process: usize, args: [usize; 6]) -> isize {
@@ -46,8 +73,10 @@ fn endpoint_recv(process: usize, args: [usize; 6]) -> isize {
     if !crate::arch::validate_user_write_current(pointer, core::mem::size_of::<Message>()) {
         return Error::InvalidAddress.as_wire();
     }
-    let received = match crate::process::endpoint_recv(process, handle) {
-        Ok(received) => received,
+    let block = blocking_requested(args[2]);
+    let received = match crate::process::endpoint_recv_blockable(process, handle, block) {
+        Ok(Blockable::Ready(received)) => received,
+        Ok(Blockable::Blocked) => return SYSCALL_BLOCKED,
         Err(error) => return error.as_wire(),
     };
     let badge = received.sender_badge().value();
@@ -111,8 +140,10 @@ fn console_read() -> isize {
 
 fn wait(process: usize, args: [usize; 6]) -> isize {
     let handle = Handle::from_raw(args[0] as u32);
-    match crate::process::wait_child(process, handle) {
-        Ok(code) => code as isize,
+    let block = blocking_requested(args[1]);
+    match crate::process::wait_child_blockable(process, handle, block) {
+        Ok(Blockable::Ready(code)) => code as isize,
+        Ok(Blockable::Blocked) => SYSCALL_BLOCKED,
         Err(error) => error.as_wire(),
     }
 }
@@ -124,8 +155,10 @@ fn notification_wait(process: usize, args: [usize; 6]) -> isize {
     if !crate::arch::validate_user_write_current(pointer, core::mem::size_of::<u32>()) {
         return Error::InvalidAddress.as_wire();
     }
-    let bits = match crate::process::notification_take(process, handle, mask) {
-        Ok(bits) => bits,
+    let block = blocking_requested(args[3]);
+    let bits = match crate::process::notification_take_blockable(process, handle, mask, block) {
+        Ok(Blockable::Ready(bits)) => bits,
+        Ok(Blockable::Blocked) => return SYSCALL_BLOCKED,
         Err(error) => return error.as_wire(),
     };
     let bytes = bits.to_le_bytes();

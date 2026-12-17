@@ -1,6 +1,8 @@
 # M3 implementation plan
 
-Status: in progress (started 2026-12-17); M3.0 (native ABI and capability-table
+Status: M3 objective complete (2026-12-17); process-owned address spaces, service
+restart, and non-arm64 user loaders are deferred hardening. M3.5 SMP gate
+remains before M4a. Started 2026-12-17; M3.0 (native ABI and capability-table
 model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
 M3.1b2a (thread table / run-queue split), M3.1b2b (thread identity and
 kernel-stack reclaim), M3.2a (native IPC message/capability-space/object
@@ -9,8 +11,8 @@ dispatch), M3.2c1 (kernel endpoint/notification operations and self-test),
 M3.2c2 (user-pointer IPC syscalls and arm64 user IPC smoke), M3.3a (static
 ELF init loading and arm64 initrd), M3.3b1 (user address-space teardown), M3.3b2a (initrd archive, process
 objects, spawn/wait), M3.3b2b (exec), M3.3b3/M3.4a (native runtime, console
-service, serial shell), and M3.2c3a (shared-memory objects/mappings) are
-complete.
+service, serial shell), M3.2c3a (shared-memory objects/mappings), and
+M3.2c3b (blocking endpoint/notification/process waits) are complete.
 Reference target: arm64 QEMU virt; validation order arm64 -> x86_64 -> arm32 ->
 x86_32. All four targets remain buildable and bootable.
 
@@ -109,8 +111,13 @@ board support.
   frame-owned SharedMemory objects, create/map syscalls, fixed shared window,
   mapping lifetime, teardown/exec detachment, and an init/shared-child
   cross-process magic check. See ADR-0023.
-- **M3.2c3b Blocking IPC (next):** blocking endpoint send/recv, notification
-  wait, process wait, timeouts/reply ordering, and expanded user IPC coverage.
+- **M3.2c3b Blocking IPC (complete 2026-12-17):** blocking endpoint send/recv,
+  notification wait, and process wait via wait-queue registration, the
+  blocked-syscall trap spin-off, and runtime retry wrappers. See ADR-0024.
+- **Post-M3 hardening (deferred):** process-owned address spaces, service
+  restart policy, non-arm64 user loaders/console services, timeouts/reply
+  ordering, and a non-polling serial input path. The M3 objective list is
+  complete; M3.5 SMP gate remains before M4a.
 - **M3.3b2c Process-ownership and service hardening:** move address-space
   ownership onto the process, service restart policy, init manifest, and
   non-arm64 user loaders.
@@ -177,3 +184,4 @@ board support.
 - 2026-12-17: M3.3b3/M3.4a native runtime/console service/shell: shared no_std runtime, serial console read, spawn bootstrap capabilities, user-space console service, and scripted shell over serial. `make ci` passed in 95 s with 87 host tests.
 - 2026-12-17: M3.3b2b exec: arm64 exec replaces the current ELF while preserving process/capabilities/thread, resets the user frame, switches root, frees the old address space; `exec-smoke` runs `exec child` from the shell. `make ci` passed in 96 s with 87 host tests.
 - 2026-12-17: M3.2c3a shared-memory objects/mappings: create/map, frame-owned shared pages, cap/mapping lifetime, teardown/exec handling, bootstrap-slot generation reset, and cross-process magic verification. `make ci` passed in 50 s with 89 host tests.
+- 2026-12-17: M3.2c3b blocking IPC: wait-queue registration/wakeup for endpoints, notifications and process wait; trap-frame blocking with WouldBlock retry; runtime blocking wrappers; init notifier test and blocking shell/init waits. `make ci` passed in 84 s with 89 host tests.

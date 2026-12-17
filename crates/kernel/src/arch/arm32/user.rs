@@ -197,6 +197,10 @@ fn syscall_dispatch(frame: &mut [u32]) {
                     frame[5] as usize,
                 ];
                 if let Some(result) = crate::syscall::try_dispatch(other, args) {
+                    if result == crate::syscall::SYSCALL_BLOCKED {
+                        frame[0] = funos_abi::Error::WouldBlock.as_wire() as u32;
+                        return;
+                    }
                     frame[0] = result as u32;
                     return;
                 }

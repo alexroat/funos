@@ -15,8 +15,10 @@ operations and self-test), M3.2c2 (user-pointer IPC syscalls and arm64 user
 IPC smoke), M3.3a (static ELF init and arm64 initrd), M3.3b1 (user
 address-space teardown), M3.3b2a (initrd archive, process objects,
 spawn/wait), M3.3b2b (arm64 exec), M3.3b3/M3.4a (native runtime, console
-service, serial shell), and M3.2c3a (shared-memory objects/mappings) are
-complete. M2.1 (physical frames and SMP-ready
+service, serial shell), M3.2c3a (shared-memory objects/mappings), and M3.2c3b
+(blocking endpoint/notification/process waits) are complete. The M3 objective
+list is complete; process-owned address spaces, service restart, and non-arm64
+user loaders remain deferred hardening. M3.5 remains the gate before M4a. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -324,6 +326,31 @@ start.
   non-arm64 shared mappings, capability transfer over IPC, service restart, and
   process-owned address spaces.
 
+## M3.2c3b: blocking endpoint/notification/process waits (complete 2026-12-17)
+
+- Existing syscalls keep their numbers; the previously unused argument carries
+  a block flag (bit 0): endpoint send/recv arg2, notification wait arg3, wait
+  arg1. `block=0` preserves nonblocking behavior.
+- With `block=1`, a would-block operation registers the current thread on the
+  object's fixed wait queue. Endpoint send wakes one receiver, recv wakes one
+  sender, notification signal wakes all waiters, and process exit wakes all
+  process waiters.
+- The syscall layer returns an internal blocked sentinel. Each trap dispatcher
+  writes `WouldBlock` into the saved user result register, blocks the current
+  thread through the scheduler, and resumes another frame. A wake makes the
+  thread ready; it returns to user with `WouldBlock`, and the runtime retries.
+- The native runtime adds blocking endpoint send/recv, notification wait, and
+  process wait wrappers. Shell endpoint I/O and child waits are blocking; init
+  process/notification waits are blocking. The console service keeps
+  nonblocking endpoint operations so it can still poll serial input.
+- `init-smoke` adds a notifier child that signals bits `0b101` while init blocks
+  in notification wait; init verifies the bits and notifier exit 7. Shell,
+  exec, and all other smokes still pass with blocking waits. Blocking is
+  arm64-first; other targets ignore the block flag and remain nonblocking.
+- Still deferred: timeouts/reply ordering, priority inheritance, process-owned
+  address spaces, service restart, non-arm64 user loaders/console services, and
+  a non-polling serial input path.
+
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
 - arm64 creates a scheduled EL0 user task with a kernel stack and a full
@@ -577,7 +604,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 50 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 89 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 84 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 89 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -594,7 +621,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 | `make task-tlb-smoke` | all four feature images unmap the user stack page, perform a local TLB shootdown, and require a fault in that page |
 | `make task-stress-smoke` | all four feature images run eight user tasks with separate roots (four guard faults, four exits) before idle |
 | `make task-ipc-smoke` | arm64 EL0 endpoint/notification smoke prints `funos-user: ipc ok` and exits 42 |
-| `make init-smoke` | arm64 init supervisor verifies spawn/wait and shared memory, starts console service and shell, and observes the shell prompt |
+| `make init-smoke` | arm64 init supervisor verifies spawn/wait, shared memory, and blocking notification wait, starts console service and shell, and observes the shell prompt |
 | `make shell-smoke` | scripted QEMU input exercises help (with DEL correction), echo, `run child` (exit 7), and exit (shell 42, init 0) |
 | `make exec-smoke` | scripted `exec child` replaces the shell image, keeps capabilities, and reports shell exit 7 / init exit 0 |
 | `make metrics` | five QEMU runs per target for the normal images; see `docs/metrics.md` |
@@ -696,9 +723,11 @@ Observed boot-info evidence per target:
 ## Next step
 
 M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, M3.2c1, M3.2c2, M3.3a,
-M3.3b1, M3.3b2a, M3.3b2b, M3.3b3/M3.4a, and M3.2c3a are complete. M3.2c3b
-blocking IPC is next; process-owned address spaces, service restart, and
-non-arm64 user loaders remain after it.
+M3.3b1, M3.3b2a, M3.3b2b, M3.3b3/M3.4a, M3.2c3a, and M3.2c3b are complete.
+The M3 objective list is complete. Deferred hardening: process-owned address
+spaces, service restart, non-arm64 user loaders/console services, timeouts/
+reply ordering, and a non-polling serial input path. M3.5 remains the gate
+before M4a.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -776,3 +805,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.3b3/M3.4a native runtime/console service/shell: shared no_std runtime, serial console read, spawn bootstrap capabilities, separate console service, and scripted shell over QEMU serial. `make ci` passed in 95 s with 87 host tests.
 - 2026-12-17: M3.3b2b arm64 exec: load a named initrd ELF, reset the user frame, switch address-space root while preserving process/capabilities/thread, and free the old tree; `exec-smoke` runs `exec child` from the shell. `make ci` passed in 96 s with 87 host tests.
 - 2026-12-17: M3.2c3a shared-memory objects/mappings: create/map, frame ownership/lifetime, teardown/exec handling, bootstrap-slot generation reset, and cross-process magic verification. `make ci` passed in 50 s with 89 host tests.
+- 2026-12-17: M3.2c3b blocking endpoint/notification/process waits: wait-queue registration, blocked-syscall trap handoff, runtime retry wrappers, notifier test, and blocking shell/init waits. `make ci` passed in 84 s with 89 host tests.

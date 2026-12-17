@@ -29,7 +29,7 @@ fn send_output(mut bytes: &[u8]) {
             None => return,
         };
         loop {
-            match rt::endpoint_send(rt::BOOTSTRAP_CAP0, &message) {
+            match rt::endpoint_send_blocking(rt::BOOTSTRAP_CAP0, &message) {
                 Ok(()) => break,
                 Err(rt::ERROR_WOULD_BLOCK) => continue,
                 Err(_) => return,
@@ -55,7 +55,7 @@ fn send_decimal(mut value: u32) {
 
 fn read_byte() -> u8 {
     loop {
-        if let Ok(message) = rt::endpoint_recv(rt::BOOTSTRAP_CAP1) {
+        if let Ok(message) = rt::endpoint_recv_blocking(rt::BOOTSTRAP_CAP1) {
             if let Some(byte) = rt::input_byte(&message) {
                 return byte;
             }
@@ -65,7 +65,7 @@ fn read_byte() -> u8 {
 
 fn wait_for_exit(handle: u32) -> u32 {
     loop {
-        match rt::wait(handle) {
+        match rt::wait_blocking(handle) {
             Ok(code) => return code,
             Err(rt::ERROR_WOULD_BLOCK) => continue,
             Err(_) => return 0xffff_ffff,
