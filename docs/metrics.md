@@ -89,9 +89,9 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (62 host tests total including the ABI crate, the M2.5 IPI/refcount
-foundations, the M3.0 handle/error/capability-table tests, and the M3.1a
-object-table tests). The smoke images are 37,732 bytes (x86_32),
+tests (65 host tests total including the ABI crate, the M2.5 IPI/refcount
+foundations, the M3.0 handle/error/capability-table tests, the M3.1a
+object-table tests, and the M3.1b2b generation/reclaim tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -244,6 +244,20 @@ Observed markers (QEMU/TCG, one vCPU):
   remain green.
 - ThreadId generation, dead-slot reclaim, and stack/address-space release are
   M3.1b2b.
+
+## M3.1b2b generation and stack-reclaim evidence (2026-12-17)
+
+- Host tests: 17 ABI and 48 kernel-core tests (65 total). ThreadId carries a
+  generation; reclaim advances it and retires a slot at wrap. Stale id access
+  is rejected and capacity is still configurable (4/16/64).
+- The kernel timer reaper reclaims dead non-current thread slots and frees their
+  kernel stacks after releasing the scheduler lock. The frame allocator uses
+  IrqLock to avoid same-CPU allocator deadlock from the timer path.
+- Clean-tree `make ci`: exit 0 in 120 s. All four normal/panic/user/fault/
+  scheduler/task/guard/badptr/multi/timer/TLB/stress QEMU suites remain green.
+- User address-space root/leaf teardown is not implemented yet; it is M3.3
+  process-loader work. Dead user page tables are still leaked by the current
+  feature-gated smoke paths.
 
 ## Next metrics to add
 

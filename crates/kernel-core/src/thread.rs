@@ -14,12 +14,48 @@ pub const MAX_SCHEDULABLE_THREADS: usize = 64;
 pub const PRIORITY_LEVELS: usize = 8;
 pub const PRIORITY_IDLE: u8 = (PRIORITY_LEVELS - 1) as u8;
 
+/// Internal thread id: low 16 bits are the table slot, high 16 bits are the
+/// object generation. Generation 0 is invalid; slot 0 is a valid scheduler slot
+/// (the handle ABI's slot-0 reservation is separate). Stale ids never resolve
+/// to a reclaimed or reused thread.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ThreadId(pub u16);
+pub struct ThreadId(u32);
 
 impl ThreadId {
+    pub const INVALID: ThreadId = ThreadId(0);
+    pub const SLOT_MASK: u32 = 0x0000_ffff;
+    pub const GENERATION_MASK: u32 = 0xffff_0000;
+
+    pub const fn from_parts(slot: u16, generation: u16) -> Option<ThreadId> {
+        if generation == 0 {
+            None
+        } else {
+            Some(ThreadId(((generation as u32) << 16) | slot as u32))
+        }
+    }
+
+    pub const fn from_raw(raw: u32) -> ThreadId {
+        ThreadId(raw)
+    }
+
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+
+    pub const fn slot(self) -> u16 {
+        (self.0 & Self::SLOT_MASK) as u16
+    }
+
+    pub const fn generation(self) -> u16 {
+        ((self.0 & Self::GENERATION_MASK) >> 16) as u16
+    }
+
     pub const fn index(self) -> usize {
-        self.0 as usize
+        self.slot() as usize
+    }
+
+    pub const fn is_valid(self) -> bool {
+        self.generation() != 0
     }
 }
 
@@ -43,6 +79,7 @@ pub enum ThreadKind {
 #[derive(Clone, Copy)]
 struct Thread {
     state: ThreadState,
+    generation: u16,
     priority: u8,
     kind: ThreadKind,
     /// Architecture-specific saved trap-frame pointer. Opaque to this module.
@@ -55,6 +92,7 @@ struct Thread {
 
 const EMPTY_THREAD: Thread = Thread {
     state: ThreadState::Unused,
+    generation: 1,
     priority: PRIORITY_IDLE,
     kind: ThreadKind::Kernel,
     context: 0,
@@ -63,6 +101,24 @@ const EMPTY_THREAD: Thread = Thread {
     arg: 0,
     address_space: 0,
 };
+
+/// Resources returned when a dead thread slot is reclaimed. The caller owns
+/// releasing the stack and address space through the kernel object layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadResources {
+    stack_top: u64,
+    address_space: usize,
+}
+
+impl ThreadResources {
+    pub const fn stack_top(self) -> u64 {
+        self.stack_top
+    }
+
+    pub const fn address_space(self) -> usize {
+        self.address_space
+    }
+}
 
 /// Thread-control-block storage. `N` is the configured capacity; the current
 /// run-queue bitsets support at most `MAX_SCHEDULABLE_THREADS`.
@@ -86,7 +142,11 @@ impl<const N: usize> ThreadTable<N> {
         let limit = core::cmp::min(N, MAX_SCHEDULABLE_THREADS);
         let mut index = 0usize;
         while index < limit {
-            if self.threads[index].state == ThreadState::Unused {
+            if self.threads[index].state == ThreadState::Unused
+                && self.threads[index].generation != 0
+            {
+                let generation = self.threads[index].generation;
+                let id = ThreadId::from_parts(index as u16, generation)?;
                 let thread = &mut self.threads[index];
                 thread.state = ThreadState::Reserved;
                 thread.priority = priority;
@@ -96,7 +156,7 @@ impl<const N: usize> ThreadTable<N> {
                 thread.entry = 0;
                 thread.arg = 0;
                 thread.address_space = 0;
-                return Some(ThreadId(index as u16));
+                return Some(id);
             }
             index += 1;
         }
@@ -115,7 +175,10 @@ impl<const N: usize> ThreadTable<N> {
         address_space: usize,
     ) -> bool {
         let index = id.index();
-        if index >= N || self.threads[index].state != ThreadState::Reserved {
+        if index >= N
+            || self.threads[index].state != ThreadState::Reserved
+            || self.threads[index].generation != id.generation()
+        {
             return false;
         }
         let thread = &mut self.threads[index];
@@ -201,6 +264,64 @@ impl<const N: usize> ThreadTable<N> {
         }
     }
 
+    /// Reclaim a dead thread slot and return its kernel stack/address-space
+    /// ownership. The slot's generation advances so stale ThreadIds are
+    /// rejected; a generation wrap retires the slot (generation 0).
+    pub fn reclaim(&mut self, id: ThreadId) -> Option<ThreadResources> {
+        let index = id.index();
+        if index >= N {
+            return None;
+        }
+        let thread = &mut self.threads[index];
+        if thread.state != ThreadState::Dead || thread.generation != id.generation() {
+            return None;
+        }
+        let resources = ThreadResources {
+            stack_top: thread.stack_top,
+            address_space: thread.address_space,
+        };
+        thread.state = ThreadState::Unused;
+        thread.generation = match thread.generation.checked_add(1) {
+            Some(next) if next != 0 => next,
+            _ => 0,
+        };
+        thread.priority = PRIORITY_IDLE;
+        thread.kind = ThreadKind::Kernel;
+        thread.context = 0;
+        thread.stack_top = 0;
+        thread.entry = 0;
+        thread.arg = 0;
+        thread.address_space = 0;
+        Some(resources)
+    }
+
+    /// Find the first dead thread other than `excluded` without reclaiming it.
+    pub fn first_dead_excluding(&self, excluded: Option<ThreadId>) -> Option<ThreadId> {
+        for index in 0..N {
+            let thread = &self.threads[index];
+            if thread.state == ThreadState::Dead {
+                if let Some(id) = ThreadId::from_parts(index as u16, thread.generation) {
+                    if Some(id) != excluded {
+                        return Some(id);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Return the current generation-bearing id for a table slot, if live.
+    pub fn id_at(&self, index: usize) -> Option<ThreadId> {
+        if index >= N {
+            return None;
+        }
+        let thread = &self.threads[index];
+        if thread.state == ThreadState::Unused {
+            return None;
+        }
+        ThreadId::from_parts(index as u16, thread.generation)
+    }
+
     pub fn used_threads(&self) -> usize {
         self.threads
             .iter()
@@ -210,7 +331,10 @@ impl<const N: usize> ThreadTable<N> {
 
     fn get(&self, id: ThreadId) -> Option<&Thread> {
         let index = id.index();
-        if index >= N || self.threads[index].state == ThreadState::Unused {
+        if index >= N
+            || self.threads[index].state == ThreadState::Unused
+            || self.threads[index].generation != id.generation()
+        {
             None
         } else {
             Some(&self.threads[index])
@@ -219,7 +343,10 @@ impl<const N: usize> ThreadTable<N> {
 
     fn get_mut(&mut self, id: ThreadId) -> Option<&mut Thread> {
         let index = id.index();
-        if index >= N || self.threads[index].state == ThreadState::Unused {
+        if index >= N
+            || self.threads[index].state == ThreadState::Unused
+            || self.threads[index].generation != id.generation()
+        {
             None
         } else {
             Some(&mut self.threads[index])
@@ -284,9 +411,45 @@ mod tests {
     #[test]
     fn invalid_ids_are_rejected() {
         let mut table = ThreadTable::<4>::new();
-        assert_eq!(table.context(ThreadId(9)), None);
-        assert!(!table.set_context(ThreadId(9), 1));
-        assert!(!table.mark_dead(ThreadId(9)));
-        assert_eq!(table.wake(ThreadId(9)), None);
+        assert_eq!(table.context(ThreadId::INVALID), None);
+        let out_of_range = ThreadId::from_parts(9, 1).unwrap();
+        assert_eq!(table.context(out_of_range), None);
+        assert!(!table.set_context(out_of_range, 1));
+        assert!(!table.mark_dead(out_of_range));
+        assert_eq!(table.wake(out_of_range), None);
+    }
+
+    #[test]
+    fn reclaim_reuses_slot_with_new_generation() {
+        let mut table = ThreadTable::<4>::new();
+        let first = table.reserve(1, ThreadKind::User).unwrap();
+        assert!(table.publish(first, 0x10, 0x9000, 0, 0, 0x4000));
+        assert!(table.mark_dead(first));
+        let resources = table.reclaim(first).unwrap();
+        assert_eq!(resources.stack_top(), 0x9000);
+        assert_eq!(resources.address_space(), 0x4000);
+        assert_eq!(table.state(first), None);
+        let second = table.reserve(1, ThreadKind::Kernel).unwrap();
+        assert_eq!(second.index(), first.index());
+        assert_ne!(second.generation(), first.generation());
+        assert_eq!(table.context(first), None);
+        assert!(!table.mark_dead(first));
+    }
+
+    #[test]
+    fn generation_wrap_retires_slot() {
+        let mut table = ThreadTable::<2>::new();
+        let first = table.reserve(1, ThreadKind::Kernel).unwrap();
+        let second = table.reserve(1, ThreadKind::Kernel).unwrap();
+        assert!(table.mark_dead(first));
+        assert!(table.mark_dead(second));
+        table.threads[0].generation = u16::MAX;
+        let forced = ThreadId::from_parts(0, u16::MAX).unwrap();
+        assert!(table.reclaim(forced).is_some());
+        assert_eq!(table.context(forced), None);
+        assert!(table.reclaim(second).is_some());
+        let reused = table.reserve(1, ThreadKind::Kernel).unwrap();
+        assert_eq!(reused.index(), 1);
+        assert!(table.reserve(1, ThreadKind::Kernel).is_none());
     }
 }

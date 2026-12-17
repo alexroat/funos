@@ -8,7 +8,7 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use funos_kernel_core::alloc::PAGE_SIZE;
-use funos_kernel_core::sched::{SchedulerN, ThreadId, ThreadKind, PRIORITY_IDLE};
+use funos_kernel_core::sched::{SchedulerN, ThreadId, ThreadKind, ThreadResources, PRIORITY_IDLE};
 
 use crate::sync::IrqLock;
 
@@ -17,6 +17,18 @@ const KERNEL_THREADS: usize = 64;
 type KernelScheduler = SchedulerN<KERNEL_THREADS>;
 
 static SCHEDULER: IrqLock<KernelScheduler> = IrqLock::new(SchedulerN::new());
+
+/// Release the kernel-owned resources of a reclaimed thread after it has been
+/// switched out. The user address-space root/leaf teardown is M3.3 process
+/// loader work; kernel stacks are freed here.
+fn release_thread_resources(resources: ThreadResources) {
+    let stack_bytes = (THREAD_STACK_PAGES * PAGE_SIZE) as u64;
+    if resources.stack_top() >= stack_bytes {
+        let base = resources.stack_top() - stack_bytes;
+        crate::memory::free_zeroed_pages(base, THREAD_STACK_PAGES);
+    }
+    let _ = resources.address_space();
+}
 
 #[cfg(feature = "task-smoke")]
 fn activate(scheduler: &KernelScheduler, id: ThreadId) {
@@ -43,7 +55,7 @@ pub fn create_thread(kind: ThreadKind, priority: u8, entry: usize, arg: usize) -
         }
     };
     let stack_top = stack + (THREAD_STACK_PAGES * PAGE_SIZE) as u64;
-    let context = match crate::arch::sched_build_context(id.index(), entry, arg, stack_top) {
+    let context = match crate::arch::sched_build_context(id.raw() as usize, entry, arg, stack_top) {
         Some(context) => context,
         None => {
             SCHEDULER.lock().mark_dead(id);
@@ -167,7 +179,7 @@ pub fn terminate_current(context: usize) -> usize {
 /// The architecture passes the thread id in its first argument register.
 #[no_mangle]
 pub extern "C" fn funos_thread_start(id: usize) -> ! {
-    start_thread(ThreadId(id as u16))
+    start_thread(ThreadId::from_raw(id as u32))
 }
 
 /// First-time trampoline for architectures that do not pass the thread id in a
@@ -217,24 +229,32 @@ pub fn exit_current() -> ! {
 /// Timer preemption hook. `context` is the address of the current thread's
 /// saved trap frame. Returns the trap-frame address of the next thread.
 pub fn on_timer(context: usize) -> usize {
-    let mut scheduler = SCHEDULER.lock();
-    scheduler.tick();
-    #[cfg(feature = "task-tlb-smoke")]
-    if let Some(current) = scheduler.current() {
-        if let Some(root) = scheduler.address_space(current) {
-            crate::tlb_test::after_tick(root);
+    let (next_context, released) = {
+        let mut scheduler = SCHEDULER.lock();
+        let released = scheduler.reclaim_one_dead();
+        scheduler.tick();
+        #[cfg(feature = "task-tlb-smoke")]
+        if let Some(current) = scheduler.current() {
+            if let Some(root) = scheduler.address_space(current) {
+                crate::tlb_test::after_tick(root);
+            }
         }
-    }
-    let next = match scheduler.preempt(context) {
-        Some(id) => id,
-        None => crate::arch::halt_forever(),
+        let next = match scheduler.preempt(context) {
+            Some(id) => id,
+            None => crate::arch::halt_forever(),
+        };
+        #[cfg(feature = "task-smoke")]
+        activate(&scheduler, next);
+        let next_context = match scheduler.context(next) {
+            Some(context) => context,
+            None => crate::arch::halt_forever(),
+        };
+        (next_context, released)
     };
-    #[cfg(feature = "task-smoke")]
-    activate(&scheduler, next);
-    match scheduler.context(next) {
-        Some(context) => context,
-        None => crate::arch::halt_forever(),
+    if let Some(resources) = released {
+        release_thread_resources(resources);
     }
+    next_context
 }
 
 pub fn ticks() -> u64 {

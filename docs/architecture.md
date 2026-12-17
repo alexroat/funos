@@ -141,8 +141,10 @@ a priority. An idle thread always exists, one per CPU once SMP is active. M2.4
 implements the policy in `funos-kernel-core`: `ThreadTable` owns thread metadata,
 `RunQueue` owns per-CPU ready/current/tick state, and the `SchedulerN` facade
 keeps the M2 API. The kernel configures 64 threads; host tests use the 16-thread
-default. There are eight priority levels and trap-frame context switches
-(ADR-0012, ADR-0013). All four
+default. ThreadId is slot+generation, dead non-current slots are reclaimed by a
+timer reaper, and their kernel stacks are returned to the frame allocator; user
+address-space teardown is still M3.3 work. There are eight priority levels and
+trap-frame context switches (ADR-0012, ADR-0013). All four
 targets have feature-gated timer preemption: PIT/PIC on x86, GICv2 plus the
 generic physical timer on ARM. arm64 saves ELR/SPSR/SP_EL0 and FP/SIMD in its
 frame; arm32 saves each SVC-mode thread context on its stack and uses a

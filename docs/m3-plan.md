@@ -2,7 +2,8 @@
 
 Status: in progress (started 2026-12-17); M3.0 (native ABI and capability-table
 model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
-and M3.1b2a (thread table / run-queue split) are complete. Reference target: arm64
+M3.1b2a (thread table / run-queue split), and M3.1b2b (thread identity and
+kernel-stack reclaim) are complete. Reference target: arm64
 QEMU virt; validation order arm64 -> x86_64 -> arm32 -> x86_32. All four targets
 remain buildable and bootable.
 
@@ -47,9 +48,11 @@ board support.
   `ThreadTable<N>` thread metadata from `RunQueue` ready/current/tick state,
   keep a compatible `Scheduler` facade, make capacity const-generic, and use 64
   kernel threads (16 default for host tests).
-- **M3.1b2b Thread identity and reclaim:** add generation-protected thread ids,
-  reclaim dead thread slots, and release stacks/address spaces without stale-id
-  ABA hazards.
+- **M3.1b2b Thread identity and kernel-stack reclaim (complete 2026-12-17):**
+  generation-protected `ThreadId`, dead-slot reclaim with stale-id rejection,
+  revert to the next generation (retire at wrap), IRQ-safe frame allocator, and
+  a timer reaper that frees dead non-current kernel stacks. User address-space
+  root/leaf teardown is deferred to M3.3 process loading.
 - **M3.2 Capabilities and IPC:** per-process capability tables wired to objects;
   endpoints, notifications, shared-memory capabilities, rights/revocation and
   error mapping; inline small messages and shared-memory bulk transfers;
@@ -109,3 +112,4 @@ board support.
 - 2026-12-17: M3.1a global object table: `ObjectId`, `ObjectKind`, `ObjectTable<N>`, generation checks, RefCount ownership, reclaim on last reference, and capability retain/revoke pairing tests. Clean-tree `make ci` passed in 122 s with 50 host tests.
 - 2026-12-17: M3.1b1 explicit blocking and wait queues: immediate block/switch with saved context, fixed FIFO WaitQueue with remove/wake-one/wake-all, and host tests. Clean-tree `make ci` passed in 137 s with 54 host tests.
 - 2026-12-17: M3.1b2a thread table / run-queue split: ThreadTable owns thread metadata, RunQueue owns per-CPU ready/current/tick state, SchedulerN<N> is the facade, kernel uses 64 threads. Clean-tree `make ci` passed in 120 s with 62 host tests.
+- 2026-12-17: M3.1b2b thread identity and stack reclaim: ThreadId slot+generation, generation-wrap retirement, scheduler reclaim, IRQ-safe frame allocator, timer reaper frees dead non-current stacks. Clean-tree `make ci` passed in 120 s with 65 host tests. Address-space teardown remains M3.3.

@@ -6,9 +6,10 @@
 
 use funos_abi::BootInfo;
 use funos_kernel_core::alloc::FrameAllocator;
-use funos_kernel_core::sync::SpinLock;
 
-static FRAME_ALLOCATOR: SpinLock<FrameAllocator> = SpinLock::new(FrameAllocator::new());
+use crate::sync::IrqLock;
+
+static FRAME_ALLOCATOR: IrqLock<FrameAllocator> = IrqLock::new(FrameAllocator::new());
 
 extern "C" {
     static __kernel_start: u8;
@@ -123,4 +124,28 @@ pub fn alloc_zeroed_pages_aligned(count: usize, align_frames: usize) -> Option<u
         core::ptr::write_bytes((address as usize) as *mut u8, 0, bytes);
     }
     Some(address)
+}
+/// Return a contiguous run of zeroed pages to the frame allocator.
+///
+/// The current kernel callers pass the base of a `THREAD_STACK_PAGES` kernel
+/// stack. Frames are freed individually so the run does not need to remain a
+/// single contiguous allocation after teardown.
+#[cfg(all(
+    feature = "sched-smoke",
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64"
+    )
+))]
+pub fn free_zeroed_pages(base: u64, count: usize) {
+    let mut frames = FRAME_ALLOCATOR.lock();
+    let page_size = funos_kernel_core::alloc::PAGE_SIZE as u64;
+    for index in 0..count {
+        let address = base.saturating_add((index as u64).saturating_mul(page_size));
+        if let Some(frame) = funos_kernel_core::alloc::Frame::from_addr(address) {
+            let _ = frames.free_frame(frame);
+        }
+    }
 }

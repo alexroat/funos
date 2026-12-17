@@ -7,8 +7,8 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 
 M0/M1/M2 are complete and **M3 is in progress**: M3.0 (native ABI and
 capability-table model), M3.1a (global object table), M3.1b1 (explicit
-blocking/wait queues), and M3.1b2a (thread table / run-queue split) are
-complete. M2.1 (physical frames and SMP-ready
+blocking/wait queues), M3.1b2a (thread table / run-queue split), and M3.1b2b
+(thread identity and kernel-stack reclaim) are complete. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -70,9 +70,9 @@ start.
   and `wake_one`/`wake_all` mark waiters runnable through the scheduler.
 - Host tests cover immediate switch, saved context, FIFO/bounded queue
   behavior, removal, and wake-one/wake-all ordering.
-- Thread object/run-queue split and configurable capacity are complete in
-  M3.1b2a; generation-protected thread identity and stack/address-space reclaim
-  remain M3.1b2b.
+- Thread object/run-queue split, configurable capacity, generation-protected
+  thread identity, and kernel-stack reclaim are complete in M3.1b2a/M3.1b2b;
+  user address-space teardown remains M3.3.
 
 ## M3.1b2a: thread table / run-queue split (complete 2026-12-17)
 
@@ -85,8 +85,24 @@ start.
   `SchedulerN<64>`. Capacity is const-generic, with u64 ready bitmaps supporting
   up to 64 schedulable threads.
 - Host tests cover priority selection, round-robin, the thread/queue separation,
-  and configurable capacities (4, 16, and 64). ThreadId is still index-only;
-  generation and dead-thread reclaim are M3.1b2b.
+  and configurable capacities (4, 16, and 64). ThreadId generation/reclaim
+  landed in M3.1b2b.
+
+## M3.1b2b: thread identity and kernel-stack reclaim (complete 2026-12-17)
+
+- `ThreadId` is now a 32-bit internal id (16-bit slot + 16-bit generation).
+  Generation 0 is invalid; slot 0 remains a valid scheduler slot because the
+  handle-ABI slot-0 reservation is separate.
+- Reclaiming a dead thread advances the slot generation, so stale ThreadIds do
+  not resolve to reused threads; generation wrap retires the slot. Tests cover
+  stale-id rejection, slot reuse, and wrap retirement.
+- The timer reaper reclaims one dead, non-current thread per tick and frees its
+  kernel stack after the scheduler lock is dropped. The frame allocator is now
+  an IrqLock so reaping from the timer path cannot deadlock against a thread
+  holding the allocator.
+- The kernel first-run trampoline now carries the raw generation-bearing id.
+- User address-space root/leaf teardown is intentionally not claimed here; it
+  is part of M3.3 process loading/teardown.
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -341,7 +357,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 120 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 62 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 120 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 65 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -455,10 +471,11 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-M3.0, M3.1a, M3.1b1, and M3.1b2a are complete. M3.1b2b is next:
-generation-protected thread ids, dead-thread slot reclaim, and stack/address-space
-release without stale-id ABA. Then M3.2 capability/IPC, M3.3 init/initrd/ELF,
-and M3.4 native shell over serial.
+M3.0, M3.1a, M3.1b1, M3.1b2a, and M3.1b2b are complete. M3.2 is next:
+wire per-process capability tables to object references, add endpoints,
+notifications and shared-memory IPC, and replace the M2 syscall stubs with the
+native capability ABI. User address-space teardown lands with M3.3 process
+loading. Then M3.3 init/initrd/ELF and M3.4 native shell over serial.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -525,3 +542,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.1a global object table: ObjectId/ObjectKind/ObjectTable with generation-protected slots, RefCount ownership, last-reference reclaim, and capability reference pairing. Clean-tree `make ci` passed in 122 s with 50 host tests.
 - 2026-12-17: M3.1b1 explicit blocking and wait queues: immediate block/switch with saved context, fixed FIFO WaitQueue with remove/wake-one/wake-all, and host tests. Clean-tree `make ci` passed in 137 s with 54 host tests.
 - 2026-12-17: M3.1b2a thread table / run-queue split: ThreadTable metadata, RunQueue per-CPU state, SchedulerN facade, 64-thread kernel configuration. Clean-tree `make ci` passed in 120 s with 62 host tests.
+- 2026-12-17: M3.1b2b thread identity and kernel-stack reclaim: generation-protected ThreadId, dead-slot reclaim, generation-wrap retirement, IRQ-safe frame allocator, timer reaper for non-current thread stacks. Clean-tree `make ci` passed in 120 s with 65 host tests. User address-space teardown remains M3.3.

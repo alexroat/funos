@@ -8,7 +8,7 @@
 
 use crate::sched::{Scheduler, ThreadId};
 
-const EMPTY_WAITER: ThreadId = ThreadId(u16::MAX);
+const EMPTY_WAITER: ThreadId = ThreadId::INVALID;
 
 /// A FIFO wait queue with no heap allocation. `N` waiters is a fixed policy
 /// choice per object, not an ABI constant.
@@ -45,7 +45,7 @@ impl<const N: usize> WaitQueue<N> {
 
     /// Append a waiter. Rejects duplicates and a full queue.
     pub fn push(&mut self, id: ThreadId) -> bool {
-        if self.len == N || self.contains(id) {
+        if !id.is_valid() || self.len == N || self.contains(id) {
             return false;
         }
         let index = (self.head + self.len) % N;
@@ -122,6 +122,10 @@ mod tests {
         id
     }
 
+    fn id(slot: u16) -> ThreadId {
+        ThreadId::from_parts(slot, 1).unwrap()
+    }
+
     fn idle(scheduler: &mut Scheduler) -> ThreadId {
         let id = scheduler.reserve(7, ThreadKind::Idle).unwrap();
         assert!(scheduler.publish(id, 0x99, 0, 0, 0, 0));
@@ -132,15 +136,15 @@ mod tests {
     #[test]
     fn queue_is_fifo_unique_and_bounded() {
         let mut queue = WaitQueue::<3>::new();
-        let a = ThreadId(1);
-        let b = ThreadId(2);
-        let c = ThreadId(3);
+        let a = id(1);
+        let b = id(2);
+        let c = id(3);
         assert!(queue.push(a));
         assert!(!queue.push(a));
         assert!(queue.push(b));
         assert!(queue.push(c));
         assert!(queue.is_full());
-        assert!(!queue.push(ThreadId(4)));
+        assert!(!queue.push(id(4)));
         assert_eq!(queue.len(), 3);
         assert_eq!(queue.pop(), Some(a));
         assert_eq!(queue.pop(), Some(b));
@@ -151,9 +155,9 @@ mod tests {
     #[test]
     fn remove_preserves_order() {
         let mut queue = WaitQueue::<4>::new();
-        let a = ThreadId(1);
-        let b = ThreadId(2);
-        let c = ThreadId(3);
+        let a = id(1);
+        let b = id(2);
+        let c = id(3);
         assert!(queue.push(a));
         assert!(queue.push(b));
         assert!(queue.push(c));

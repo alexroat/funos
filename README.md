@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 complete; M3 in progress (M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, and M3.1b2a thread table/run-queue split complete).**
+**Current status: M0/M1/M2 complete; M3 in progress (M3.0-M3.1b2b complete: native ABI/capability model, object table, blocking/wait queues, thread table/run-queue split, generation-protected thread ids and stack reclaim).**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -123,7 +123,10 @@ console is the way to observe a boot.
   context, plus a fixed-capacity FIFO wait queue with remove/wake-one/wake-all.
 - M3.1b2a thread table / run-queue split: thread metadata is separate from
   per-CPU ready/current/tick state; capacity is const-generic and the kernel
-  uses 64 threads. Generation/reclaim and endpoints are next.
+  uses 64 threads.
+- M3.1b2b generation and stack reclaim: 32-bit slot+generation ThreadIds,
+  dead-slot reclaim with wrap retirement, and timer-driven kernel-stack release.
+  Capability/endpoints are next; user address-space teardown is M3.3.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault

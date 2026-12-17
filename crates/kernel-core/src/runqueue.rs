@@ -100,7 +100,7 @@ impl RunQueue {
         Some(next)
     }
 
-    fn pick_next_ready<const N: usize>(&mut self, _threads: &ThreadTable<N>) -> Option<ThreadId> {
+    fn pick_next_ready<const N: usize>(&mut self, threads: &ThreadTable<N>) -> Option<ThreadId> {
         let width = core::cmp::min(N, MAX_SCHEDULABLE_THREADS);
         if width == 0 {
             return None;
@@ -117,7 +117,7 @@ impl RunQueue {
                 };
                 self.ready[priority] &= !(1u64 << selected);
                 self.rr_cursor[priority] = ((selected + 1) % width) as u8;
-                return Some(ThreadId(selected as u16));
+                return threads.id_at(selected);
             }
         }
         None

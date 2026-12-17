@@ -11,8 +11,8 @@ use crate::runqueue::RunQueue;
 use crate::thread::ThreadTable;
 
 pub use crate::thread::{
-    ThreadId, ThreadKind, ThreadState, MAX_SCHEDULABLE_THREADS, MAX_THREADS, PRIORITY_IDLE,
-    PRIORITY_LEVELS,
+    ThreadId, ThreadKind, ThreadResources, ThreadState, MAX_SCHEDULABLE_THREADS, MAX_THREADS,
+    PRIORITY_IDLE, PRIORITY_LEVELS,
 };
 
 /// A configured thread table plus one CPU's run queue.
@@ -172,6 +172,28 @@ impl<const N: usize> SchedulerN<N> {
         }
     }
 
+    /// Reclaim a dead thread that is no longer current or idle.
+    pub fn reclaim(&mut self, id: ThreadId) -> Option<ThreadResources> {
+        if self.runqueue.current() == Some(id) || self.runqueue.idle() == Some(id) {
+            return None;
+        }
+        let resources = self.threads.reclaim(id)?;
+        self.runqueue.remove_ready(id);
+        Some(resources)
+    }
+
+    /// Reclaim one dead thread that is not current, for the kernel reaper.
+    pub fn reclaim_one_dead(&mut self) -> Option<ThreadResources> {
+        let current = self.runqueue.current();
+        let id = self.threads.first_dead_excluding(current)?;
+        if self.runqueue.idle() == Some(id) {
+            return None;
+        }
+        let resources = self.threads.reclaim(id)?;
+        self.runqueue.remove_ready(id);
+        Some(resources)
+    }
+
     pub fn used_threads(&self) -> usize {
         self.threads.used_threads()
     }
@@ -294,6 +316,23 @@ mod tests {
         }
         assert!(scheduler.reserve(1, ThreadKind::Kernel).is_none());
     }
+    #[test]
+    fn reclaim_reuses_dead_slot_with_generation() {
+        let mut scheduler = Scheduler::new();
+        let worker = ready(&mut scheduler, 1, 0x10);
+        let idle = idle(&mut scheduler);
+        assert_eq!(scheduler.start(), Some(worker));
+        assert!(scheduler.mark_dead(worker));
+        assert!(scheduler.reclaim(worker).is_none());
+        assert_eq!(scheduler.preempt(0x11), Some(idle));
+        let resources = scheduler.reclaim_one_dead().unwrap();
+        assert_eq!(resources.stack_top(), 0);
+        let reused = scheduler.reserve(1, ThreadKind::Kernel).unwrap();
+        assert_eq!(reused.index(), worker.index());
+        assert_ne!(reused.generation(), worker.generation());
+        assert_eq!(scheduler.state(worker), None);
+    }
+
     #[test]
     fn capacity_is_configurable() {
         let mut scheduler = SchedulerN::<64>::new();
