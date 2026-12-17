@@ -48,8 +48,8 @@ pub use arm32::serial_try_read_byte;
 pub use arm32::vm_teardown_self_test;
 #[cfg(target_arch = "arm")]
 pub use arm32::{
-    halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
-    serial_putc,
+    cpu_hardware_id, halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory,
+    serial_init, serial_putc,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::load_user_image;
@@ -89,12 +89,14 @@ pub use arm64::sched::{
 };
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::serial_try_read_byte;
+#[cfg(target_arch = "aarch64")]
+pub use arm64::start_secondary_cpus;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::vm_teardown_self_test;
 #[cfg(target_arch = "aarch64")]
 pub use arm64::{
-    halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
-    serial_putc,
+    cpu_hardware_id, halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory,
+    serial_init, serial_putc,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub(crate) use x86_32::mmu::destroy_user_address_space;
@@ -130,8 +132,8 @@ pub use x86_32::serial_try_read_byte;
 pub use x86_32::vm_teardown_self_test;
 #[cfg(target_arch = "x86")]
 pub use x86_32::{
-    halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
-    serial_putc,
+    cpu_hardware_id, halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory,
+    serial_init, serial_putc,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::destroy_user_address_space;
@@ -167,8 +169,8 @@ pub use x86_64::serial_try_read_byte;
 pub use x86_64::vm_teardown_self_test;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
-    halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory, serial_init,
-    serial_putc,
+    cpu_hardware_id, halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory,
+    serial_init, serial_putc,
 };
 
 #[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
@@ -180,3 +182,6 @@ pub fn load_user_image(_bytes: &[u8]) -> Option<(usize, u64)> {
 pub(crate) fn map_user_shared_pages_current(_frames: &[u64], _writable: bool) -> bool {
     false
 }
+
+#[cfg(not(target_arch = "aarch64"))]
+pub fn start_secondary_cpus(_info: &funos_abi::BootInfo) {}

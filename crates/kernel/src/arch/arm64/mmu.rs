@@ -523,6 +523,17 @@ pub fn enable_kernel_wx(info: &BootInfo) {
     crate::console::print(format_args!("funos: mmu=wx\n"));
 }
 
+/// Enable stage-1 translation on a secondary CPU using the boot CPU's shared
+/// W^X kernel root. The AP must already have a valid kernel stack.
+pub fn enable_secondary_cpu() {
+    let root = KERNEL_ROOT.load(Ordering::Acquire);
+    if root == 0 {
+        crate::arch::halt_forever();
+    }
+    let ips = physical_address_limit();
+    enable_mmu(root, ips);
+}
+
 /// A private user address space. TTBR0 keeps the supervisor kernel mappings
 /// and adds a private user subtree in L0 entry 2.
 #[cfg(feature = "user-smoke")]

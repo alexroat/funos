@@ -475,6 +475,21 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make ci`: exit 0 in 102 s (incremental full run), 90 host tests, all target
   smokes including the 2/4-vCPU `smp-smoke` matrix.
 
+## M3.5b AP bring-up evidence (2026-12-17)
+
+- Host tests remain 23 ABI + 67 kernel-core (90 total).
+- Images: arm64 normal kernel 102,896 bytes and init-smoke kernel 168,432 bytes;
+  four secondary stacks add 64 KiB of BSS.
+- `make ap-smoke` boots arm64 with `-smp 2` and `-smp 4`; CPU1..3 print
+  `funos: cpu N online`, and the boot CPU prints `funos: smp online=2/4 boot=0`.
+- `make ap-init-smoke` runs initrd + shared memory + notification + console +
+  shell with two vCPUs while CPU1 is online.
+- Non-arm64 targets still report `smp online=1` with `-smp 2/4`; their AP
+  bring-up is M3.5d/M3.5e. Per-CPU timer/GIC, scheduler, IPIs, and TLB
+  shootdown are still open.
+- `make ci`: exit 0 in 77 s (incremental full run), 90 host tests, and all
+  target smokes including the AP online checks.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

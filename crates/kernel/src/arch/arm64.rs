@@ -6,7 +6,7 @@
 
 use core::arch::asm;
 
-use funos_abi::Arch;
+use funos_abi::{Arch, CpuStartMethod};
 
 pub(crate) mod mmu;
 #[cfg(feature = "sched-smoke")]
@@ -47,6 +47,82 @@ _start:
 "#
 );
 
+core::arch::global_asm!(
+    r#"
+.section .bss, "aw", @nobits
+.balign 4096
+.global funos_secondary_stacks
+funos_secondary_stacks:
+    .skip 16384 * 4
+
+.section .text, "ax"
+.balign 4
+.global arm64_secondary_entry
+.type arm64_secondary_entry, %function
+arm64_secondary_entry:
+    msr daifset, #0xf
+    msr spsel, #1
+    mov x19, x0
+    ldr x1, =funos_secondary_stacks
+    add x2, x19, #1
+    lsl x2, x2, #14
+    add x3, x1, x2
+    mov sp, x3
+    mrs x1, cpacr_el1
+    orr x1, x1, #(3 << 20)
+    msr cpacr_el1, x1
+    isb
+    mov x0, x19
+    bl funos_secondary_entry
+1:
+    wfe
+    b 1b
+.size arm64_secondary_entry, . - arm64_secondary_entry
+
+.balign 4
+.global arm64_psci_call
+.type arm64_psci_call, %function
+arm64_psci_call:
+    hvc #0
+    ret
+.size arm64_psci_call, . - arm64_psci_call
+"#
+);
+
+extern "C" {
+    fn arm64_secondary_entry();
+    fn arm64_psci_call(function: u64, arg0: u64, arg1: u64, arg2: u64) -> i64;
+}
+
+const PSCI_CPU_ON_64: u64 = 0xC400_0003;
+
+fn psci_cpu_on(target: u64, entry: u64, context: u64) -> i64 {
+    // SAFETY: QEMU virt advertises the HVC PSCI conduit in its DTB. The target
+    // CPU and entry are identity-mapped physical addresses.
+    unsafe {
+        core::arch::asm!("dsb ish", options(nostack, preserves_flags));
+        arm64_psci_call(PSCI_CPU_ON_64, target, entry, context)
+    }
+}
+
+/// Rust entry for a PSCI-started secondary CPU. The assembly trampoline has
+/// already selected a per-CPU stack, enabled FP/SIMD, and passed the CPU index.
+#[no_mangle]
+pub extern "C" fn funos_secondary_entry(index: usize) -> ! {
+    mmu::enable_secondary_cpu();
+    #[cfg(feature = "user-smoke")]
+    user::install_vectors();
+    crate::console::print(format_args!("funos: cpu {} online\n", index));
+    let _ = crate::percpu::mark_online(index);
+    loop {
+        // SAFETY: WFE is the architectural low-power wait instruction. Local
+        // interrupts remain masked on the secondary CPU in this increment.
+        unsafe {
+            core::arch::asm!("wfe", options(nomem, nostack, preserves_flags));
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn funos_boot(dtb: u64) -> ! {
     super::arm_serial::serial_init();
@@ -67,6 +143,54 @@ pub extern "C" fn funos_boot(dtb: u64) -> ! {
 /// Replace the MMU-off boot view with the W^X kernel mapping.
 pub fn protect_kernel_memory(info: &funos_abi::BootInfo) {
     mmu::enable_kernel_wx(info);
+}
+
+/// Hardware CPU identity exposed by the ARM MPIDR affinity-0 field for the
+/// four-CPU QEMU virt topology.
+pub fn cpu_hardware_id() -> u64 {
+    let mpidr: u64;
+    // SAFETY: MPIDR_EL1 is a read-only EL1 identification register.
+    unsafe {
+        asm!(
+            "mrs {0}, mpidr_el1",
+            out(reg) mpidr,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    mpidr & 0xff
+}
+
+/// Start application processors after the boot CPU has installed the shared
+/// kernel page tables. APs mark themselves online and park in WFE for M3.5b.
+pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+    if info.cpu_start != CpuStartMethod::Psci {
+        return;
+    }
+    let boot_index = crate::percpu::boot_index();
+    let boot_id = cpu_hardware_id();
+    let entry = arm64_secondary_entry as unsafe extern "C" fn() as usize as u64;
+    let mut expected = crate::percpu::online_count();
+    let mut index = 0usize;
+    while index < info.cpus().len() {
+        let cpu = info.cpus()[index];
+        if index != boot_index && cpu.hardware_id != boot_id && index < funos_abi::MAX_CPUS {
+            let result = psci_cpu_on(cpu.hardware_id, entry, index as u64);
+            if result == 0 {
+                expected += 1;
+            } else {
+                crate::console::print(format_args!(
+                    "funos: cpu {} start failed ret={}\n",
+                    index, result
+                ));
+            }
+        }
+        index += 1;
+    }
+    // Wait for every successfully started AP to report itself online. A
+    // broken trampoline fails the smoke timeout rather than racing markers.
+    while crate::percpu::online_count() < expected {
+        core::hint::spin_loop();
+    }
 }
 
 /// M2.3 feature-gated user-mode smoke path. Called after boot OK.

@@ -152,3 +152,10 @@ pub fn vm_teardown_self_test() -> bool {
 
 #[cfg(feature = "task-smoke")]
 pub use super::x86_serial::serial_try_read_byte;
+
+pub fn cpu_hardware_id() -> u64 {
+    // SAFETY: CPUID leaf 1 is available on the target CPUs; the initial APIC
+    // id is in EBX[31:24].
+    let id = unsafe { core::arch::x86::__cpuid(1) }.ebx;
+    ((id >> 24) & 0xff) as u64
+}

@@ -197,7 +197,10 @@ blocked-syscall trap handoff, runtime retry wrappers, and a notifier test.
 Further shared-mapping policy, service restart, and process-owned address spaces
 remain deferred. M3.5a adds BootInfo CPU topology/start-method discovery from
 FDT `/cpus` and ACPI MADT, custom-DTB CPU nodes, and a 2/4-vCPU QEMU smoke
-matrix; secondary CPUs are not started yet. M3.5 remains the gate before M4a.
+matrix. M3.5b adds per-CPU online state, arm64 secondary stacks/trampoline,
+HVC PSCI `CPU_ON`, shared-root MMU enable on APs, and boot-time online
+verification; APs park in WFE. Per-CPU scheduler/timer, IPIs, TLB shootdown,
+and x86/arm32 AP bring-up remain. M3.5 remains the gate before M4a.
 
 ## Multicore model
 
@@ -460,3 +463,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0023: frame-owned SharedMemory objects, fixed mappings, and lifetime.
 - ADR-0024: blocking endpoint, notification, and process waits.
 - ADR-0025: CPU topology discovery and the QEMU SMP smoke matrix.
+- ADR-0026: per-CPU online state and arm64 PSCI AP bring-up.

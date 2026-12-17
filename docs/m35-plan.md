@@ -17,10 +17,12 @@ kernel lock; `-smp 1` still passes.
   CPU list/start method, FDT `/cpus` and ACPI MADT parsing, custom arm64 DTB
   CPU nodes, `--smp` runner option, and 2/4-vCPU boot checks on all four
   targets. See ADR-0025.
-- **M3.5b Per-CPU boot state and arm64 AP bring-up (next):** per-CPU id/stack/
-  vector/timer foundations, PSCI `CPU_ON`, secondary idle loop/online marker.
-- **M3.5c Per-CPU scheduler and current-thread state:** per-CPU run queues,
-  reschedule IPI, idle/migration policy, `-smp 1/2/4` user-task stress.
+- **M3.5b Per-CPU online state and arm64 AP bring-up (complete 2026-12-17):**
+  boot-index matching, per-CPU online bitmask, four secondary stacks, HVC PSCI
+  `CPU_ON`, AP MMU enable, online markers, and AP idle parking. See ADR-0026.
+- **M3.5c Per-CPU timer/GIC, scheduler, and current-thread state (next):**
+  per-CPU run queues, per-CPU timer/GIC setup, reschedule IPI,
+  idle/migration policy, and `-smp 1/2/4` user-task stress.
 - **M3.5d x86_64 AP bring-up:** INIT/SIPI, LAPIC timer/IPI, per-CPU state.
 - **M3.5e arm32/x86_32 AP bring-up and per-CPU timer/scheduler.**
 - **M3.5f Cross-core TLB shootdown, IPC/wakeup migration, and concurrency
@@ -32,3 +34,8 @@ kernel lock; `-smp 1` still passes.
 - M3.5a: `make smp-smoke` passes `-smp 2` and `-smp 4` on x86_32, x86_64,
   arm32, and arm64; `make ci` includes it and passed in 102 s with 90 host
   tests.
+- M3.5b: `make ap-smoke` brings CPU1..3 online on arm64 with `-smp 2/4`;
+  `make ap-init-smoke` runs init/shared-memory/notification/shell with two
+  vCPUs and requires `funos: smp online=2`. APs park in WFE; no per-CPU
+  scheduler/timer/IPI yet. `make ci` passed in 77 s with 90 host tests on the
+  M3.5b code.

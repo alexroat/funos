@@ -140,3 +140,16 @@ pub fn vm_teardown_self_test() -> bool {
 
 #[cfg(feature = "task-smoke")]
 pub use super::arm_serial::serial_try_read_byte;
+
+pub fn cpu_hardware_id() -> u64 {
+    let mpidr: u32;
+    // SAFETY: MPIDR is a read-only ARMv7 identification register.
+    unsafe {
+        core::arch::asm!(
+            "mrc p15, 0, {0}, c0, c0, 5",
+            out(reg) mpidr,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    (mpidr & 0xff) as u64
+}

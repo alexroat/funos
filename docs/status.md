@@ -10,10 +10,12 @@ handle/error/object ABI, capability tables, endpoints, notifications, shared
 memory, blocking waits, initrd/static ELF loading, spawn/exec/wait, a minimal
 native runtime, a separate user-space console service, and a native serial
 shell. **M3.5 SMP gate is in progress**: M3.5a (CPU topology discovery and the
-2/4-vCPU QEMU matrix) is complete. Secondary vCPUs are still firmware-halted;
-AP bring-up, per-CPU scheduler/timer/stacks, cross-core IPC and wakeups, TLB
-shootdown, concurrency hardening, and SMP stress are M3.5b-M3.5g. M4a is
-blocked until the gate is green.
+2/4-vCPU QEMU matrix) and M3.5b (per-CPU online state and arm64 PSCI AP
+bring-up) are complete. On arm64, CPU1..3 execute the kernel trampoline,
+enable the shared kernel mapping, report online, and park in WFE. Per-CPU
+scheduler/timer/GIC, x86/arm32 AP bring-up, cross-core IPI/TLB shootdown,
+concurrency hardening, and SMP stress remain M3.5c-M3.5g. M4a is blocked until
+the gate is green.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -39,8 +41,32 @@ is green.
   does not add them to an externally supplied DTB.
 - `tools/qemu.py --smp N` plus `make smp-smoke` boot each target with 2 and 4
   vCPUs and require `funos: cpus=2/4` and the last CPU hardware id.
-- Secondary vCPUs are not executing kernel code yet; AP bring-up, per-CPU
-  state/scheduler/timer, IPIs, TLB shootdown, and SMP stress are next.
+- At M3.5a, secondary vCPUs were not executing kernel code; M3.5b now brings
+  arm64 APs online. Per-CPU scheduler/timer, IPIs, TLB shootdown, and SMP stress
+  remain next.
+
+## M3.5b: per-CPU online state and arm64 AP bring-up (complete 2026-12-17)
+
+- `percpu` tracks an atomic online bitmask and boot CPU index. Early boot
+  matches the executing CPU's hardware id (MPIDR affinity-0 on ARM, initial APIC
+  id on x86) to BootInfo; each CPU has a hardware-id accessor on all targets.
+- The arm64 secondary trampoline uses four 16 KiB BSS stacks, enables FP/SIMD,
+  and calls the Rust secondary entry with the PSCI context id (BootInfo CPU
+  index). PSCI `CPU_ON` uses the QEMU-virt HVC conduit and function id
+  `0xc4000003`.
+- The AP enables stage-1 translation with the boot CPU's shared `KERNEL_ROOT`
+  (without rebuilding page tables), installs vectors on user-smoke builds,
+  prints `funos: cpu N online`, marks its online bit, and parks in WFE.
+- The boot CPU starts APs after boot OK, waits for all successful `CPU_ON`
+  targets to report online, and prints
+  `funos: smp online=N boot=<boot-index>`. Failed CPU_ON calls report the PSCI
+  return code.
+- `make ap-smoke` verifies CPU1..3 online with 2/4 vCPU; `make ap-init-smoke`
+  runs the initrd/shared-memory/notification/shell stack with two vCPUs while
+  APs are online. Other targets keep booting with only CPU0 online; their AP
+  bring-up is M3.5d/M3.5e.
+- Still missing: per-CPU GIC/timer/vector setup in normal builds, per-CPU
+  scheduler/current-thread state, IPIs, TLB shootdown, and cross-core stress.
 
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
@@ -609,9 +635,11 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 102 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 90 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 77 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 90 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, arm64 `ap-smoke`/`ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
+| `make ap-smoke` | arm64 CPU1..3 execute the PSCI trampoline, print `funos: cpu N online`, and the boot CPU prints `funos: smp online=2/4 boot=0` |
+| `make ap-init-smoke` | arm64 initrd/console/shell run with two vCPUs while CPU1 is online; all init/shell markers still pass |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
 | `make size-check` | 28,996 / 33,328 / 98,628 / 94,704 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
@@ -813,3 +841,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.2c3a shared-memory objects/mappings: create/map, frame ownership/lifetime, teardown/exec handling, bootstrap-slot generation reset, and cross-process magic verification. `make ci` passed in 50 s with 89 host tests.
 - 2026-12-17: M3.2c3b blocking endpoint/notification/process waits: wait-queue registration, blocked-syscall trap handoff, runtime retry wrappers, notifier test, and blocking shell/init waits. `make ci` passed in 84 s with 89 host tests.
 - 2026-12-17: M3.5a CPU topology and SMP smoke: BootInfo CPU list/start method, FDT `/cpus` and ACPI MADT parsing, custom-DTB CPU nodes, `--smp` runner support, and 2/4-vCPU boot checks on all four targets. `make ci` passed in 102 s with 90 host tests.
+- 2026-12-17: M3.5b per-CPU online state and arm64 PSCI AP bring-up: online bitmask/boot index, secondary stacks and trampoline, HVC CPU_ON, shared-root MMU enable, online markers, and AP-init integration. `make ci` passed in 77 s with 90 host tests.

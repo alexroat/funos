@@ -28,6 +28,7 @@ mod console;
 #[cfg(feature = "task-smoke")]
 mod initrd;
 mod memory;
+mod percpu;
 mod platform;
 #[cfg(feature = "task-smoke")]
 mod process;
@@ -142,8 +143,15 @@ fn kernel_main(info: BootInfo) -> ! {
         target_arch = "aarch64"
     ))]
     arch::protect_kernel_memory(&info);
+    percpu::init(&info);
 
     console::print(format_args!("funos: boot OK\n"));
+    arch::start_secondary_cpus(&info);
+    console::print(format_args!(
+        "funos: smp online={} boot={}\n",
+        percpu::online_count(),
+        percpu::boot_index()
+    ));
 
     #[cfg(feature = "task-smoke")]
     {
