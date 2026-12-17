@@ -4,6 +4,8 @@
 //! entry points in this module touch raw bootloader pointers, and they are
 //! `unsafe` to make the boot contract explicit at the call site.
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+mod acpi;
 #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
 mod fdt;
 #[cfg(target_arch = "x86")]

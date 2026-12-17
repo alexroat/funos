@@ -15,6 +15,7 @@ const START_INFO_VERSION: u64 = 4;
 const START_INFO_NR_MODULES: u64 = 12;
 const START_INFO_MODLIST: u64 = 16;
 const START_INFO_CMDLINE: u64 = 24;
+const START_INFO_RSDP: u64 = 32;
 const START_INFO_MEMMAP: u64 = 40;
 const START_INFO_MEMMAP_ENTRIES: u64 = 48;
 
@@ -76,6 +77,16 @@ pub unsafe fn parse(start_info: u64) -> BootInfo {
             info.push_module(BootModule::new(start, size));
         }
         i += 1;
+    }
+
+    // SAFETY: RSDP pointer is part of start_info; the ACPI parser validates
+    // its signature and checksum and falls back to the low-memory scan.
+    let rsdp = unsafe { read_u64(start_info + START_INFO_RSDP) };
+    if rsdp != 0 && unsafe { super::acpi::parse_rsdp(rsdp, &mut info) } {
+        // CPU topology populated from MADT.
+    } else {
+        // SAFETY: the legacy RSDP window is identity-mapped at boot.
+        let _ = unsafe { super::acpi::scan_low_rsdp(&mut info) };
     }
 
     // SAFETY: command-line pointer is part of start_info and points to a

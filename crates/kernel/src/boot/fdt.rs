@@ -4,7 +4,9 @@
 //! `/memory` regions, `/chosen` command line and initrd range, plus the DTB
 //! extent itself. The parser validates every structure and string offset.
 
-use funos_abi::{Arch, BootInfo, BootModule, BootProtocol, DtbInfo, MemoryKind, MemoryRegion};
+use funos_abi::{
+    Arch, BootInfo, BootModule, BootProtocol, CpuStartMethod, DtbInfo, MemoryKind, MemoryRegion,
+};
 
 const FDT_MAGIC: u32 = 0xd00d_feed;
 const FDT_BEGIN_NODE: u32 = 1;
@@ -20,6 +22,8 @@ enum NodeKind {
     Root,
     Memory,
     Chosen,
+    Cpus,
+    Cpu,
     Other,
 }
 
@@ -140,8 +144,10 @@ pub fn parse_bytes(bytes: &[u8], address: u64, arch: Arch) -> BootInfo {
     let mut offset = off_struct;
     let mut depth = 0usize;
     let mut node = NodeKind::Other;
+    let mut node_kinds = [NodeKind::Other; 8];
     let mut address_cells = 2u32;
     let mut size_cells = 1u32;
+    let mut cpu_address_cells = 1u32;
     let mut initrd_start: Option<u64> = None;
     let mut initrd_end: Option<u64> = None;
 
@@ -161,23 +167,44 @@ pub fn parse_bytes(bytes: &[u8], address: u64, arch: Arch) -> BootInfo {
                     Some(next) if next <= struct_end => next,
                     _ => break,
                 };
+                let parent = if depth == 0 {
+                    NodeKind::Other
+                } else {
+                    node_kinds
+                        .get(depth - 1)
+                        .copied()
+                        .unwrap_or(NodeKind::Other)
+                };
                 depth += 1;
                 node = match depth {
                     1 if name.is_empty() => NodeKind::Root,
                     2 if name == b"chosen" => NodeKind::Chosen,
                     2 if name.starts_with(b"memory") => NodeKind::Memory,
+                    2 if name == b"cpus" => NodeKind::Cpus,
+                    3 if parent == NodeKind::Cpus
+                        && name.starts_with(b"cpu")
+                        && name != b"cpu-map" =>
+                    {
+                        NodeKind::Cpu
+                    }
                     _ => NodeKind::Other,
                 };
+                if let Some(slot) = node_kinds.get_mut(depth - 1) {
+                    *slot = node;
+                }
             }
             FDT_END_NODE => {
                 if depth == 0 {
                     break;
                 }
                 depth -= 1;
-                node = if depth == 1 {
-                    NodeKind::Root
-                } else {
+                node = if depth == 0 {
                     NodeKind::Other
+                } else {
+                    node_kinds
+                        .get(depth - 1)
+                        .copied()
+                        .unwrap_or(NodeKind::Other)
                 };
             }
             FDT_PROP => {
@@ -229,6 +256,22 @@ pub fn parse_bytes(bytes: &[u8], address: u64, arch: Arch) -> BootInfo {
                         b"linux,initrd-end" => initrd_end = property_number(data),
                         _ => {}
                     }
+                } else if depth == 2 && node == NodeKind::Cpus {
+                    if name == b"#address-cells" && data.len() == 4 {
+                        if let Some(value) = be32(data, 0) {
+                            cpu_address_cells = value;
+                        }
+                    } else if name == b"enable-method" {
+                        apply_cpu_start(data, &mut info);
+                    }
+                } else if depth == 3 && node == NodeKind::Cpu {
+                    if name == b"reg" && (cpu_address_cells == 1 || cpu_address_cells == 2) {
+                        if let Some(id) = be_cells(data, 0, cpu_address_cells) {
+                            info.push_cpu(id);
+                        }
+                    } else if name == b"enable-method" {
+                        apply_cpu_start(data, &mut info);
+                    }
                 }
             }
             FDT_NOP => {}
@@ -251,6 +294,19 @@ fn be_cells(data: &[u8], offset: usize, cells: u32) -> Option<u64> {
         1 => be32(data, offset).map(|value| value as u64),
         2 => be64(data, offset),
         _ => None,
+    }
+}
+
+fn apply_cpu_start(data: &[u8], info: &mut BootInfo) {
+    let data = if data.last() == Some(&0) {
+        &data[..data.len() - 1]
+    } else {
+        data
+    };
+    if data == b"psci" {
+        info.set_cpu_start(CpuStartMethod::Psci);
+    } else if data == b"spin-table" {
+        info.set_cpu_start(CpuStartMethod::SpinTable);
     }
 }
 

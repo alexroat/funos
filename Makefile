@@ -43,6 +43,8 @@ TASK_STRESS_SMOKE_RUN_TARGETS := $(addprefix task-stress-smoke-,$(TASK_STRESS_SM
 TASK_IPC_SMOKE_TARGETS := arm64
 TASK_IPC_SMOKE_BUILD_TARGETS := $(addprefix task-ipc-smoke-build-,$(TASK_IPC_SMOKE_TARGETS))
 TASK_IPC_SMOKE_RUN_TARGETS := $(addprefix task-ipc-smoke-,$(TASK_IPC_SMOKE_TARGETS))
+SMP_SMOKE_TARGETS := x86_32 x86_64 arm32 arm64
+SMP_SMOKE_RUN_TARGETS := $(addprefix smp-smoke-,$(SMP_SMOKE_TARGETS))
 INIT_IMAGE_ARM64 := out/arm64/init.elf
 CHILD_IMAGE_ARM64 := out/arm64/child.elf
 CONSOLE_IMAGE_ARM64 := out/arm64/console.elf
@@ -62,7 +64,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -309,6 +311,14 @@ $(TASK_IPC_SMOKE_RUN_TARGETS): task-ipc-smoke-%: task-ipc-smoke-build-%
 	        --expect "funos-user: ipc ok" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'
+
+smp-smoke: $(SMP_SMOKE_RUN_TARGETS)
+
+$(SMP_SMOKE_RUN_TARGETS): smp-smoke-%: build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel \
+	        --smoke --smp 2 --expect "funos: cpus=2" --expect "funos: cpu[1] id=0x1"
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel \
+	        --smoke --smp 4 --expect "funos: cpus=4" --expect "funos: cpu[3] id=0x3"
 
 init-image-arm64: $(INIT_IMAGE_ARM64)
 
@@ -563,7 +573,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

@@ -6,7 +6,7 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-pub const MAX_CPUS: usize = 4;
+pub const MAX_CPUS: usize = funos_abi::MAX_CPUS;
 
 /// A validated CPU index. Only the boot CPU exists in M2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

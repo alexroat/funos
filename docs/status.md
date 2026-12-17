@@ -5,37 +5,42 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 
 ## Current state
 
-M0/M1/M2 are complete and **M3 is in progress**: M3.0 (native ABI and
-capability-table model), M3.1a (global object table), M3.1b1 (explicit
-blocking/wait queues), M3.1b2a (thread table / run-queue split), M3.1b2b
-(thread identity and kernel-stack reclaim), M3.2a (native IPC message,
-capability-space, and object models), M3.2b (kernel process/capability
-wiring and native syscall dispatch), M3.2c1 (kernel endpoint/notification
-operations and self-test), M3.2c2 (user-pointer IPC syscalls and arm64 user
-IPC smoke), M3.3a (static ELF init and arm64 initrd), M3.3b1 (user
-address-space teardown), M3.3b2a (initrd archive, process objects,
-spawn/wait), M3.3b2b (arm64 exec), M3.3b3/M3.4a (native runtime, console
-service, serial shell), M3.2c3a (shared-memory objects/mappings), and M3.2c3b
-(blocking endpoint/notification/process waits) are complete. The M3 objective
-list is complete; process-owned address spaces, service restart, and non-arm64
-user loaders remain deferred hardening. M3.5 remains the gate before M4a. M2.1 (physical frames and SMP-ready
-synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
-M2.3 has working **user-mode slices on all four targets** under the feature-gated
-`user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
-ring 3/EL0/USR, `write`/`exit` syscalls, and a handled write-protection fault.
-M2.4 has kernel threads, a host-tested scheduler, and feature-gated timer
-preemption on all four targets. M2.5/E is complete: user tasks terminate on
-exit/fault, guard-page and invalid-pointer faults are contained, multiple user
-address spaces run together, user-mode timer preemption is exercised, and a
-live-page TLB-shootdown test passes on all four. The scheduler, timer, and
-local TLB-shootdown paths are SMP-foundation-shaped; active SMP and cross-CPU
-IPI/TLB delivery remain behind the M3.5 gate. **The reference
-target for M3/M4a is arm64 QEMU virt** (ADR-0014); validation order is arm64 → x86_64 →
-arm32 → x86_32, while all four targets keep booting in CI. There is still no
-general init/ELF loader, capability, IPC, general interrupt framework, driver,
-filesystem, network, framebuffer, or POSIX layer. The local `make ci` gate is
-green; GitHub Actions is still blocked by the account billing lock and does not
-start.
+M0/M1/M2 and the **M3 objective list are complete**. M3 delivered the native
+handle/error/object ABI, capability tables, endpoints, notifications, shared
+memory, blocking waits, initrd/static ELF loading, spawn/exec/wait, a minimal
+native runtime, a separate user-space console service, and a native serial
+shell. **M3.5 SMP gate is in progress**: M3.5a (CPU topology discovery and the
+2/4-vCPU QEMU matrix) is complete. Secondary vCPUs are still firmware-halted;
+AP bring-up, per-CPU scheduler/timer/stacks, cross-core IPC and wakeups, TLB
+shootdown, concurrency hardening, and SMP stress are M3.5b-M3.5g. M4a is
+blocked until the gate is green.
+
+M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
+M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
+guard/pointer faults, local TLB shootdown, stress) remain complete on all four
+targets. The reference target is arm64 QEMU virt (ADR-0014); validation order
+is arm64 -> x86_64 -> arm32 -> x86_32, while all four targets keep booting in
+CI. There is still no general interrupt framework, device-driver framework,
+filesystem, networking, framebuffer, or POSIX layer. The local `make ci` gate
+is green.
+
+## M3.5a: CPU topology and SMP smoke matrix (complete 2026-12-17)
+
+- `BootInfo` now carries up to four `CpuInfo` records (MPIDR affinity or
+  APIC/x2APIC id), a `CpuStartMethod` (`psci`, `apic`, `spin-table`, `unknown`),
+  and CPU-truncation state. CPU truncation participates in the boot-info
+  truncation check.
+- ARM FDT parsing tracks a node-kind stack and reads `/cpus` `#address-cells`,
+  child CPU `reg`, and `enable-method`. x86 ACPI parsing validates the RSDP
+  checksum, walks XSDT/RSDT, locates MADT, and records enabled Local APIC and
+  x2APIC entries. PVH supplies `rsdp_paddr`; Multiboot1 scans the legacy RSDP
+  window.
+- The arm64 custom DTB for initrd boot now includes `/cpus` nodes because QEMU
+  does not add them to an externally supplied DTB.
+- `tools/qemu.py --smp N` plus `make smp-smoke` boot each target with 2 and 4
+  vCPUs and require `funos: cpus=2/4` and the last CPU hardware id.
+- Secondary vCPUs are not executing kernel code yet; AP bring-up, per-CPU
+  state/scheduler/timer, IPIs, TLB shootdown, and SMP stress are next.
 
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
@@ -604,8 +609,9 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 84 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 89 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 102 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 90 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
+| `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
 | `make size-check` | 28,996 / 33,328 / 98,628 / 94,704 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
@@ -806,3 +812,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.3b2b arm64 exec: load a named initrd ELF, reset the user frame, switch address-space root while preserving process/capabilities/thread, and free the old tree; `exec-smoke` runs `exec child` from the shell. `make ci` passed in 96 s with 87 host tests.
 - 2026-12-17: M3.2c3a shared-memory objects/mappings: create/map, frame ownership/lifetime, teardown/exec handling, bootstrap-slot generation reset, and cross-process magic verification. `make ci` passed in 50 s with 89 host tests.
 - 2026-12-17: M3.2c3b blocking endpoint/notification/process waits: wait-queue registration, blocked-syscall trap handoff, runtime retry wrappers, notifier test, and blocking shell/init waits. `make ci` passed in 84 s with 89 host tests.
+- 2026-12-17: M3.5a CPU topology and SMP smoke: BootInfo CPU list/start method, FDT `/cpus` and ACPI MADT parsing, custom-DTB CPU nodes, `--smp` runner support, and 2/4-vCPU boot checks on all four targets. `make ci` passed in 102 s with 90 host tests.

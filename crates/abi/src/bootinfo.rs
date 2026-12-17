@@ -11,6 +11,8 @@ pub const MAX_MEMORY_REGIONS: usize = 64;
 pub const MAX_BOOT_MODULES: usize = 8;
 /// Maximum command-line length retained from the bootloader.
 pub const MAX_CMDLINE: usize = 256;
+/// Maximum number of CPUs retained from the boot topology.
+pub const MAX_CPUS: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arch {
@@ -49,6 +51,39 @@ impl BootProtocol {
             BootProtocol::DeviceTree => "device-tree",
             BootProtocol::Unknown => "unknown",
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CpuStartMethod {
+    Unknown,
+    Psci,
+    Apic,
+    SpinTable,
+}
+
+impl CpuStartMethod {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CpuStartMethod::Unknown => "unknown",
+            CpuStartMethod::Psci => "psci",
+            CpuStartMethod::Apic => "apic",
+            CpuStartMethod::SpinTable => "spin-table",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CpuInfo {
+    /// Hardware identity: MPIDR affinity on ARM, APIC/x2APIC id on x86.
+    pub hardware_id: u64,
+}
+
+impl CpuInfo {
+    pub const EMPTY: CpuInfo = CpuInfo { hardware_id: 0 };
+
+    pub const fn new(hardware_id: u64) -> CpuInfo {
+        CpuInfo { hardware_id }
     }
 }
 
@@ -238,6 +273,10 @@ pub struct BootInfo {
     pub dtb: Option<DtbInfo>,
     pub framebuffer: Option<FramebufferInfo>,
     pub command_line: CommandLine,
+    pub cpus: [CpuInfo; MAX_CPUS],
+    pub cpus_len: usize,
+    pub cpus_truncated: bool,
+    pub cpu_start: CpuStartMethod,
 }
 
 impl BootInfo {
@@ -254,6 +293,10 @@ impl BootInfo {
             dtb: None,
             framebuffer: None,
             command_line: CommandLine::empty(),
+            cpus: [CpuInfo::EMPTY; MAX_CPUS],
+            cpus_len: 0,
+            cpus_truncated: false,
+            cpu_start: CpuStartMethod::Unknown,
         }
     }
 
@@ -290,7 +333,7 @@ impl BootInfo {
     }
 
     pub fn truncated(&self) -> bool {
-        self.memory_map_truncated || self.modules_truncated
+        self.memory_map_truncated || self.modules_truncated || self.cpus_truncated
     }
 
     pub fn memory(&self) -> &[MemoryRegion] {
@@ -299,6 +342,28 @@ impl BootInfo {
 
     pub fn modules(&self) -> &[BootModule] {
         &self.modules[..self.modules_len]
+    }
+
+    pub fn push_cpu(&mut self, hardware_id: u64) -> bool {
+        if self.cpus_len == MAX_CPUS {
+            self.cpus_truncated = true;
+            return false;
+        }
+        self.cpus[self.cpus_len] = CpuInfo::new(hardware_id);
+        self.cpus_len += 1;
+        true
+    }
+
+    pub fn note_cpu_truncation(&mut self) {
+        self.cpus_truncated = true;
+    }
+
+    pub fn cpus(&self) -> &[CpuInfo] {
+        &self.cpus[..self.cpus_len]
+    }
+
+    pub fn set_cpu_start(&mut self, method: CpuStartMethod) {
+        self.cpu_start = method;
     }
 
     pub fn set_command_line(&mut self, input: &[u8]) -> bool {
@@ -332,7 +397,25 @@ mod tests {
         assert_eq!(info.dtb, None);
         assert!(!info.memory_map_truncated);
         assert!(!info.modules_truncated);
+        assert!(!info.cpus_truncated);
+        assert_eq!(info.cpus().len(), 0);
+        assert_eq!(info.cpu_start, CpuStartMethod::Unknown);
         assert!(!info.truncated());
+    }
+
+    #[test]
+    fn cpu_topology_is_bounded_and_typed() {
+        let mut info = BootInfo::new(Arch::Arm64, BootProtocol::DeviceTree);
+        for index in 0..MAX_CPUS {
+            assert!(info.push_cpu(0x8000_0000 + index as u64));
+        }
+        assert_eq!(info.cpus().len(), MAX_CPUS);
+        assert_eq!(info.cpus()[1].hardware_id, 0x8000_0001);
+        assert!(!info.push_cpu(0xdead));
+        assert!(info.cpus_truncated);
+        assert!(info.truncated());
+        info.set_cpu_start(CpuStartMethod::Psci);
+        assert_eq!(info.cpu_start.as_str(), "psci");
     }
 
     #[test]

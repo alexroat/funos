@@ -195,7 +195,9 @@ init/shared-child magic test. M3.2c3b adds block flags on endpoint send/recv,
 notification wait, and process wait, wait-queue registration/wakeup, a
 blocked-syscall trap handoff, runtime retry wrappers, and a notifier test.
 Further shared-mapping policy, service restart, and process-owned address spaces
-remain deferred; M3.5 is the gate before M4a.
+remain deferred. M3.5a adds BootInfo CPU topology/start-method discovery from
+FDT `/cpus` and ACPI MADT, custom-DTB CPU nodes, and a 2/4-vCPU QEMU smoke
+matrix; secondary CPUs are not started yet. M3.5 remains the gate before M4a.
 
 ## Multicore model
 
@@ -457,3 +459,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0022: in-place `exec` preserving process/capability/thread identity.
 - ADR-0023: frame-owned SharedMemory objects, fixed mappings, and lifetime.
 - ADR-0024: blocking endpoint, notification, and process waits.
+- ADR-0025: CPU topology discovery and the QEMU SMP smoke matrix.

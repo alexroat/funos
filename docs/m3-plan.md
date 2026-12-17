@@ -1,8 +1,8 @@
 # M3 implementation plan
 
 Status: M3 objective complete (2026-12-17); process-owned address spaces, service
-restart, and non-arm64 user loaders are deferred hardening. M3.5 SMP gate
-remains before M4a. Started 2026-12-17; M3.0 (native ABI and capability-table
+restart, and non-arm64 user loaders are deferred hardening. M3.5 SMP gate is
+in progress (M3.5a complete; see `docs/m35-plan.md`) and remains before M4a. Started 2026-12-17; M3.0 (native ABI and capability-table
 model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
 M3.1b2a (thread table / run-queue split), M3.1b2b (thread identity and
 kernel-stack reclaim), M3.2a (native IPC message/capability-space/object

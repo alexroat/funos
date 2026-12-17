@@ -65,8 +65,8 @@ COMMON_ARGS = [
 ARM64_INITRD_ADDR = 0x41000000
 
 
-def arm64_dtb_bytes(memory_base, memory_size, initrd_start, initrd_end):
-    """Build a minimal arm64 DTB with memory and /chosen initrd properties."""
+def arm64_dtb_bytes(memory_base, memory_size, initrd_start, initrd_end, smp=1):
+    """Build a minimal arm64 DTB with memory, /cpus, and /chosen initrd."""
     strings = bytearray()
     string_offsets = {}
 
@@ -96,6 +96,17 @@ def arm64_dtb_bytes(memory_base, memory_size, initrd_start, initrd_end):
     block += prop("linux,initrd-start", struct.pack(">Q", initrd_start))
     block += prop("linux,initrd-end", struct.pack(">Q", initrd_end))
     block += end_node()
+    block += begin("cpus")
+    block += prop("#address-cells", struct.pack(">I", 1))
+    block += prop("#size-cells", struct.pack(">I", 0))
+    for index in range(max(1, smp)):
+        block += begin("cpu@{:x}".format(index))
+        block += prop("device_type", b"cpu\0")
+        block += prop("reg", struct.pack(">I", index))
+        block += prop("enable-method", b"psci\0")
+        block += prop("compatible", b"arm,cortex-a57\0")
+        block += end_node()
+    block += end_node()
     block += begin("memory@{:x}".format(memory_base))
     block += prop("reg", struct.pack(">QQ", memory_base, memory_size))
     block += end_node()
@@ -122,7 +133,7 @@ def arm64_dtb_bytes(memory_base, memory_size, initrd_start, initrd_end):
     return header + b"\0" * 16 + bytes(block) + bytes(strings)
 
 
-def write_temp_arm64_dtb(initrd_path):
+def write_temp_arm64_dtb(initrd_path, smp=1):
     memory_base = 0x40000000
     memory_size = 128 * 1024 * 1024
     size = os.path.getsize(initrd_path)
@@ -130,16 +141,18 @@ def write_temp_arm64_dtb(initrd_path):
     end = start + size
     if end > memory_base + memory_size:
         raise ValueError("initrd does not fit in arm64 guest memory")
-    blob = arm64_dtb_bytes(memory_base, memory_size, start, end)
+    blob = arm64_dtb_bytes(memory_base, memory_size, start, end, smp)
     handle, path = tempfile.mkstemp(prefix="funos-arm64-", suffix=".dtb")
     with os.fdopen(handle, "wb") as output:
         output.write(blob)
     return path
 
 
-def qemu_command(target, kernel, initrd=None, dtb_path=None):
+def qemu_command(target, kernel, initrd=None, dtb_path=None, smp=1):
     info = TARGETS[target]
     extra = []
+    if smp and smp > 1:
+        extra += ["-smp", str(smp)]
     if initrd:
         if target == "arm64":
             extra += ["-dtb", dtb_path, "-device",
@@ -169,7 +182,7 @@ def panic_requirements():
     return ["funos: boot OK", "funos: PANIC:", "funos: HALT"], []
 
 
-def run_checked(target, kernel, markers, regexes, timeout, initrd=None, script=None):
+def run_checked(target, kernel, markers, regexes, timeout, initrd=None, script=None, smp=1):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
         return None, False, "missing kernel image"
@@ -179,9 +192,9 @@ def run_checked(target, kernel, markers, regexes, timeout, initrd=None, script=N
             print("funos: initrd image not found: {}".format(initrd), file=sys.stderr)
             return None, False, "missing initrd image"
         if target == "arm64":
-            dtb_path = write_temp_arm64_dtb(initrd)
+            dtb_path = write_temp_arm64_dtb(initrd, smp)
     try:
-        command = qemu_command(target, kernel, initrd, dtb_path)
+        command = qemu_command(target, kernel, initrd, dtb_path, smp)
     except ValueError as error:
         if dtb_path:
             os.unlink(dtb_path)
@@ -328,6 +341,12 @@ def main():
         help="JSON list of {expect, send} interactions for serial input",
     )
     parser.add_argument(
+        "--smp",
+        type=int,
+        default=1,
+        help="QEMU vCPU count (default 1); topology smoke uses 2/4",
+    )
+    parser.add_argument(
         "--expect",
         action="append",
         default=[],
@@ -361,7 +380,7 @@ def main():
             "funos: booting {} (serial console; Ctrl-C to stop)".format(args.target),
             file=sys.stderr,
         )
-        command = qemu_command(args.target, args.kernel)
+        command = qemu_command(args.target, args.kernel, smp=args.smp)
         os.execvp(command[0], command)
 
     if args.smoke:
@@ -394,7 +413,14 @@ def main():
             return 2
 
     elapsed_ms, success, reason = run_checked(
-        args.target, args.kernel, markers, regexes, args.timeout, args.initrd, script
+        args.target,
+        args.kernel,
+        markers,
+        regexes,
+        args.timeout,
+        args.initrd,
+        script,
+        args.smp,
     )
 
     if args.metrics_file:
@@ -403,7 +429,9 @@ def main():
     if not success:
         print(
             "funos-smoke: FAIL {}: {}\n  command: {}".format(
-                args.target, reason, " ".join(qemu_command(args.target, args.kernel))
+                args.target,
+                reason,
+                " ".join(qemu_command(args.target, args.kernel, smp=args.smp)),
             ),
             file=sys.stderr,
         )

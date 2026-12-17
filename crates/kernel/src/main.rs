@@ -74,6 +74,17 @@ fn kernel_main(info: BootInfo) -> ! {
         info.usable_memory_bytes(),
         info.modules_len
     ));
+    console::print(format_args!(
+        "funos: cpus={} start={}\n",
+        info.cpus().len(),
+        info.cpu_start.as_str()
+    ));
+    for (index, cpu) in info.cpus().iter().enumerate() {
+        console::print(format_args!(
+            "funos: cpu[{}] id={:#x}\n",
+            index, cpu.hardware_id
+        ));
+    }
 
     for (index, region) in info.memory().iter().enumerate() {
         console::print(format_args!(
@@ -116,8 +127,8 @@ fn kernel_main(info: BootInfo) -> ! {
 
     if info.truncated() {
         console::print(format_args!(
-            "funos: boot-info truncated memory_map={} modules={}\n",
-            info.memory_map_truncated, info.modules_truncated
+            "funos: boot-info truncated memory_map={} modules={} cpus={}\n",
+            info.memory_map_truncated, info.modules_truncated, info.cpus_truncated
         ));
         panic!("funos: boot information was truncated");
     }

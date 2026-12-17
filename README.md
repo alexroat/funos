@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 complete; M3 objective list complete (M3.0-M3.2c3b, M3.3a, M3.3b1, M3.3b2a, M3.3b2b, and M3.3b3/M3.4a: capability/IPC ABI and objects, static ELF init, address-space teardown, initrd spawn/exec/wait, shared-memory mappings, blocking waits, and a user-space console service plus native serial shell). M3.5 remains the gate before M4a.**
+**Current status: M0/M1/M2 and the M3 objective list are complete. M3.5 SMP gate is in progress: M3.5a CPU topology and the 2/4-vCPU QEMU matrix are complete; AP bring-up, per-CPU scheduling, IPIs, TLB shootdown, and SMP stress remain before M4a.**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -17,10 +17,13 @@ syscall validation, multiple user task address spaces, user-mode timer
 preemption, a local single-CPU TLB-shootdown test, and an eight-task stress test
 on all four targets: an exiting or faulting user task dies and the kernel
 continues with idle. M2 also provides host-tested IPI/pending-IPI and atomic
-object-refcount foundations. There is still **no general init/ELF loader,
-capability/IPC layer, filesystem, networking, or framebuffer yet**.
-See [docs/status.md](docs/status.md), [docs/m2-plan.md](docs/m2-plan.md), and
-[docs/m3-plan.md](docs/m3-plan.md) for the exact verified state and next
+object-refcount foundations. M3 adds the native capability/IPC, initrd/ELF,
+spawn/exec/wait, runtime, console-service, and serial-shell stack; M3.5a adds
+CPU topology discovery and real 2/4-vCPU QEMU boots. There is still **no general
+interrupt framework, device-driver framework, filesystem, networking,
+framebuffer, or POSIX layer yet**.
+See [docs/status.md](docs/status.md), [docs/m3-plan.md](docs/m3-plan.md), and
+[docs/m35-plan.md](docs/m35-plan.md) for the exact verified state and next
 increments. **Reference target: arm64 QEMU
 virt**; validation order is arm64 → x86_64 → arm32 → x86_32 (ADR-0014).
 
@@ -161,7 +164,10 @@ console is the way to observe a boot.
   syscalls, wait-queue registration, blocked-syscall trap handoff, runtime
   retry wrappers, blocking shell/init waits, and a notifier test. Service
   restart, process-owned address spaces, and non-arm64 loaders remain deferred
-  hardening; M3.5 remains before M4a.
+  hardening.
+- M3.5a CPU topology: BootInfo CPU list/start method, FDT `/cpus` and ACPI
+  MADT parsing, custom-DTB CPU nodes, `--smp` runner support, and 2/4-vCPU
+  smoke on all four targets. Secondary vCPUs are not started yet.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault
@@ -225,7 +231,9 @@ network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
   [ADR-0023](docs/adr/0023-shared-memory.md) for shared-memory objects and
   mappings,
   [ADR-0024](docs/adr/0024-blocking-ipc.md) for blocking endpoint/notification/
-  process waits.
+  process waits,
+  [ADR-0025](docs/adr/0025-cpu-topology-smp-smoke.md) for CPU topology
+  discovery and the SMP smoke matrix.
 - **Device abstraction** is capability-native, not a Linux clone: a resource
   graph plus per-driver capability bundles and async user-space driver
   lifecycle, with a small arch/platform seam for future boards. See
@@ -277,7 +285,7 @@ Makefile             build/run/test/CI entry points
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
 - [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
 - [Provenance and licenses](docs/provenance.md)
-- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md), [user-pointer IPC](docs/adr/0017-user-pointer-ipc-syscalls.md), [static ELF/initrd](docs/adr/0018-static-elf-initrd.md), [address-space teardown](docs/adr/0019-user-address-space-teardown.md), [initrd/process/spawn](docs/adr/0020-initrd-processes-spawn-wait.md), [console/runtime/shell](docs/adr/0021-console-runtime-shell.md), [exec](docs/adr/0022-exec.md), [shared memory](docs/adr/0023-shared-memory.md), [blocking IPC](docs/adr/0024-blocking-ipc.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md), [user-pointer IPC](docs/adr/0017-user-pointer-ipc-syscalls.md), [static ELF/initrd](docs/adr/0018-static-elf-initrd.md), [address-space teardown](docs/adr/0019-user-address-space-teardown.md), [initrd/process/spawn](docs/adr/0020-initrd-processes-spawn-wait.md), [console/runtime/shell](docs/adr/0021-console-runtime-shell.md), [exec](docs/adr/0022-exec.md), [shared memory](docs/adr/0023-shared-memory.md), [blocking IPC](docs/adr/0024-blocking-ipc.md), [CPU topology](docs/adr/0025-cpu-topology-smp-smoke.md)
 
 ## License
 

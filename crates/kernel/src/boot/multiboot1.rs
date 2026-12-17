@@ -122,6 +122,10 @@ pub unsafe fn parse(info_addr: u64, arch: Arch) -> BootInfo {
         }
     }
 
+    // SAFETY: the legacy RSDP window is identity-mapped at boot; this covers
+    // Multiboot1 handoffs that do not carry an explicit RSDP pointer.
+    let _ = unsafe { super::acpi::scan_low_rsdp(&mut info) };
+
     info
 }
 

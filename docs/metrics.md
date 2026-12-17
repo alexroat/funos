@@ -89,13 +89,14 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (89 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (90 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
 object-table tests, the M3.1b2b generation/reclaim tests, the M3.2a
 message/capability-space/IPC model tests, the M3.2b process-table tests, the
 M3.2c1 notification signal/take test, the M3.2c2 message byte-encoding test,
 the M3.3a ELF64 parser tests, the M3.3b2a initrd/process-lifecycle tests, the
-process exit-status tests, and the shared-memory/bootstrap-slot tests). The smoke images are 37,732 bytes (x86_32),
+process exit-status tests, the shared-memory/bootstrap-slot tests, and the
+BootInfo CPU topology test). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -456,6 +457,23 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make ci`: exit 0 in 84 s (incremental full run), 89 host tests, all target
   smokes plus arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, and
   `exec-smoke`.
+
+## M3.5a CPU topology evidence (2026-12-17)
+
+- Host tests: 23 ABI + 67 kernel-core (90 total). Added bounded CPU-list and
+  CPU-start-method BootInfo coverage.
+- `make smp-smoke` boots x86_32, x86_64, arm32, and arm64 with QEMU `-smp 2`
+  and `-smp 4`; each run prints `funos: cpus=2/4`, the matching `start=apic`
+  or `start=psci`, and CPU hardware ids.
+- FDT path: QEMU virt DTB has `/cpus` with `cpu@0`/`cpu@1`, `reg`, and
+  `enable-method = "psci"`. The custom arm64 DTB now emits CPU nodes for initrd
+  boot; before that fix it reported `cpus=0 start=unknown`.
+- x86 path: PVH `rsdp_paddr`/MADT and Multiboot1 low-memory RSDP scan both
+  report `start=apic` and the enabled CPU ids.
+- Secondary vCPUs are not executing kernel code yet; M3.5b-M3.5g cover AP
+  bring-up, per-CPU state, IPI/TLB, concurrency stress, and the gate review.
+- `make ci`: exit 0 in 102 s (incremental full run), 90 host tests, all target
+  smokes including the 2/4-vCPU `smp-smoke` matrix.
 
 ## Next metrics to add
 
