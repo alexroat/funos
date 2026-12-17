@@ -50,6 +50,9 @@ SMP_SCHED_SMOKE_BUILD_TARGETS := $(addprefix smp-sched-smoke-build-,$(SMP_SCHED_
 SMP_SCHED_SMOKE_RUN_TARGETS := $(addprefix smp-sched-smoke-,$(SMP_SCHED_SMOKE_TARGETS))
 SMP_TLB_SMOKE_TARGETS := arm64 x86_64 x86_32 arm32
 SMP_TLB_SMOKE_RUN_TARGETS := $(addprefix smp-tlb-smoke-,$(SMP_TLB_SMOKE_TARGETS))
+SMP_IPC_SMOKE_TARGETS := arm64
+SMP_IPC_SMOKE_BUILD_TARGETS := $(addprefix smp-ipc-smoke-build-,$(SMP_IPC_SMOKE_TARGETS))
+SMP_IPC_SMOKE_RUN_TARGETS := $(addprefix smp-ipc-smoke-,$(SMP_IPC_SMOKE_TARGETS))
 INIT_IMAGE_ARM64 := out/arm64/init.elf
 CHILD_IMAGE_ARM64 := out/arm64/child.elf
 CONSOLE_IMAGE_ARM64 := out/arm64/console.elf
@@ -69,7 +72,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -320,6 +323,31 @@ $(TASK_IPC_SMOKE_RUN_TARGETS): task-ipc-smoke-%: task-ipc-smoke-build-%
 smp-smoke: $(SMP_SMOKE_RUN_TARGETS)
 
 smp-sched-smoke: $(SMP_SCHED_SMOKE_RUN_TARGETS)
+
+smp-ipc-smoke: $(SMP_IPC_SMOKE_RUN_TARGETS)
+
+$(SMP_IPC_SMOKE_BUILD_TARGETS): smp-ipc-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features smp-ipc-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-smp-ipc; \
+	    cp target/build/$*-smp-ipc/$*-funos/release/funos-kernel out/$*/funos-kernel-smp-ipc-smoke
+
+$(SMP_IPC_SMOKE_RUN_TARGETS): smp-ipc-smoke-%: smp-ipc-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-ipc-smoke \
+	        --smoke --smp 2 --timeout 15 --expect "funos: smp ipc starting" \
+	        --expect "funos: smp ipc signal cpu=1" \
+	        --expect "funos-user: smp ipc ok" --expect "funos: task exit code=42" \
+	        --require-regex '(?s)funos: smp ipc signal cpu=1.*funos-user: smp ipc ok.*funos: task exit code=42'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-ipc-smoke \
+	        --smoke --smp 4 --timeout 15 --expect "funos: smp ipc starting" \
+	        --expect "funos: smp ipc signal cpu=1" \
+	        --expect "funos-user: smp ipc ok" --expect "funos: task exit code=42" \
+	        --require-regex '(?s)funos: smp ipc signal cpu=1.*funos-user: smp ipc ok.*funos: task exit code=42'
 
 smp-tlb-smoke: $(SMP_TLB_SMOKE_RUN_TARGETS)
 
@@ -667,7 +695,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

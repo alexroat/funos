@@ -297,6 +297,12 @@ pub fn run_task_smoke() {
     user::run_task_smoke();
 }
 
+/// Cross-core notification wakeup smoke path.
+#[cfg(feature = "smp-ipc-smoke")]
+pub fn run_smp_ipc_smoke() {
+    user::run_smp_ipc_smoke();
+}
+
 /// Save DAIF and mask all architectural interrupt classes.
 pub fn interrupts_disable() -> usize {
     let flags: u64;

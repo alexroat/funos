@@ -214,9 +214,11 @@ now boot APs. M3.5e2 adds per-CPU timers, scheduler entry, and SGI/ICR
 reschedule IPIs on the 32-bit targets. M3.5f1 adds the cross-core TLB
 shootdown rendezvous with per-CPU IPI acknowledgement and a kernel-root
 self-test on all four targets. M3.5f2a gives arm32 per-CPU IRQ stacks so
-concurrent timer handlers no longer share one global stack. Per-AP x86 TSS/user
-scheduling and the scheduler lock split remain. M3.5 remains the gate before
-M4a.
+concurrent timer handlers no longer share one global stack. M3.5f2b adds an
+arm64 cross-core notification wakeup test (blocked CPU0 user thread woken from
+CPU1) and documents the lock inventory in [locking](locking.md). Per-AP x86
+TSS/user scheduling and the scheduler lock split remain. M3.5 remains the gate
+before M4a.
 
 ## Multicore model
 
@@ -489,3 +491,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0033: arm32/x86_32 per-CPU timer, scheduler, and IPI.
 - ADR-0034: cross-core TLB shootdown and SMP TLB self-test.
 - ADR-0035: arm32 per-CPU IRQ stacks.
+- ADR-0036: cross-core notification wakeup and locking inventory.

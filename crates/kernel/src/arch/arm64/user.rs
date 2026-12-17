@@ -36,7 +36,8 @@ extern "C" {
         not(feature = "task-badptr-smoke"),
         not(feature = "task-timer-smoke"),
         not(feature = "task-tlb-smoke"),
-        not(feature = "task-ipc-smoke")
+        not(feature = "task-ipc-smoke"),
+        not(feature = "smp-ipc-smoke")
     ))]
     static funos_user_smoke_start: u8;
     #[cfg(all(
@@ -44,13 +45,18 @@ extern "C" {
         not(feature = "task-guard-smoke"),
         not(feature = "task-badptr-smoke"),
         not(feature = "task-timer-smoke"),
-        not(feature = "task-ipc-smoke")
+        not(feature = "task-ipc-smoke"),
+        not(feature = "smp-ipc-smoke")
     ))]
     static funos_user_smoke_end: u8;
     #[cfg(feature = "task-ipc-smoke")]
     static funos_user_ipc_start: u8;
     #[cfg(feature = "task-ipc-smoke")]
     static funos_user_ipc_end: u8;
+    #[cfg(feature = "smp-ipc-smoke")]
+    static funos_user_smp_ipc_start: u8;
+    #[cfg(feature = "smp-ipc-smoke")]
+    static funos_user_smp_ipc_end: u8;
     #[cfg(all(
         feature = "user-fault-smoke",
         not(feature = "task-guard-smoke"),
@@ -355,7 +361,8 @@ pub extern "C" fn arm64_unhandled_dispatch() -> ! {
     not(feature = "task-badptr-smoke"),
     not(feature = "task-timer-smoke"),
     not(feature = "task-tlb-smoke"),
-    not(feature = "task-ipc-smoke")
+    not(feature = "task-ipc-smoke"),
+    not(feature = "smp-ipc-smoke")
 ))]
 fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled hello payload within .rodata.
@@ -374,6 +381,17 @@ fn payload_bounds() -> (usize, usize) {
         (
             core::ptr::addr_of!(funos_user_ipc_start) as usize,
             core::ptr::addr_of!(funos_user_ipc_end) as usize,
+        )
+    }
+}
+
+#[cfg(feature = "smp-ipc-smoke")]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled cross-core IPC payload.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_smp_ipc_start) as usize,
+            core::ptr::addr_of!(funos_user_smp_ipc_end) as usize,
         )
     }
 }
@@ -638,6 +656,62 @@ pub fn run_task_multi_smoke() {
         panic!("failed to create hello task");
     }
     crate::console::print(format_args!("funos: task multi starting\n"));
+    crate::sched::start()
+}
+
+#[cfg(feature = "smp-ipc-smoke")]
+extern "C" fn smp_ipc_worker(user_raw: usize) {
+    let user = funos_kernel_core::sched::ThreadId::from_raw(user_raw as u32);
+    loop {
+        match crate::sched::thread_state(user) {
+            Some(funos_kernel_core::sched::ThreadState::Blocked) => break,
+            Some(funos_kernel_core::sched::ThreadState::Dead) | None => {
+                crate::console::print(format_args!("funos: smp ipc user gone\n"));
+                return;
+            }
+            _ => core::hint::spin_loop(),
+        }
+    }
+    crate::console::print(format_args!(
+        "funos: smp ipc signal cpu={}\n",
+        crate::percpu::current_index().unwrap_or(99)
+    ));
+    if !crate::process::signal_last_notification(1) {
+        crate::console::print(format_args!("funos: smp ipc signal failed\n"));
+    }
+}
+
+#[cfg(feature = "smp-ipc-smoke")]
+pub fn run_smp_ipc_smoke() {
+    let aspace = build_user_address_space().expect("failed to build smp ipc image");
+    crate::arch::sched_prepare();
+    if !crate::percpu::is_online(1) {
+        panic!("smp ipc: CPU1 is offline");
+    }
+    let user = match crate::sched::create_user_thread(
+        1,
+        aspace.root() as usize,
+        USER_CODE_64,
+        USER_STACK_TOP_64,
+    ) {
+        Some(user) => user,
+        None => panic!("failed to create smp ipc user thread"),
+    };
+    if crate::sched::create_thread_on(
+        1,
+        funos_kernel_core::sched::ThreadKind::Kernel,
+        1,
+        smp_ipc_worker as usize,
+        user.raw() as usize,
+    )
+    .is_none()
+    {
+        panic!("failed to create smp ipc worker");
+    }
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("failed to create smp ipc idle thread");
+    }
+    crate::console::print(format_args!("funos: smp ipc starting\n"));
     crate::sched::start()
 }
 

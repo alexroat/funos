@@ -19,6 +19,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use funos_abi::MAX_CPUS;
 use funos_kernel_core::alloc::PAGE_SIZE;
+#[cfg(feature = "smp-ipc-smoke")]
+use funos_kernel_core::sched::ThreadState;
 #[cfg(feature = "task-smoke")]
 use funos_kernel_core::sched::NO_PROCESS;
 use funos_kernel_core::sched::{ThreadId, ThreadKind, ThreadResources, PRIORITY_IDLE};
@@ -242,9 +244,15 @@ pub fn current_thread() -> Option<ThreadId> {
     SCHEDULER.lock().current(current_cpu())
 }
 
-/// Wake a blocked thread by id. The owner CPU's run queue receives the thread;
-/// a reschedule IPI is not sent yet, so an idle target notices at its next
-/// timer tick. Kernel object paths call this while IRQ-disabled.
+/// Test-only thread state query used by the cross-core wakeup smoke.
+#[cfg(feature = "smp-ipc-smoke")]
+pub fn thread_state(id: ThreadId) -> Option<ThreadState> {
+    SCHEDULER.lock().state(id)
+}
+
+/// Wake a blocked thread by id. The owner CPU's run queue receives the thread
+/// and the target CPU is kicked with a reschedule IPI when needed. Kernel
+/// object paths call this while holding the process/object lock.
 #[cfg(feature = "task-smoke")]
 pub fn wake_thread(id: ThreadId) -> bool {
     let target = {

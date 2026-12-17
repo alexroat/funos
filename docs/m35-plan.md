@@ -94,3 +94,6 @@ kernel lock; `-smp 1` still passes.
 - M3.5f2a: arm32 per-CPU IRQ stacks fix the four-vCPU user-task/TLB
   instability; arm32 returns to `make smp-tlb-smoke` with 2/4 vCPUs. `make ci`
   passed in 61 s with 94 host tests.
+- M3.5f2b: arm64 cross-core notification wakeup with a CPU1 test worker waking
+  a CPU0 blocked user thread; locking inventory and concurrent refcount test;
+  `make smp-ipc-smoke` 2/4. `make ci` passed in 95 s with 95 host tests.

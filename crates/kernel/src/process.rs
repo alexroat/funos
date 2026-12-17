@@ -5,6 +5,8 @@
 //! objects, capabilities per process, and endpoint objects are bounded pools.
 //! Capacity policy can become dynamic once a slab allocator exists.
 
+#[cfg(feature = "smp-ipc-smoke")]
+use core::sync::atomic::{AtomicUsize, Ordering};
 use funos_abi::{Badge, Error, Handle, Message, Rights, SysResult};
 use funos_kernel_core::ipc::{Endpoint, Notification, ReceivedMessage, SharedMemory};
 use funos_kernel_core::object::{ObjectId, ObjectKind, ObjectTable};
@@ -20,6 +22,8 @@ const MAX_ENDPOINTS: usize = 16;
 const ENDPOINT_QUEUE: usize = 8;
 const ENDPOINT_WAITERS: usize = 8;
 const MAX_NOTIFICATIONS: usize = 16;
+#[cfg(feature = "smp-ipc-smoke")]
+static LAST_NOTIFICATION: AtomicUsize = AtomicUsize::new(usize::MAX);
 const NOTIFICATION_WAITERS: usize = 8;
 const MAX_SHARED_MEMORY: usize = 8;
 const MAX_SHARED_PAGES: usize = funos_abi::USER_SHARED_PAGES_MAX as usize;
@@ -207,6 +211,9 @@ impl KernelState {
         );
         if result.is_err() {
             *notification_used &= !(1u32 << index);
+        } else {
+            #[cfg(feature = "smp-ipc-smoke")]
+            LAST_NOTIFICATION.store(index, Ordering::Release);
         }
         result
     }
@@ -917,6 +924,33 @@ pub fn create_notification(process: usize) -> SysResult<Handle> {
         .as_mut()
         .ok_or(Error::Internal)?
         .create_notification(process)
+}
+
+/// Test-only: signal the last notification created by a test process so a
+/// blocked waiter can be woken from another CPU.
+#[cfg(feature = "smp-ipc-smoke")]
+pub fn signal_last_notification(mask: u32) -> bool {
+    let index = LAST_NOTIFICATION.load(Ordering::Acquire);
+    if index >= MAX_NOTIFICATIONS {
+        return false;
+    }
+    let mut kernel = KERNEL.lock();
+    let state = match kernel.as_mut() {
+        Some(state) => state,
+        None => return false,
+    };
+    if state.notification_used & (1u32 << index) == 0 {
+        return false;
+    }
+    let _ = state.notifications[index].signal_bits(mask);
+    if mask != 0 {
+        while let Some(waiter) = state.notifications[index].pop_waiter() {
+            if crate::sched::wake_thread(waiter) {
+                break;
+            }
+        }
+    }
+    true
 }
 
 pub fn endpoint_send(process: usize, handle: Handle, message: Message) -> SysResult<()> {

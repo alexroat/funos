@@ -605,6 +605,20 @@ Observed markers (QEMU/TCG, one vCPU):
 - Host tests remain 94 (23 ABI + 71 kernel-core).
 - `make ci`: exit 0 in 61 s (incremental full run), no warnings.
 
+## M3.5f2b cross-core wakeup and locking evidence (2026-12-18)
+
+- `make smp-ipc-smoke`: arm64, 2/4 vCPUs; CPU1 worker observes the CPU0 user
+  thread `Blocked`, signals the notification, and the user retries to success.
+  Required ordering: signal cpu=1 -> user ok -> exit code 42.
+- Host tests: 95 (23 ABI + 72 kernel-core), including
+  `concurrent_adds_and_releases` and the new
+  `concurrent_last_release_has_one_winner`.
+- Locking inventory: `docs/locking.md` records `KERNEL -> SCHEDULER` ordering,
+  leaf locks, IRQ discipline, and the remaining global-lock limitations.
+- `make ci`: exit 0 in 95 s, no warnings.
+- Limits: blocking waits are arm64-first; the wakeup test uses a kernel test
+  worker, not a second user process.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

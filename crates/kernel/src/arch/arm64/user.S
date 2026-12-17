@@ -462,3 +462,42 @@ funos_user_tlb_msg:
     .ascii "funos-user: timer loop\n"
 .global funos_user_tlb_end
 funos_user_tlb_end:
+
+.section .rodata.smp_ipc, "a"
+.balign 4
+.global funos_user_smp_ipc_start
+funos_user_smp_ipc_start:
+    sub sp, sp, #32
+    mov x8, #0x20
+    svc #0
+    mov x19, x0
+    tbnz x0, #63, funos_user_smp_ipc_fail
+1:
+    mov x0, x19
+    mov w1, #1
+    add x2, sp, #16
+    mov x3, #1
+    mov x8, #0x22
+    svc #0
+    cbnz x0, 1b
+    ldr w1, [sp, #16]
+    cmp w1, #1
+    b.ne funos_user_smp_ipc_fail
+    adr x1, funos_user_smp_ipc_msg
+    mov w2, #23
+    mov w0, #1
+    mov x8, #1
+    svc #0
+    mov w0, #42
+    mov x8, #2
+    svc #0
+funos_user_smp_ipc_fail:
+    mov w0, #1
+    mov x8, #2
+    svc #0
+2:
+    b 2b
+funos_user_smp_ipc_msg:
+    .ascii "funos-user: smp ipc ok\n"
+.global funos_user_smp_ipc_end
+funos_user_smp_ipc_end:

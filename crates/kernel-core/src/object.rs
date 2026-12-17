@@ -297,6 +297,7 @@ impl<const N: usize> Default for ObjectTable<N> {
 mod tests {
     use super::{ObjectId, ObjectKind, ObjectTable, RefCount};
     use funos_abi::Error;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::thread;
 
@@ -334,6 +335,31 @@ mod tests {
         }
         assert_eq!(count.get(), 1);
         assert!(count.is_unique());
+    }
+
+    #[test]
+    fn concurrent_last_release_has_one_winner() {
+        let count = Arc::new(RefCount::new());
+        for _ in 0..3 {
+            assert!(count.try_add());
+        }
+        let winners = Arc::new(AtomicUsize::new(0));
+        let mut threads = Vec::new();
+        for _ in 0..4 {
+            let count = Arc::clone(&count);
+            let winners = Arc::clone(&winners);
+            threads.push(thread::spawn(move || {
+                if count.release() {
+                    winners.fetch_add(1, Ordering::SeqCst);
+                }
+            }));
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        assert_eq!(winners.load(Ordering::SeqCst), 1);
+        assert_eq!(count.get(), 0);
+        assert!(!count.try_add());
     }
 
     #[test]
