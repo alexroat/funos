@@ -1,7 +1,7 @@
 # funos plan
 
 Status: M0, M1, M2, and the M3 objective list are implemented and verified;
-M3.5 SMP gate is in progress (M3.5a CPU topology, M3.5b arm64 AP bring-up, M3.5c1 per-CPU timer/AP IRQ, M3.5c2 per-CPU scheduler, and M3.5c3 reschedule IPI complete). M3 increments:
+M3.5 SMP gate is in progress (M3.5a CPU topology, M3.5b arm64 AP bring-up, M3.5c1 per-CPU timer/AP IRQ, M3.5c2 per-CPU scheduler, M3.5c3 reschedule IPI, and M3.5d1 x86_64 AP bring-up complete). M3 increments:
 (M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, M3.1b2a thread table/run-queue split, M3.1b2b generation/stack reclaim, M3.2a native IPC/capability-space models, M3.2b kernel process/capability syscalls, M3.2c1 kernel endpoint/notification operations, M3.2c2 user-pointer IPC/arm64 smoke, M3.3a static ELF init/arm64 initrd, M3.3b1 address-space teardown, M3.3b2a initrd/process/spawn/wait, M3.3b2b exec, M3.3b3/M3.4a runtime/console service/serial shell, M3.2c3a shared-memory mappings, and M3.2c3b blocking waits complete; M3 objective list complete). M2 increments A-E are complete on
 all four targets, including user-task termination, guard-page/pointer tests,
 multi-task address-space isolation, user-mode timer preemption, local TLB

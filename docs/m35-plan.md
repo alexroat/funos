@@ -30,7 +30,11 @@ kernel lock; `-smp 1` still passes.
 - **M3.5c3 Reschedule IPI and idle-target wakeup (complete 2026-12-17):**
   GIC SGI reschedule IPI, pending-IPI coalescing, remote create/wake kicks,
   boot/AP IRQ classification, and exact IPI-count evidence. See ADR-0029.
-- **M3.5d x86_64 AP bring-up:** INIT/SIPI, LAPIC timer/IPI, per-CPU state.
+- **M3.5d1 x86_64 INIT/SIPI AP bring-up (complete 2026-12-17):**
+  low-memory real/protected/long-mode trampoline, per-AP stacks, LAPIC
+  INIT/SIPI, online markers, and PIC/PIT compatibility. See ADR-0030.
+- **M3.5d2 x86_64 LAPIC timer/IPI and per-CPU scheduler (next):** AP IDT/TSS,
+  local LAPIC timer, ICR IPIs, and x86_64 per-CPU scheduler integration.
 - **M3.5e arm32/x86_32 AP bring-up and per-CPU timer/scheduler.**
 - **M3.5f Cross-core TLB shootdown, IPC/wakeup migration, and concurrency
   hardening.**
@@ -60,3 +64,7 @@ kernel lock; `-smp 1` still passes.
   a pending bit and kicks an idle target. `make smp-sched-smoke` additionally
   requires exact `funos: smp ipi=1` / `=3` markers. `make ci` passed in 63 s
   with 94 host tests.
+- M3.5d1: `make ap-smoke` now also boots x86_64 with 2/4 vCPUs via LAPIC
+  INIT/SIPI and requires `funos: cpu 1/3 online` plus `smp online=2/4`. The
+  x86_64 PIT scheduler still passes with the LAPIC enabled. `make ci` passed in
+  64 s with 94 host tests.

@@ -169,6 +169,8 @@ pub use x86_64::sched::{
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub use x86_64::serial_try_read_byte;
+#[cfg(target_arch = "x86_64")]
+pub use x86_64::start_secondary_cpus;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub use x86_64::vm_teardown_self_test;
 #[cfg(target_arch = "x86_64")]
@@ -187,7 +189,7 @@ pub(crate) fn map_user_shared_pages_current(_frames: &[u64], _writable: bool) ->
     false
 }
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
 pub fn start_secondary_cpus(_info: &funos_abi::BootInfo) {}
 
 #[cfg(all(feature = "sched-smoke", not(target_arch = "aarch64")))]

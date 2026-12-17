@@ -7,9 +7,14 @@
 
 use core::arch::asm;
 
+use funos_abi::{CpuStartMethod, MAX_CPUS};
+
 use crate::boot;
 
+mod apic;
 pub(crate) mod mmu;
+
+core::arch::global_asm!(include_str!("x86_64/ap.S"));
 #[cfg(feature = "sched-smoke")]
 pub mod sched;
 #[cfg(feature = "user-smoke")]
@@ -40,6 +45,8 @@ mb2_header_end:
 
 .section .bss.page_tables, "aw", @nobits
 .align 4096
+.global x86_64_boot_pml4
+x86_64_boot_pml4:
 pml4:
     .skip 4096
 pdpt:
@@ -153,6 +160,38 @@ long_mode:
 "#
 );
 
+const AP_STACK_SIZE: usize = 16 * 1024;
+const AP_STACK_TABLE: usize = 256;
+
+#[repr(align(4096))]
+#[derive(Clone, Copy)]
+struct ApStack([u8; AP_STACK_SIZE]);
+
+static mut AP_STACKS: [ApStack; MAX_CPUS] = [ApStack([0; AP_STACK_SIZE]); MAX_CPUS];
+static mut AP_STACK_TOPS: [u64; AP_STACK_TABLE] = [0; AP_STACK_TABLE];
+
+extern "C" {
+    static x86_64_ap_trampoline_start: u8;
+    static x86_64_ap_trampoline_end: u8;
+    static x86_64_boot_pml4: u8;
+    fn x86_64_ap_entry();
+}
+
+/// Rust entry for an INIT/SIPI-started CPU. The assembly trampoline selected a
+/// stack indexed by the CPU's APIC id and switched to the kernel root.
+#[no_mangle]
+pub extern "C" fn x86_64_secondary_entry(apic_id: u64) -> ! {
+    let index = crate::percpu::current_index().unwrap_or(apic_id as usize);
+    crate::console::print(format_args!("funos: cpu {} online\n", index));
+    let _ = crate::percpu::mark_online(index);
+    loop {
+        // SAFETY: the AP stays parked with interrupts masked in this increment.
+        unsafe {
+            asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
     super::x86_serial::serial_init();
@@ -160,6 +199,62 @@ pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
     // boot structure described by `magic` (or by the PVH start magic).
     let boot_info = unsafe { boot::parse_x86_64(magic, info as u64) };
     crate::kernel_main(boot_info)
+}
+
+/// Bring up APs with INIT/SIPI through the BSP local APIC.
+pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+    if info.cpu_start != CpuStartMethod::Apic || info.cpus().len() <= 1 {
+        return;
+    }
+    let boot_pml4 = unsafe { core::ptr::addr_of!(x86_64_boot_pml4) } as usize as u64;
+    let kernel_root = mmu::kernel_root_physical();
+    if kernel_root == 0 {
+        return;
+    }
+    let stacks = unsafe { core::ptr::addr_of!(AP_STACKS) } as usize;
+    let tops = unsafe { core::ptr::addr_of_mut!(AP_STACK_TOPS) } as *mut u64;
+    let mut index = 0usize;
+    while index < info.cpus().len() {
+        let hardware_id = info.cpus()[index].hardware_id as usize;
+        if hardware_id < AP_STACK_TABLE {
+            let top = (stacks + (index + 1) * AP_STACK_SIZE) as u64;
+            // SAFETY: this BootInfo/table index was checked and the table is
+            // private BSS; the AP reads it only after the SIPI below.
+            unsafe {
+                tops.add(hardware_id).write(top);
+            }
+        }
+        index += 1;
+    }
+
+    let start = unsafe { core::ptr::addr_of!(x86_64_ap_trampoline_start) } as usize;
+    let end = unsafe { core::ptr::addr_of!(x86_64_ap_trampoline_end) } as usize;
+    if end <= start || end - start > 4096 {
+        panic!("x86_64: AP trampoline does not fit in one page");
+    }
+    let entry = x86_64_ap_entry as unsafe extern "C" fn() as usize as u64;
+    // SAFETY: the first 1 MiB is reserved by the frame allocator; 0x8000 is
+    // the SIPI vector page and is not used by the kernel image.
+    unsafe {
+        core::ptr::write_bytes(0x8000 as *mut u8, 0, 4096);
+        core::ptr::copy_nonoverlapping(start as *const u8, 0x8000 as *mut u8, end - start);
+        (0x8f30 as *mut u64).write_volatile(boot_pml4);
+        (0x8f38 as *mut u64).write_volatile(kernel_root);
+        (0x8f40 as *mut u64).write_volatile(entry);
+        (0x8f48 as *mut u64).write_volatile(tops as u64);
+    }
+
+    apic::init_bsp();
+    apic::send_init_all_excluding_self();
+    apic::delay(10_000);
+    apic::send_sipi_all_excluding_self(0x08);
+    apic::delay(1_000);
+    apic::send_sipi_all_excluding_self(0x08);
+
+    let expected = info.cpus().len();
+    while crate::percpu::online_count() < expected {
+        core::hint::spin_loop();
+    }
 }
 
 /// Replace the M1 bootstrap identity map with the W^X kernel mapping.

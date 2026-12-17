@@ -534,6 +534,16 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make ci`: exit 0 in 63 s (incremental full run), 94 host tests, and exact
   IPI-count markers.
 
+## M3.5d1 x86_64 AP bring-up evidence (2026-12-17)
+
+- `make ap-smoke` boots x86_64 with `-smp 2` and `-smp 4`; CPU1..3 print
+  `funos: cpu N online` and the boot CPU prints `funos: smp online=2/4`.
+- The x86_64 PIT/PIC scheduler smokes still pass with the local APIC enabled
+  and APs online. Host tests remain 94 (23 ABI + 71 kernel-core).
+- x86_64 APs currently park in `cli; hlt`: no local timer, IDT/TSS, IPI, or
+  scheduler participation yet.
+- `make ci`: exit 0 in 64 s (incremental full run), 94 host tests.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

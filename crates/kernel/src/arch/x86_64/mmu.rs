@@ -468,6 +468,11 @@ fn current_root() -> u64 {
     root & !(USER_PAGE_SIZE - 1)
 }
 
+/// Physical address of the shared W^X kernel PML4.
+pub fn kernel_root_physical() -> u64 {
+    KERNEL_ROOT.load(Ordering::Acquire)
+}
+
 #[cfg(feature = "task-smoke")]
 pub(crate) fn kernel_root() -> u64 {
     KERNEL_ROOT.load(Ordering::Acquire)
