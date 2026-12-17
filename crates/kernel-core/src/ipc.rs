@@ -164,12 +164,20 @@ impl<const W: usize> Notification<W> {
         self.word
     }
 
-    pub fn signal<const N: usize>(&mut self, mask: u32, scheduler: &mut SchedulerN<N>) -> u32 {
+    /// Set event bits without waking waiters. Used by kernel paths that do not
+    /// yet expose blocking waits, and as the single bit-update implementation
+    /// for `signal`.
+    pub fn signal_bits(&mut self, mask: u32) -> u32 {
         self.word |= mask;
+        self.word
+    }
+
+    pub fn signal<const N: usize>(&mut self, mask: u32, scheduler: &mut SchedulerN<N>) -> u32 {
+        let word = self.signal_bits(mask);
         if mask != 0 {
             self.waiters.wake_all(scheduler);
         }
-        self.word
+        word
     }
 
     pub fn take(&mut self, mask: u32) -> SysResult<u32> {
@@ -337,6 +345,15 @@ mod tests {
         assert_eq!(notification.take(0b101), Ok(0b101));
         assert_eq!(notification.take(0b101), Err(Error::WouldBlock));
         assert_eq!(notification.word(), 0);
+    }
+
+    #[test]
+    fn notification_signal_bits_does_not_need_a_scheduler() {
+        let mut notification = Notification::<4>::new();
+        assert_eq!(notification.signal_bits(0b101), 0b101);
+        assert_eq!(notification.signal_bits(0b10), 0b111);
+        assert_eq!(notification.take(0b010), Ok(0b010));
+        assert_eq!(notification.word(), 0b101);
     }
 
     #[test]

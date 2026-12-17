@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 complete; M3 in progress (M3.0-M3.2b complete: native ABI/capability model, object table, blocking/wait queues, thread table/run-queue split, generation/stack reclaim, native IPC message/object models, kernel process table and native capability syscalls).**
+**Current status: M0/M1/M2 complete; M3 in progress (M3.0-M3.2c1 complete: native ABI/capability model, object table, blocking/wait queues, thread table/run-queue split, generation/stack reclaim, native IPC message/object models, kernel process table/native capability syscalls, and kernel endpoint/notification operations).**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -132,8 +132,11 @@ console is the way to observe a boot.
 - M3.2b kernel process/capability wiring: process table, thread-to-process
   binding, global object/endpoint pools, corrected 31-bit handles, and native
   endpoint-create/capability-dup/revoke syscalls with an all-target self-test.
-  User trap-level IPC and send/recv are M3.2c; user address-space teardown is
-  M3.3.
+- M3.2c1 kernel endpoint/notification operations: nonblocking endpoint
+  send/recv with rights/badges, notification signal/take, final-revoke pool
+  cleanup, and an extended self-test requiring both capability and IPC markers.
+  User-pointer syscalls and user trap IPC smoke are M3.2c2; user address-space
+  teardown is M3.3.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault

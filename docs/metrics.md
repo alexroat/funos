@@ -89,10 +89,11 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (79 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (80 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
 object-table tests, the M3.1b2b generation/reclaim tests, the M3.2a
-message/capability-space/IPC model tests, and the M3.2b process-table tests). The smoke images are 37,732 bytes (x86_32),
+message/capability-space/IPC model tests, the M3.2b process-table tests, and the
+M3.2c1 notification signal/take test). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -290,6 +291,25 @@ Observed markers (QEMU/TCG, one vCPU):
 - User trap-level IPC smoke (current-process lookup through architecture syscall
   entry) is M3.2c. User address-space and endpoint-holding process teardown is
   M3.3.
+
+## M3.2c1 kernel endpoint/notification evidence (2026-12-17)
+
+- Host tests: 20 ABI and 60 kernel-core tests (80 total). The IPC models cover
+  queue bounds, badges, receiver/sender wakeup, notification coalescing, and
+  non-scheduler signal bits.
+- Kernel task-smoke images now print and require both
+  `funos: capability self-test ok` and `funos: ipc self-test ok`. The self-test
+  creates a process, endpoint capability, sends/receives a tagged message,
+  checks badge equality, exercises notification signal/take/WouldBlock, revokes
+  both object capabilities, and destroys the process on all four targets.
+- Task-smoke image sizes: x86_32 67,640; x86_64 78,768; arm32 139,588; arm64
+  152,048 bytes. Normal/panic/user/fault images are unchanged.
+- `make ci`: exit 0 in 67 s (incremental full run); all four normal/panic/user/
+  fault/scheduler/task/guard/badptr/multi/timer/TLB/stress smokes passed, and the
+  task-smoke marker check now requires both capability and IPC self-test lines.
+- Still deferred to M3.2c2/M3.3: user-pointer syscalls and copy-to-user,
+  message byte ABI, shared-memory mapping, blocking wait paths, reply ordering,
+  user trap IPC smoke, process/address-space teardown.
 
 ## Next metrics to add
 

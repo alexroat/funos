@@ -187,7 +187,8 @@ $(TASK_SMOKE_BUILD_TARGETS): task-smoke-build-%: build-%
 
 $(TASK_SMOKE_RUN_TARGETS): task-smoke-%: task-smoke-build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-smoke \
-	        --smoke --expect "funos: task starting" \
+	        --smoke --expect "funos: capability self-test ok" \
+	        --expect "funos: ipc self-test ok" --expect "funos: task starting" \
 	        --expect "funos-user: hello" --expect "funos: task exit code=42" \
 	        --expect "funos: task idle" \
 	        --require-regex 'funos: task idle ticks=[0-9]+'

@@ -4,8 +4,9 @@ Status: in progress (started 2026-12-17); M3.0 (native ABI and capability-table
 model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
 M3.1b2a (thread table / run-queue split), M3.1b2b (thread identity and
 kernel-stack reclaim), M3.2a (native IPC message/capability-space/object
-models), and M3.2b (kernel process/capability wiring and native syscall
-dispatch) are complete. Reference target: arm64
+models), M3.2b (kernel process/capability wiring and native syscall
+dispatch), and M3.2c1 (kernel endpoint/notification operations and self-test)
+are complete. Reference target: arm64
 QEMU virt; validation order arm64 -> x86_64 -> arm32 -> x86_32. All four targets
 remain buildable and bootable.
 
@@ -64,9 +65,15 @@ board support.
   thread-to-process binding, 31-bit handle correction, and native syscall
   dispatch for endpoint create, capability duplicate, and capability revoke.
   See ADR-0016.
-- **M3.2c Kernel IPC objects and user smoke:** map endpoint/notification/shared
-  memory objects into kernel syscalls, implement rights checks and blocking
-  wait paths, add reply/ordering rules, and add an arm64-first user IPC test.
+- **M3.2c1 Kernel endpoint/notification operations (complete 2026-12-17):**
+  nonblocking endpoint send/recv with SEND/RECV rights and sender badge,
+  notification create/signal/take with WAIT/SIGNAL rights, final-capability
+  object cleanup for both pools, and an extended kernel self-test (message
+  roundtrip plus signal/take/WouldBlock).
+- **M3.2c2 User-pointer IPC syscalls and user smoke:** add `copy_to_user_current`
+  for all targets, message byte ABI, endpoint send/recv and notification
+  syscalls with rights checks, shared-memory object/mapping path, blocking wait
+  paths, reply/ordering rules, and an arm64-first user-mode IPC smoke.
 - **M3.3 Init, loading and services:** initrd/boot-module path that works on
   the QEMU handoffs; static ELF loader; init manifest, spawn/exec/wait, service
   restart; minimal console service.
@@ -125,3 +132,4 @@ board support.
 - 2026-12-17: M3.1b2b thread identity and stack reclaim: ThreadId slot+generation, generation-wrap retirement, scheduler reclaim, IRQ-safe frame allocator, timer reaper frees dead non-current stacks. Clean-tree `make ci` passed in 120 s with 65 host tests. Address-space teardown remains M3.3.
 - 2026-12-17: M3.2a native IPC ABI and object models: 64-byte Message, CapabilitySpace with object refcount ownership, endpoint/notification/shared-memory host models, scheduler-generic wait queues. Clean-tree `make ci` passed in 122 s with 74 host tests.
 - 2026-12-17: M3.2b kernel process/capability wiring and syscall dispatch: process table, endpoint pool, thread binding, corrected 31-bit handles, native capability syscalls, and a self-test on all four task-smoke targets. Clean-tree `make ci` passed with 79 host tests.
+- 2026-12-17: M3.2c1 kernel endpoint/notification operations: nonblocking send/recv, notification signal/take, rights checks, pool cleanup, extended all-target self-test. `make ci` passed in 67 s with 80 host tests.

@@ -75,3 +75,11 @@ without a permanent global kernel lock.
   is too costly, a reserved-slot or pending-sender design needs its own ADR.
 - The model is ready to be wired under the kernel process/syscall layer without
   changing the object semantics.
+
+## Implementation note (M3.2c1, 2026-12-17)
+
+The kernel process layer now supports nonblocking endpoint `try_send`/`try_recv`
+with SEND/RECV capability rights and sender badge, and notification
+create/signal/take with WAIT/SIGNAL rights. Kernel self-tests exercise both on
+all four task-smoke targets. User-pointer syscalls, blocking waits, shared
+memory mapping, and reply ordering remain M3.2c2/M3.3.

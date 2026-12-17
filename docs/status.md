@@ -9,8 +9,9 @@ M0/M1/M2 are complete and **M3 is in progress**: M3.0 (native ABI and
 capability-table model), M3.1a (global object table), M3.1b1 (explicit
 blocking/wait queues), M3.1b2a (thread table / run-queue split), M3.1b2b
 (thread identity and kernel-stack reclaim), M3.2a (native IPC message,
-capability-space, and object models), and M3.2b (kernel process/capability
-wiring and native syscall dispatch) are complete. M2.1 (physical frames and SMP-ready
+capability-space, and object models), M3.2b (kernel process/capability
+wiring and native syscall dispatch), and M3.2c1 (kernel endpoint/notification
+operations and self-test) are complete. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -122,8 +123,9 @@ start.
   counts.
 - Wait queues are now generic over `SchedulerN<N>`, so the kernel's 64-thread
   scheduler can use the same blocking primitives. Kernel process/syscall wiring
-  is M3.2b; kernel send/recv, notifications, shared-memory mapping, and a user
-  IPC smoke are M3.2c.
+  is M3.2b; kernel endpoint/notification operations and the self-test are
+  M3.2c1; user-pointer syscalls, shared-memory mapping, and the user IPC smoke
+  are M3.2c2.
 - ADR-0015 records the message and object semantics.
 
 ## M3.2b: kernel process/capability wiring and native syscall dispatch (complete 2026-12-17)
@@ -152,6 +154,26 @@ start.
   self-test revokes first); user address-space teardown is also M3.3. The
   endpoint-create syscall is an unprivileged bring-up bootstrap until init or a
   capability factory exists.
+
+## M3.2c1: kernel endpoint/notification operations (complete 2026-12-17)
+
+- Kernel process methods now implement nonblocking endpoint `send`/`recv` with
+  SEND/RECV capability rights and sender badge, plus notification
+  create/signal/take with WAIT/SIGNAL rights. Missing capacity or empty queues
+  return `WouldBlock`; no blocking wait path is exposed yet.
+- Final capability revocation releases the object and resets the endpoint or
+  notification pool slot. Endpoint/notification pool cleanup when a process is
+  destroyed while still holding such capabilities remains M3.3 process teardown.
+- The kernel self-test now creates a process, endpoint capability, sends and
+  receives a tagged message, checks badge/message equality, exercises
+  notification signal/take/WouldBlock, revokes both object capabilities, and
+  destroys the process. It prints both capability and IPC markers on all four
+  task-smoke targets.
+- The task-smoke harness now requires `funos: capability self-test ok` and
+  `funos: ipc self-test ok` markers explicitly.
+- No new user syscall number or user-pointer ABI is frozen in this increment;
+  `copy_to_user_current`, message byte serialization, and user trap smoke are
+  M3.2c2.
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -406,7 +428,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | clean-tree run exit 0 (host elapsed 1274 s; heavily loaded host, not a performance baseline); final incremental rerun after cfg-import warning cleanup exit 0 in 46 s; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 79 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 67 s (incremental full run; all target builds and smokes); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 80 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -520,9 +542,10 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, and M3.2b are complete. M3.2c
-is next: kernel endpoint send/recv, notification and shared-memory syscalls,
-rights/blocking paths, reply/ordering rules, and an arm64-first user-mode IPC
+M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, and M3.2c1 are complete.
+M3.2c2 is next: user-pointer validation/copy-to-user, message byte ABI, endpoint
+send/recv and notification syscalls, shared-memory object/mapping handling,
+blocking wait paths, reply/ordering rules, and an arm64-first user-mode IPC
 smoke through the real trap entry. User address-space and endpoint-on-process
 teardown remain M3.3; then M3.3 init/initrd/ELF and M3.4 native shell over
 serial.
@@ -595,3 +618,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.1b2b thread identity and kernel-stack reclaim: generation-protected ThreadId, dead-slot reclaim, generation-wrap retirement, IRQ-safe frame allocator, timer reaper for non-current thread stacks. Clean-tree `make ci` passed in 120 s with 65 host tests. User address-space teardown remains M3.3.
 - 2026-12-17: M3.2a native IPC ABI and object models: 64-byte Message, CapabilitySpace, endpoint/notification/shared-memory models, scheduler-generic wait queues. Clean-tree `make ci` passed in 122 s with 74 host tests.
 - 2026-12-17: M3.2b kernel process/capability wiring: process table, per-process capability spaces, global object/endpoint pools, thread binding, corrected 31-bit handles, native endpoint-create/cap-dup/revoke syscalls, and all-target task-smoke self-test. Clean-tree `make ci` passed with 79 host tests.
+- 2026-12-17: M3.2c1 kernel endpoint/notification operations: nonblocking endpoint send/recv with rights/badge, notification signal/take, pool cleanup on final revoke, and an extended all-target self-test requiring both capability and IPC markers. `make ci` passed in 67 s with 80 host tests.

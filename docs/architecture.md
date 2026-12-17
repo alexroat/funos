@@ -175,8 +175,10 @@ adds the message ABI, refcounted `CapabilitySpace`, and host-tested
 endpoint/notification/shared-memory models. M3.2b adds a fixed-capacity kernel
 process table, per-process capability spaces, a global object table and endpoint
 pool, thread-to-process binding, and native endpoint-create/capability
-syscall dispatch; reply capabilities/order, send/recv, and the user-mode IPC
-trap smoke remain M3.2c.
+syscall dispatch. M3.2c1 adds nonblocking kernel endpoint send/recv and
+notification create/signal/take with capability rights and pool cleanup, plus
+an extended self-test; reply capabilities/order, user-pointer syscalls, shared
+memory mapping, and the user-mode IPC trap smoke remain M3.2c2.
 
 ## Multicore model
 

@@ -6,7 +6,8 @@
 //! signed-word result (non-negative success, negative `Error::as_wire()`).
 
 use funos_abi::{
-    Error, Handle, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE, SYSCALL_ENDPOINT_CREATE,
+    Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
+    SYSCALL_ENDPOINT_CREATE,
 };
 
 fn handle_result(result: SysResult<Handle>) -> isize {
@@ -79,6 +80,20 @@ pub fn self_test() {
     if !handle.is_valid() {
         panic!("funos: capability self-test: invalid handle");
     }
+    let sent = match Message::with_words(0x1234, &[1, 2, 3]) {
+        Some(message) => message,
+        None => panic!("funos: IPC self-test: message construction failed"),
+    };
+    if !matches!(crate::process::endpoint_send(process, handle, sent), Ok(())) {
+        panic!("funos: IPC self-test: endpoint send failed");
+    }
+    let received = match crate::process::endpoint_recv(process, handle) {
+        Ok(received) => received,
+        Err(_) => panic!("funos: IPC self-test: endpoint receive failed"),
+    };
+    if received.message() != sent || received.sender_badge() != Badge::NONE {
+        panic!("funos: IPC self-test: message/badge mismatch");
+    }
     let duplicate_rights = Rights::SEND.union(Rights::RECV).bits() as usize;
     let duplicate = match dispatch_for_process(
         process,
@@ -118,8 +133,36 @@ pub fn self_test() {
     if Error::from_wire(stale) != Some(Error::StaleHandle) {
         panic!("funos: capability self-test: stale handle was accepted");
     }
+
+    let notification = match crate::process::create_notification(process) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: IPC self-test: notification create failed"),
+    };
+    if !matches!(
+        crate::process::notification_signal(process, notification, 0b101),
+        Ok(0b101)
+    ) {
+        panic!("funos: IPC self-test: notification signal failed");
+    }
+    if !matches!(
+        crate::process::notification_take(process, notification, 0b101),
+        Ok(0b101)
+    ) {
+        panic!("funos: IPC self-test: notification take failed");
+    }
+    if !matches!(
+        crate::process::notification_take(process, notification, 0b101),
+        Err(Error::WouldBlock)
+    ) {
+        panic!("funos: IPC self-test: empty notification did not block");
+    }
+    if !matches!(crate::process::revoke_cap(process, notification), Ok(())) {
+        panic!("funos: IPC self-test: notification revoke failed");
+    }
+
     if !crate::process::destroy_process(process) {
         panic!("funos: capability self-test: process destroy failed");
     }
     crate::console::print(format_args!("funos: capability self-test ok\n"));
+    crate::console::print(format_args!("funos: ipc self-test ok\n"));
 }
