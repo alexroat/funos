@@ -1,0 +1,126 @@
+//! QEMU virt GICv2 and ARM generic-timer support shared by the boot CPU
+//! scheduler and secondary-CPU timer bring-up.
+
+use core::arch::asm;
+
+const TIMER_IRQ: u32 = 30;
+const GIC_SPURIOUS: u32 = 1023;
+
+const GICD_CTLR: u64 = 0x0000;
+const GICD_ISENABLER0: u64 = 0x0100;
+const GICD_IGROUPR0: u64 = 0x0080;
+const GICD_IPRIORITYR: u64 = 0x0400;
+const GICC_CTLR: u64 = 0x0000;
+const GICC_PMR: u64 = 0x0004;
+const GICC_IAR: u64 = 0x000c;
+const GICC_EOIR: u64 = 0x0010;
+
+const GICD_BASE: u64 = crate::platform::qemu_virt::GICD_BASE as u64;
+const GICC_BASE: u64 = crate::platform::qemu_virt::GICC_BASE as u64;
+
+fn read32(address: u64) -> u32 {
+    // SAFETY: GIC registers are mapped Device-nGnRnE in the kernel root.
+    unsafe { (address as *const u32).read_volatile() }
+}
+
+fn write32(address: u64, value: u32) {
+    // SAFETY: same Device mapping contract as read32.
+    unsafe { (address as *mut u32).write_volatile(value) }
+}
+
+fn write8(address: u64, value: u8) {
+    // SAFETY: GIC priority registers are byte-addressable in the mapped page.
+    unsafe { (address as *mut u8).write_volatile(value) }
+}
+
+/// Enable Group 0 forwarding in the global distributor and configure the
+/// calling CPU's banked timer PPI. GICv2 PPI enable/priority/group registers
+/// are banked per CPU, so every AP must also call `init_local_ppi`.
+pub fn init_distributor() {
+    // QEMU's direct-boot EL1 is the platform secure state. Keep the timer PPI
+    // in Group 0 and enable Group 0 in the distributor.
+    init_local_ppi();
+    write32(GICD_BASE + GICD_CTLR, 1);
+}
+
+/// Configure and enable the calling CPU's banked timer PPI.
+pub fn init_local_ppi() {
+    write32(GICD_BASE + GICD_IGROUPR0, 0);
+    write8(GICD_BASE + GICD_IPRIORITYR + TIMER_IRQ as u64, 0x80);
+    write32(GICD_BASE + GICD_ISENABLER0, 1 << TIMER_IRQ);
+}
+
+/// Enable this CPU's banked GICv2 CPU interface.
+pub fn init_cpu_interface() {
+    write32(GICC_BASE + GICC_PMR, 0xff);
+    write32(GICC_BASE + GICC_CTLR, 1);
+}
+
+fn read_cntfrq() -> u64 {
+    let value: u64;
+    // SAFETY: CNTFRQ_EL0 is the architected counter frequency register.
+    unsafe {
+        asm!("mrs {0}, cntfrq_el0", out(reg) value, options(nomem, nostack, preserves_flags));
+    }
+    value
+}
+
+fn timer_interval() -> u64 {
+    let frequency = read_cntfrq();
+    let interval = frequency / 100;
+    if interval == 0 {
+        1
+    } else {
+        interval
+    }
+}
+
+fn timer_rearm() {
+    let interval = timer_interval();
+    // SAFETY: CNTP_TVAL_EL0 programs the non-secure physical timer. Writing it
+    // reloads the down-counter and clears the interrupt condition.
+    unsafe {
+        asm!(
+            "msr cntp_tval_el0, {0}",
+            in(reg) interval,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+}
+
+/// Start this CPU's 100 Hz EL1 physical timer with interrupts unmasked at the
+/// timer device level. The caller must unmask IRQs in DAIF to receive the PPI.
+pub fn start_local_timer() {
+    // SAFETY: CNTP_CTL_EL0 controls the non-secure physical timer for EL1.
+    unsafe {
+        asm!(
+            "msr cntp_ctl_el0, xzr",
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+    timer_rearm();
+    // ENABLE=1, IMASK=0.
+    unsafe {
+        asm!(
+            "mov x0, #1",
+            "msr cntp_ctl_el0, x0",
+            out("x0") _,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+}
+
+/// Acknowledge the current GIC interrupt and rearm the local timer.
+/// Returns true only when the acknowledged interrupt was the timer PPI.
+pub fn handle_timer_irq() -> bool {
+    let intid = read32(GICC_BASE + GICC_IAR);
+    if intid == GIC_SPURIOUS {
+        return false;
+    }
+    write32(GICC_BASE + GICC_EOIR, intid);
+    if intid != TIMER_IRQ {
+        return false;
+    }
+    timer_rearm();
+    true
+}

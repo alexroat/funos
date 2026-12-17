@@ -11,21 +11,55 @@ use funos_abi::{BootInfo, MAX_CPUS};
 
 static ONLINE: AtomicU32 = AtomicU32::new(0);
 static BOOT_INDEX: AtomicUsize = AtomicUsize::new(usize::MAX);
+static CPU_COUNT: AtomicUsize = AtomicUsize::new(0);
+static HARDWARE_IDS: [AtomicUsize; MAX_CPUS] = [
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+];
+static TICKS: [AtomicU32; MAX_CPUS] = [
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
+static TIMER_OK: AtomicU32 = AtomicU32::new(0);
 
 /// Match the executing CPU to the BootInfo topology and mark it online.
 pub fn init(info: &BootInfo) {
     let current = crate::arch::cpu_hardware_id();
     let mut boot = 0usize;
     let mut index = 0usize;
-    while index < info.cpus().len() {
+    let count = if info.cpus().len() < MAX_CPUS {
+        info.cpus().len()
+    } else {
+        MAX_CPUS
+    };
+    while index < count {
+        HARDWARE_IDS[index].store(info.cpus()[index].hardware_id as usize, Ordering::Release);
         if info.cpus()[index].hardware_id == current {
             boot = index;
-            break;
         }
         index += 1;
     }
+    CPU_COUNT.store(count, Ordering::Release);
     BOOT_INDEX.store(boot, Ordering::Release);
     let _ = mark_online(boot);
+}
+
+/// Translate the executing CPU's hardware id back to its BootInfo index.
+pub fn current_index() -> Option<usize> {
+    let current = crate::arch::cpu_hardware_id() as usize;
+    let count = CPU_COUNT.load(Ordering::Acquire);
+    let mut index = 0usize;
+    while index < count {
+        if HARDWARE_IDS[index].load(Ordering::Acquire) == current {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
 }
 
 pub fn boot_index() -> usize {
@@ -43,4 +77,25 @@ pub fn mark_online(index: usize) -> bool {
 
 pub fn online_count() -> usize {
     ONLINE.load(Ordering::Acquire).count_ones() as usize
+}
+
+/// Record one timer interrupt on a CPU and return its new tick count.
+pub fn note_timer_tick(index: usize) -> u32 {
+    if index >= MAX_CPUS {
+        return 0;
+    }
+    TICKS[index].fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Mark a CPU's timer as having produced the required evidence ticks.
+pub fn mark_timer_ok(index: usize) -> bool {
+    if index >= MAX_CPUS {
+        return false;
+    }
+    let bit = 1u32 << index;
+    TIMER_OK.fetch_or(bit, Ordering::AcqRel) & bit == 0
+}
+
+pub fn timer_ok_count() -> usize {
+    TIMER_OK.load(Ordering::Acquire).count_ones() as usize
 }

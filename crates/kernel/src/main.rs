@@ -152,6 +152,10 @@ fn kernel_main(info: BootInfo) -> ! {
         percpu::online_count(),
         percpu::boot_index()
     ));
+    console::print(format_args!(
+        "funos: smp ap_timers={}\n",
+        percpu::timer_ok_count()
+    ));
 
     #[cfg(feature = "task-smoke")]
     {

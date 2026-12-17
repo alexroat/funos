@@ -490,6 +490,22 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make ci`: exit 0 in 77 s (incremental full run), 90 host tests, and all
   target smokes including the AP online checks.
 
+## M3.5c1 per-CPU timer evidence (2026-12-17)
+
+- Host tests remain 23 ABI + 67 kernel-core (90 total).
+- `make ap-smoke` with two vCPUs requires CPU1 `funos: cpu 1 timer ok` and
+  `funos: smp ap_timers=1`; with four vCPUs it requires CPU3 `timer ok` and
+  `ap_timers=3`.
+- `make ap-init-smoke` runs initrd/shared-memory/notification/console/shell with
+  two vCPUs while CPU1 is taking timer interrupts.
+- The boot CPU scheduler and all previous timer/task smokes still pass through
+  the shared GIC/timer module. Image sizes at this increment: normal arm64
+  kernel 102,896 bytes, init-smoke kernel 176,624 bytes.
+- `make ci`: exit 0 in 63 s (incremental full run), 90 host tests, and all
+  target smokes including AP timer evidence.
+- Still open: per-CPU run queues/current-thread scheduling, reschedule IPIs,
+  x86/arm32 AP bring-up, TLB shootdown, and cross-core stress.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

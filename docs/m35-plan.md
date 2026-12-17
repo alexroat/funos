@@ -20,9 +20,12 @@ kernel lock; `-smp 1` still passes.
 - **M3.5b Per-CPU online state and arm64 AP bring-up (complete 2026-12-17):**
   boot-index matching, per-CPU online bitmask, four secondary stacks, HVC PSCI
   `CPU_ON`, AP MMU enable, online markers, and AP idle parking. See ADR-0026.
-- **M3.5c Per-CPU timer/GIC, scheduler, and current-thread state (next):**
-  per-CPU run queues, per-CPU timer/GIC setup, reschedule IPI,
-  idle/migration policy, and `-smp 1/2/4` user-task stress.
+- **M3.5c1 Per-CPU timer/GIC and AP IRQ foundation (complete 2026-12-17):**
+  shared GICv2/generic-timer module, AP-local PPI setup, minimal AP vectors,
+  per-CPU tick/ready state, and boot-time timer evidence. See ADR-0027.
+- **M3.5c2 Per-CPU scheduler and current-thread state (next):** per-CPU run
+  queues/current threads, reschedule IPI, idle/migration policy, and
+  `-smp 1/2/4` user-task stress.
 - **M3.5d x86_64 AP bring-up:** INIT/SIPI, LAPIC timer/IPI, per-CPU state.
 - **M3.5e arm32/x86_32 AP bring-up and per-CPU timer/scheduler.**
 - **M3.5f Cross-core TLB shootdown, IPC/wakeup migration, and concurrency
@@ -39,3 +42,8 @@ kernel lock; `-smp 1` still passes.
   vCPUs and requires `funos: smp online=2`. APs park in WFE; no per-CPU
   scheduler/timer/IPI yet. `make ci` passed in 77 s with 90 host tests on the
   M3.5b code.
+- M3.5c1: arm64 APs install their own vectors, enable their banked GICv2 timer
+  PPI, and take local timer interrupts. `make ap-smoke` requires
+  `funos: cpu N timer ok` and `funos: smp ap_timers=1/3`; the init/shell path
+  still passes with two vCPUs. APs still do not run scheduler threads.
+  `make ci` passed in 63 s with 90 host tests.

@@ -319,17 +319,20 @@ ap-smoke: ap-smoke-arm64
 ap-smoke-arm64: build-arm64
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel \
 	        --smoke --smp 2 --expect "funos: cpu 1 online" \
-	        --expect "funos: smp online=2"
+	        --expect "funos: cpu 1 timer ok" --expect "funos: smp online=2" \
+	        --expect "funos: smp ap_timers=1"
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel \
 	        --smoke --smp 4 --expect "funos: cpu 3 online" \
-	        --expect "funos: smp online=4"
+	        --expect "funos: cpu 3 timer ok" --expect "funos: smp online=4" \
+	        --expect "funos: smp ap_timers=3"
 
 ap-init-smoke: ap-init-smoke-arm64
 
 ap-init-smoke-arm64: init-smoke-build-arm64
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --smp 2 --timeout 15 \
-	        --expect "funos: cpu 1 online" --expect "funos: smp online=2" \
+	        --expect "funos: cpu 1 online" --expect "funos: cpu 1 timer ok" \
+	        --expect "funos: smp online=2" --expect "funos: smp ap_timers=1" \
 	        --expect "funos-init: shared memory ok" --expect "funos> "
 
 

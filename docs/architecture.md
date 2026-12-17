@@ -199,8 +199,11 @@ remain deferred. M3.5a adds BootInfo CPU topology/start-method discovery from
 FDT `/cpus` and ACPI MADT, custom-DTB CPU nodes, and a 2/4-vCPU QEMU smoke
 matrix. M3.5b adds per-CPU online state, arm64 secondary stacks/trampoline,
 HVC PSCI `CPU_ON`, shared-root MMU enable on APs, and boot-time online
-verification; APs park in WFE. Per-CPU scheduler/timer, IPIs, TLB shootdown,
-and x86/arm32 AP bring-up remain. M3.5 remains the gate before M4a.
+verification. M3.5c1 adds a shared GICv2/generic-timer path, banked per-CPU
+PPI setup, minimal AP vectors with a full IRQ trap frame, and per-CPU timer
+tick evidence. APs currently acknowledge timers and park; per-CPU scheduler/
+current-thread state, IPIs, TLB shootdown, and x86/arm32 AP bring-up remain.
+M3.5 remains the gate before M4a.
 
 ## Multicore model
 
@@ -464,3 +467,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0024: blocking endpoint, notification, and process waits.
 - ADR-0025: CPU topology discovery and the QEMU SMP smoke matrix.
 - ADR-0026: per-CPU online state and arm64 PSCI AP bring-up.
+- ADR-0027: per-CPU AP timer interrupts and the shared GIC/timer path.

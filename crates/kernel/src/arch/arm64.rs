@@ -11,8 +11,11 @@ use funos_abi::{Arch, CpuStartMethod};
 pub(crate) mod mmu;
 #[cfg(feature = "sched-smoke")]
 pub mod sched;
+mod timer;
 #[cfg(feature = "user-smoke")]
 mod user;
+
+core::arch::global_asm!(include_str!("arm64/ap.S"));
 
 core::arch::global_asm!(
     r#"
@@ -110,17 +113,64 @@ fn psci_cpu_on(target: u64, entry: u64, context: u64) -> i64 {
 #[no_mangle]
 pub extern "C" fn funos_secondary_entry(index: usize) -> ! {
     mmu::enable_secondary_cpu();
-    #[cfg(feature = "user-smoke")]
-    user::install_vectors();
+    install_ap_vectors();
     crate::console::print(format_args!("funos: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
+    timer::init_local_ppi();
+    timer::init_cpu_interface();
+    timer::start_local_timer();
+    // SAFETY: unmask IRQ delivery only after vectors, GIC interface, and the
+    // local timer are initialized.
+    unsafe {
+        core::arch::asm!("msr daifclr, #2", options(nomem, nostack, preserves_flags));
+    }
     loop {
-        // SAFETY: WFE is the architectural low-power wait instruction. Local
-        // interrupts remain masked on the secondary CPU in this increment.
+        // SAFETY: WFE is the architectural low-power wait instruction; timer
+        // IRQs wake the CPU and are acknowledged by the AP vector handler.
         unsafe {
             core::arch::asm!("wfe", options(nomem, nostack, preserves_flags));
         }
     }
+}
+
+extern "C" {
+    static arm64_ap_vectors: u8;
+}
+
+fn install_ap_vectors() {
+    // SAFETY: address of the 2 KiB-aligned AP vector table; no reference is
+    // created. The table is linked into the kernel and mapped at EL1.
+    let vectors = unsafe { core::ptr::addr_of!(arm64_ap_vectors) } as usize as u64;
+    if vectors & 0x7ff != 0 {
+        panic!("arm64: AP vector table is not 2 KiB aligned");
+    }
+    // SAFETY: VBAR_EL1 is an EL1 system register and the table is mapped.
+    unsafe {
+        core::arch::asm!(
+            "msr vbar_el1, {0}",
+            in(reg) vectors,
+            options(nostack, preserves_flags),
+        );
+        core::arch::asm!("isb", options(nostack));
+    }
+}
+
+const AP_TIMER_OK_TICKS: u32 = 3;
+
+/// Minimal AP IRQ handler: acknowledge GIC interrupts and count local timer
+/// ticks. APs do not enter the scheduler yet.
+#[no_mangle]
+pub extern "C" fn arm64_ap_irq_dispatch(frame: *mut u64) -> *mut u64 {
+    if timer::handle_timer_irq() {
+        if let Some(index) = crate::percpu::current_index() {
+            let ticks = crate::percpu::note_timer_tick(index);
+            if ticks == AP_TIMER_OK_TICKS {
+                crate::console::print(format_args!("funos: cpu {} timer ok\n", index));
+                let _ = crate::percpu::mark_timer_ok(index);
+            }
+        }
+    }
+    frame
 }
 
 #[no_mangle]
@@ -169,7 +219,9 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
     let boot_index = crate::percpu::boot_index();
     let boot_id = cpu_hardware_id();
     let entry = arm64_secondary_entry as unsafe extern "C" fn() as usize as u64;
+    timer::init_distributor();
     let mut expected = crate::percpu::online_count();
+    let mut expected_aps = 0usize;
     let mut index = 0usize;
     while index < info.cpus().len() {
         let cpu = info.cpus()[index];
@@ -177,6 +229,7 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
             let result = psci_cpu_on(cpu.hardware_id, entry, index as u64);
             if result == 0 {
                 expected += 1;
+                expected_aps += 1;
             } else {
                 crate::console::print(format_args!(
                     "funos: cpu {} start failed ret={}\n",
@@ -189,6 +242,9 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
     // Wait for every successfully started AP to report itself online. A
     // broken trampoline fails the smoke timeout rather than racing markers.
     while crate::percpu::online_count() < expected {
+        core::hint::spin_loop();
+    }
+    while crate::percpu::timer_ok_count() < expected_aps {
         core::hint::spin_loop();
     }
 }
