@@ -8,16 +8,18 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use funos_kernel_core::alloc::PAGE_SIZE;
-use funos_kernel_core::sched::{Scheduler, ThreadId, ThreadKind, PRIORITY_IDLE};
+use funos_kernel_core::sched::{SchedulerN, ThreadId, ThreadKind, PRIORITY_IDLE};
 
 use crate::sync::IrqLock;
 
 const THREAD_STACK_PAGES: usize = 4;
+const KERNEL_THREADS: usize = 64;
+type KernelScheduler = SchedulerN<KERNEL_THREADS>;
 
-static SCHEDULER: IrqLock<Scheduler> = IrqLock::new(Scheduler::new());
+static SCHEDULER: IrqLock<KernelScheduler> = IrqLock::new(SchedulerN::new());
 
 #[cfg(feature = "task-smoke")]
-fn activate(scheduler: &Scheduler, id: ThreadId) {
+fn activate(scheduler: &KernelScheduler, id: ThreadId) {
     if let Some(stack_top) = scheduler.stack_top(id) {
         let address_space = scheduler.address_space(id).unwrap_or(0);
         crate::arch::sched_activate(address_space, stack_top);

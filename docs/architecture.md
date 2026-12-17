@@ -138,8 +138,11 @@ still pending.
 
 Threads are scheduled by a simple O(1) priority scheduler with round-robin within
 a priority. An idle thread always exists, one per CPU once SMP is active. M2.4
-implements the policy in `funos-kernel-core` with a fixed 16-thread table,
-eight priority levels, and trap-frame context switches (ADR-0012). All four
+implements the policy in `funos-kernel-core`: `ThreadTable` owns thread metadata,
+`RunQueue` owns per-CPU ready/current/tick state, and the `SchedulerN` facade
+keeps the M2 API. The kernel configures 64 threads; host tests use the 16-thread
+default. There are eight priority levels and trap-frame context switches
+(ADR-0012, ADR-0013). All four
 targets have feature-gated timer preemption: PIT/PIC on x86, GICv2 plus the
 generic physical timer on ARM. arm64 saves ELR/SPSR/SP_EL0 and FP/SIMD in its
 frame; arm32 saves each SVC-mode thread context on its stack and uses a

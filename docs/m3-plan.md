@@ -1,8 +1,8 @@
 # M3 implementation plan
 
 Status: in progress (started 2026-12-17); M3.0 (native ABI and capability-table
-model), M3.1a (global object table), and M3.1b1 (explicit blocking/wait queues)
-are complete. Reference target: arm64
+model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
+and M3.1b2a (thread table / run-queue split) are complete. Reference target: arm64
 QEMU virt; validation order arm64 -> x86_64 -> arm32 -> x86_32. All four targets
 remain buildable and bootable.
 
@@ -43,9 +43,13 @@ board support.
   `block_current_and_switch` with saved context; fixed-capacity FIFO
   `WaitQueue<N>` with duplicate/full rejection, removal, and wake-one/all
   scheduler integration.
-- **M3.1b2 Kernel thread/run-queue model:** split thread objects from per-CPU run
-  queues, configurable thread capacity, and stack/address-space reclaim with
-  generation invalidation.
+- **M3.1b2a Thread table / run-queue split (complete 2026-12-17):** separate
+  `ThreadTable<N>` thread metadata from `RunQueue` ready/current/tick state,
+  keep a compatible `Scheduler` facade, make capacity const-generic, and use 64
+  kernel threads (16 default for host tests).
+- **M3.1b2b Thread identity and reclaim:** add generation-protected thread ids,
+  reclaim dead thread slots, and release stacks/address spaces without stale-id
+  ABA hazards.
 - **M3.2 Capabilities and IPC:** per-process capability tables wired to objects;
   endpoints, notifications, shared-memory capabilities, rights/revocation and
   error mapping; inline small messages and shared-memory bulk transfers;
@@ -104,3 +108,4 @@ board support.
   skips are acceptable only when documented and reported.
 - 2026-12-17: M3.1a global object table: `ObjectId`, `ObjectKind`, `ObjectTable<N>`, generation checks, RefCount ownership, reclaim on last reference, and capability retain/revoke pairing tests. Clean-tree `make ci` passed in 122 s with 50 host tests.
 - 2026-12-17: M3.1b1 explicit blocking and wait queues: immediate block/switch with saved context, fixed FIFO WaitQueue with remove/wake-one/wake-all, and host tests. Clean-tree `make ci` passed in 137 s with 54 host tests.
+- 2026-12-17: M3.1b2a thread table / run-queue split: ThreadTable owns thread metadata, RunQueue owns per-CPU ready/current/tick state, SchedulerN<N> is the facade, kernel uses 64 threads. Clean-tree `make ci` passed in 120 s with 62 host tests.

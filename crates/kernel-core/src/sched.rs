@@ -1,120 +1,41 @@
-//! Portable thread scheduler logic.
+//! Portable thread scheduler facade.
 //!
-//! The scheduler is a fixed-capacity, priority + round-robin policy object.
-//! Architecture code owns stacks, trap frames, and address spaces; this module
-//! stores the per-thread metadata and opaque context handles so the policy can
-//! be host-tested without privileged instructions or hardware.
-//!
-//! The structure is deliberately per-CPU-shaped: an instance represents one
-//! CPU's ready queues and current thread. Active SMP will instantiate one per
-//! CPU and add cross-CPU balancing/wakeup paths.
+//! Thread metadata lives in `thread::ThreadTable`; per-CPU ready/current/tick
+//! state lives in `runqueue::RunQueue`. This facade keeps the existing scheduler
+//! API used by the kernel and the M2 QEMU smoke tests stable while making the
+//! object/queue split explicit.
 
 #![forbid(unsafe_code)]
 
-pub const MAX_THREADS: usize = 16;
-pub const PRIORITY_LEVELS: usize = 8;
-pub const PRIORITY_IDLE: u8 = (PRIORITY_LEVELS - 1) as u8;
+use crate::runqueue::RunQueue;
+use crate::thread::ThreadTable;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ThreadId(pub u16);
-
-impl ThreadId {
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ThreadState {
-    Unused,
-    Reserved,
-    Ready,
-    Running,
-    Blocked,
-    Dead,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ThreadKind {
-    Idle,
-    Kernel,
-    User,
-}
-
-#[derive(Clone, Copy)]
-struct Thread {
-    state: ThreadState,
-    priority: u8,
-    kind: ThreadKind,
-    /// Architecture-specific saved trap-frame pointer. Opaque to this module.
-    context: usize,
-    stack_top: u64,
-    entry: usize,
-    arg: usize,
-    address_space: usize,
-}
-
-const EMPTY_THREAD: Thread = Thread {
-    state: ThreadState::Unused,
-    priority: PRIORITY_IDLE,
-    kind: ThreadKind::Kernel,
-    context: 0,
-    stack_top: 0,
-    entry: 0,
-    arg: 0,
-    address_space: 0,
+pub use crate::thread::{
+    ThreadId, ThreadKind, ThreadState, MAX_SCHEDULABLE_THREADS, MAX_THREADS, PRIORITY_IDLE,
+    PRIORITY_LEVELS,
 };
 
-/// One CPU's scheduler state.
-pub struct Scheduler {
-    threads: [Thread; MAX_THREADS],
-    ready: [u64; PRIORITY_LEVELS],
-    rr_cursor: [u8; PRIORITY_LEVELS],
-    current: Option<ThreadId>,
-    idle: Option<ThreadId>,
-    ticks: u64,
-    need_resched: bool,
+/// A configured thread table plus one CPU's run queue.
+pub struct SchedulerN<const N: usize> {
+    threads: ThreadTable<N>,
+    runqueue: RunQueue,
 }
 
-impl Scheduler {
-    pub const fn new() -> Scheduler {
-        Scheduler {
-            threads: [EMPTY_THREAD; MAX_THREADS],
-            ready: [0; PRIORITY_LEVELS],
-            rr_cursor: [0; PRIORITY_LEVELS],
-            current: None,
-            idle: None,
-            ticks: 0,
-            need_resched: false,
+/// Default scheduler capacity used by host tests and the legacy M2 smoke paths.
+pub type Scheduler = SchedulerN<MAX_THREADS>;
+
+impl<const N: usize> SchedulerN<N> {
+    pub const fn new() -> SchedulerN<N> {
+        SchedulerN {
+            threads: ThreadTable::new(),
+            runqueue: RunQueue::new(),
         }
     }
 
-    /// Reserve a thread slot. The architecture layer builds the initial trap
-    /// frame using the returned id, then calls `publish` to make it runnable.
     pub fn reserve(&mut self, priority: u8, kind: ThreadKind) -> Option<ThreadId> {
-        if priority as usize >= PRIORITY_LEVELS {
-            return None;
-        }
-        let mut index = 0usize;
-        while index < MAX_THREADS {
-            if self.threads[index].state == ThreadState::Unused {
-                let thread = &mut self.threads[index];
-                thread.state = ThreadState::Reserved;
-                thread.priority = priority;
-                thread.kind = kind;
-                thread.context = 0;
-                thread.stack_top = 0;
-                thread.entry = 0;
-                thread.arg = 0;
-                thread.address_space = 0;
-                return Some(ThreadId(index as u16));
-            }
-            index += 1;
-        }
-        None
+        self.threads.reserve(priority, kind)
     }
 
-    /// Fill in a reserved thread and enqueue it as ready.
     #[allow(clippy::too_many_arguments)]
     pub fn publish(
         &mut self,
@@ -125,230 +46,140 @@ impl Scheduler {
         arg: usize,
         address_space: usize,
     ) -> bool {
-        let index = id.index();
-        if index >= MAX_THREADS || self.threads[index].state != ThreadState::Reserved {
+        if !self
+            .threads
+            .publish(id, context, stack_top, entry, arg, address_space)
+        {
             return false;
         }
-        let thread = &mut self.threads[index];
-        thread.context = context;
-        thread.stack_top = stack_top;
-        thread.entry = entry;
-        thread.arg = arg;
-        thread.address_space = address_space;
-        thread.state = ThreadState::Ready;
-        let priority = thread.priority as usize;
-        self.ready[priority] |= 1u64 << index;
-        true
+        match self.threads.priority(id) {
+            Some(priority) => self.runqueue.enqueue(id, priority),
+            None => false,
+        }
     }
 
     pub fn set_idle(&mut self, id: ThreadId) -> bool {
-        let index = id.index();
-        if index >= MAX_THREADS || self.threads[index].state == ThreadState::Unused {
-            return false;
+        if self.threads.kind(id) == Some(ThreadKind::Idle) {
+            self.runqueue.set_idle(id);
+            true
+        } else {
+            false
         }
-        if self.threads[index].kind != ThreadKind::Idle {
-            return false;
-        }
-        self.idle = Some(id);
-        true
     }
 
-    /// Select the first runnable thread and make it current.
     pub fn start(&mut self) -> Option<ThreadId> {
-        let next = self.pick_next_ready()?;
-        self.threads[next.index()].state = ThreadState::Running;
-        self.current = Some(next);
-        Some(next)
+        self.runqueue.start(&mut self.threads)
     }
 
-    /// Advance the timer tick state. The architecture tick handler calls this
-    /// before asking the scheduler to preempt the current thread.
     pub fn tick(&mut self) -> u64 {
-        self.ticks = self.ticks.wrapping_add(1);
-        self.need_resched = true;
-        self.ticks
+        self.runqueue.tick()
     }
 
-    /// Save the current trap frame and choose the next runnable thread.
-    ///
-    /// A running thread is placed back in its priority queue before selection.
-    /// Dead and blocked threads are not requeued, which is how thread exit and
-    /// blocking remove a thread from the CPU.
     pub fn preempt(&mut self, context: usize) -> Option<ThreadId> {
-        let current = self.current?;
-        self.threads[current.index()].context = context;
-        if self.threads[current.index()].state == ThreadState::Running {
-            self.threads[current.index()].state = ThreadState::Ready;
-            let priority = self.threads[current.index()].priority as usize;
-            self.ready[priority] |= 1u64 << current.index();
-        }
-        self.need_resched = false;
-        let next = self.pick_next_ready()?;
-        self.threads[next.index()].state = ThreadState::Running;
-        self.current = Some(next);
-        Some(next)
+        self.runqueue.preempt(&mut self.threads, context)
     }
 
     pub fn current(&self) -> Option<ThreadId> {
-        self.current
+        self.runqueue.current()
     }
 
     pub fn current_context(&self) -> Option<usize> {
-        self.current.map(|id| self.threads[id.index()].context)
+        self.current().and_then(|id| self.context(id))
     }
 
     pub fn idle(&self) -> Option<ThreadId> {
-        self.idle
+        self.runqueue.idle()
     }
 
     pub fn ticks(&self) -> u64 {
-        self.ticks
+        self.runqueue.ticks()
     }
 
     pub fn need_resched(&self) -> bool {
-        self.need_resched
+        self.runqueue.need_resched()
     }
 
     pub fn context(&self, id: ThreadId) -> Option<usize> {
-        self.get(id).map(|thread| thread.context)
+        self.threads.context(id)
     }
 
     pub fn kind(&self, id: ThreadId) -> Option<ThreadKind> {
-        self.get(id).map(|thread| thread.kind)
+        self.threads.kind(id)
     }
 
     pub fn state(&self, id: ThreadId) -> Option<ThreadState> {
-        self.get(id).map(|thread| thread.state)
+        self.threads.state(id)
     }
 
     pub fn priority(&self, id: ThreadId) -> Option<u8> {
-        self.get(id).map(|thread| thread.priority)
+        self.threads.priority(id)
     }
 
     pub fn stack_top(&self, id: ThreadId) -> Option<u64> {
-        self.get(id).map(|thread| thread.stack_top)
+        self.threads.stack_top(id)
     }
 
     pub fn entry(&self, id: ThreadId) -> Option<usize> {
-        self.get(id).map(|thread| thread.entry)
+        self.threads.entry(id)
     }
 
     pub fn arg(&self, id: ThreadId) -> Option<usize> {
-        self.get(id).map(|thread| thread.arg)
+        self.threads.arg(id)
     }
 
     pub fn address_space(&self, id: ThreadId) -> Option<usize> {
-        self.get(id).map(|thread| thread.address_space)
+        self.threads.address_space(id)
     }
 
     pub fn set_context(&mut self, id: ThreadId, context: usize) -> bool {
-        match self.get_mut(id) {
-            Some(thread) if thread.state != ThreadState::Unused => {
-                thread.context = context;
-                true
-            }
-            _ => false,
-        }
+        self.threads.set_context(id, context)
     }
 
-    /// Mark a thread dead and remove it from the ready set if present.
     pub fn mark_dead(&mut self, id: ThreadId) -> bool {
-        let index = id.index();
-        if index >= MAX_THREADS || self.threads[index].state == ThreadState::Unused {
-            return false;
+        if self.threads.mark_dead(id) {
+            self.runqueue.remove_ready(id);
+            true
+        } else {
+            false
         }
-        let priority = self.threads[index].priority as usize;
-        self.ready[priority] &= !(1u64 << index);
-        self.threads[index].state = ThreadState::Dead;
-        true
     }
 
-    /// Mark the current thread dead. It will be switched out by the next trap
-    /// or tick; no other thread can be resumed from this call path.
     pub fn exit_current(&mut self) -> bool {
-        match self.current {
+        match self.runqueue.current() {
             Some(id) => self.mark_dead(id),
             None => false,
         }
     }
 
-    /// Block the current thread until `wake` is called.
     pub fn block_current(&mut self) -> bool {
-        match self.current {
-            Some(id) => {
-                self.threads[id.index()].state = ThreadState::Blocked;
-                true
-            }
+        match self.runqueue.current() {
+            Some(id) => self.threads.set_state(id, ThreadState::Blocked),
             None => false,
         }
     }
 
-    /// Block the current thread, save its context, and select the next
-    /// runnable thread immediately. This is the explicit reschedule operation
-    /// used by blocking syscalls and IPC waits; it must not rely on the next
-    /// timer tick.
     pub fn block_current_and_switch(&mut self, context: usize) -> Option<ThreadId> {
         if !self.block_current() {
             return None;
         }
-        self.preempt(context)
+        self.runqueue.preempt(&mut self.threads, context)
     }
 
-    /// Make a blocked thread runnable again.
     pub fn wake(&mut self, id: ThreadId) -> bool {
-        let index = id.index();
-        if index >= MAX_THREADS || self.threads[index].state != ThreadState::Blocked {
-            return false;
+        match self.threads.wake(id) {
+            Some(priority) => self.runqueue.enqueue(id, priority),
+            None => false,
         }
-        self.threads[index].state = ThreadState::Ready;
-        let priority = self.threads[index].priority as usize;
-        self.ready[priority] |= 1u64 << index;
-        true
     }
 
     pub fn used_threads(&self) -> usize {
-        self.threads
-            .iter()
-            .filter(|thread| thread.state != ThreadState::Unused)
-            .count()
+        self.threads.used_threads()
     }
+}
 
-    fn get(&self, id: ThreadId) -> Option<&Thread> {
-        let index = id.index();
-        if index >= MAX_THREADS || self.threads[index].state == ThreadState::Unused {
-            None
-        } else {
-            Some(&self.threads[index])
-        }
-    }
-
-    fn get_mut(&mut self, id: ThreadId) -> Option<&mut Thread> {
-        let index = id.index();
-        if index >= MAX_THREADS {
-            return None;
-        }
-        Some(&mut self.threads[index])
-    }
-
-    fn pick_next_ready(&mut self) -> Option<ThreadId> {
-        let mut priority = 0usize;
-        while priority < PRIORITY_LEVELS {
-            let bits = self.ready[priority];
-            if bits != 0 {
-                let start = self.rr_cursor[priority] as usize % MAX_THREADS;
-                let upper = bits & (!0u64 << start);
-                let selected = if upper != 0 {
-                    upper.trailing_zeros() as usize
-                } else {
-                    bits.trailing_zeros() as usize
-                };
-                self.ready[priority] &= !(1u64 << selected);
-                self.rr_cursor[priority] = ((selected + 1) % MAX_THREADS) as u8;
-                return Some(ThreadId(selected as u16));
-            }
-            priority += 1;
-        }
-        None
+impl<const N: usize> Default for SchedulerN<N> {
+    fn default() -> SchedulerN<N> {
+        SchedulerN::new()
     }
 }
 
@@ -460,6 +291,14 @@ mod tests {
                 .reserve(1, ThreadKind::Kernel)
                 .expect("slot should exist");
             assert_eq!(id.index(), index);
+        }
+        assert!(scheduler.reserve(1, ThreadKind::Kernel).is_none());
+    }
+    #[test]
+    fn capacity_is_configurable() {
+        let mut scheduler = SchedulerN::<64>::new();
+        for _ in 0..MAX_SCHEDULABLE_THREADS {
+            assert!(scheduler.reserve(1, ThreadKind::Kernel).is_some());
         }
         assert!(scheduler.reserve(1, ThreadKind::Kernel).is_none());
     }

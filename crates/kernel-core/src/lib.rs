@@ -9,7 +9,9 @@
 pub mod alloc;
 pub mod cap;
 pub mod object;
+pub mod runqueue;
 pub mod sched;
 pub mod smp;
 pub mod sync;
+pub mod thread;
 pub mod wait;

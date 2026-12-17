@@ -88,9 +88,10 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M2.4 scheduler/timer smoke evidence (all four targets, 2026-12-16)
 
 The scheduler smoke images are feature-gated; normal images and their boot
-baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue tests (54 host tests
-total including the ABI crate, the M2.5 IPI/refcount foundations, the M3.0
-handle/error/capability-table tests, and the M3.1a object-table tests). The smoke images are 37,732 bytes (x86_32),
+baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
+tests (62 host tests total including the ABI crate, the M2.5 IPI/refcount
+foundations, the M3.0 handle/error/capability-table tests, and the M3.1a
+object-table tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -229,6 +230,20 @@ Observed markers (QEMU/TCG, one vCPU):
   remain green.
 - Thread objects are still scheduler-owned slots; the thread-object/per-CPU
   run-queue split, configurable capacity, and reclaim remain M3.1b2.
+
+## M3.1b2a thread table / run-queue split evidence (2026-12-17)
+
+- Host tests: 17 ABI tests and 45 kernel-core tests (62 total). Thread metadata
+  is held in `ThreadTable<N>`, per-CPU ready/current/tick state in `RunQueue`,
+  and the compatibility facade is `SchedulerN<N>`.
+- Configurable capacity is exercised at 4, 16, and 64 slots; the kernel now
+  configures 64 threads. The task-smoke x86 images grow by 1,344 bytes
+  (x86_32 39,076; x86_64 40,600) due to the larger thread table; normal images
+  are unchanged.
+- Clean-tree `make ci`: exit 0 in 120 s; all four targets and all M2 QEMU suites
+  remain green.
+- ThreadId generation, dead-slot reclaim, and stack/address-space release are
+  M3.1b2b.
 
 ## Next metrics to add
 
