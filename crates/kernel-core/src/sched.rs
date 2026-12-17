@@ -12,7 +12,7 @@ use crate::thread::ThreadTable;
 
 pub use crate::thread::{
     ThreadId, ThreadKind, ThreadResources, ThreadState, MAX_SCHEDULABLE_THREADS, MAX_THREADS,
-    PRIORITY_IDLE, PRIORITY_LEVELS,
+    NO_PROCESS, PRIORITY_IDLE, PRIORITY_LEVELS,
 };
 
 /// A configured thread table plus one CPU's run queue.
@@ -129,6 +129,14 @@ impl<const N: usize> SchedulerN<N> {
 
     pub fn address_space(&self, id: ThreadId) -> Option<usize> {
         self.threads.address_space(id)
+    }
+
+    pub fn process(&self, id: ThreadId) -> Option<usize> {
+        self.threads.process(id)
+    }
+
+    pub fn set_process(&mut self, id: ThreadId, process: usize) -> bool {
+        self.threads.set_process(id, process)
     }
 
     pub fn set_context(&mut self, id: ThreadId, context: usize) -> bool {

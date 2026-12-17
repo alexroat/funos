@@ -1,0 +1,125 @@
+//! Native M3.2 capability syscall dispatch.
+//!
+//! The architecture trap handlers map their register conventions onto
+//! `(number, args[0..6])` and call `try_dispatch`. Legacy M2 write/exit remain
+//! in the architecture-specific handlers; capability syscalls use the native
+//! signed-word result (non-negative success, negative `Error::as_wire()`).
+
+use funos_abi::{
+    Error, Handle, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE, SYSCALL_ENDPOINT_CREATE,
+};
+
+fn handle_result(result: SysResult<Handle>) -> isize {
+    match result {
+        Ok(handle) => handle.raw() as isize,
+        Err(error) => error.as_wire(),
+    }
+}
+
+fn unit_result(result: SysResult<()>) -> isize {
+    match result {
+        Ok(()) => 0,
+        Err(error) => error.as_wire(),
+    }
+}
+
+/// Dispatch against an explicit process. The kernel self-test uses this entry
+/// before the scheduler has a current user thread.
+pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Option<isize> {
+    match number {
+        SYSCALL_ENDPOINT_CREATE => Some(handle_result(crate::process::create_endpoint(process))),
+        SYSCALL_CAP_DUP => {
+            let handle = Handle::from_raw(args[0] as u32);
+            let rights = match Rights::from_bits(args[1] as u32) {
+                Some(rights) => rights,
+                None => return Some(Error::InvalidArgument.as_wire()),
+            };
+            Some(handle_result(crate::process::duplicate_cap(
+                process, handle, rights,
+            )))
+        }
+        SYSCALL_CAP_REVOKE => {
+            let handle = Handle::from_raw(args[0] as u32);
+            Some(unit_result(crate::process::revoke_cap(process, handle)))
+        }
+        _ => None,
+    }
+}
+
+/// Dispatch for the currently running user thread. Returns `None` when the
+/// number is not a native capability syscall so the legacy trap path can
+/// preserve its M2 write/exit behavior.
+pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
+    match number {
+        SYSCALL_ENDPOINT_CREATE | SYSCALL_CAP_DUP | SYSCALL_CAP_REVOKE => {
+            let process = match crate::sched::current_process() {
+                Some(process) => process,
+                None => return Some(Error::NotFound.as_wire()),
+            };
+            dispatch_for_process(process, number, args)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(feature = "task-smoke")]
+pub fn self_test() {
+    let process = match crate::process::create_process() {
+        Some(process) => process,
+        None => panic!("funos: capability self-test: no process slot"),
+    };
+    let created = match dispatch_for_process(process, SYSCALL_ENDPOINT_CREATE, [0; 6]) {
+        Some(value) => value,
+        None => panic!("funos: capability self-test: endpoint syscall missing"),
+    };
+    if created < 0 {
+        panic!("funos: capability self-test: endpoint create failed");
+    }
+    let handle = Handle::from_raw(created as u32);
+    if !handle.is_valid() {
+        panic!("funos: capability self-test: invalid handle");
+    }
+    let duplicate_rights = Rights::SEND.union(Rights::RECV).bits() as usize;
+    let duplicate = match dispatch_for_process(
+        process,
+        SYSCALL_CAP_DUP,
+        [handle.raw() as usize, duplicate_rights, 0, 0, 0, 0],
+    ) {
+        Some(value) if value >= 0 => Handle::from_raw(value as u32),
+        _ => panic!("funos: capability self-test: duplicate failed"),
+    };
+    if !duplicate.is_valid() || duplicate == handle {
+        panic!("funos: capability self-test: duplicate handle invalid");
+    }
+    if dispatch_for_process(
+        process,
+        SYSCALL_CAP_REVOKE,
+        [duplicate.raw() as usize, 0, 0, 0, 0, 0],
+    ) != Some(0)
+    {
+        panic!("funos: capability self-test: duplicate revoke failed");
+    }
+    if dispatch_for_process(
+        process,
+        SYSCALL_CAP_REVOKE,
+        [handle.raw() as usize, 0, 0, 0, 0, 0],
+    ) != Some(0)
+    {
+        panic!("funos: capability self-test: original revoke failed");
+    }
+    let stale = match dispatch_for_process(
+        process,
+        SYSCALL_CAP_REVOKE,
+        [handle.raw() as usize, 0, 0, 0, 0, 0],
+    ) {
+        Some(value) => value,
+        None => panic!("funos: capability self-test: stale revoke missing"),
+    };
+    if Error::from_wire(stale) != Some(Error::StaleHandle) {
+        panic!("funos: capability self-test: stale handle was accepted");
+    }
+    if !crate::process::destroy_process(process) {
+        panic!("funos: capability self-test: process destroy failed");
+    }
+    crate::console::print(format_args!("funos: capability self-test ok\n"));
+}

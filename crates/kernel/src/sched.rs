@@ -8,6 +8,8 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use funos_kernel_core::alloc::PAGE_SIZE;
+#[cfg(feature = "task-smoke")]
+use funos_kernel_core::sched::NO_PROCESS;
 use funos_kernel_core::sched::{SchedulerN, ThreadId, ThreadKind, ThreadResources, PRIORITY_IDLE};
 
 use crate::sync::IrqLock;
@@ -108,7 +110,20 @@ pub fn create_user_thread(
             return None;
         }
     };
+    let process = match crate::process::create_process() {
+        Some(process) => process,
+        None => {
+            SCHEDULER.lock().mark_dead(id);
+            return None;
+        }
+    };
     let mut scheduler = SCHEDULER.lock();
+    if !scheduler.set_process(id, process) {
+        scheduler.mark_dead(id);
+        drop(scheduler);
+        crate::process::destroy_process(process);
+        return None;
+    }
     if !scheduler.publish(
         id,
         context,
@@ -118,9 +133,24 @@ pub fn create_user_thread(
         address_space,
     ) {
         scheduler.mark_dead(id);
+        drop(scheduler);
+        crate::process::destroy_process(process);
         return None;
     }
     Some(id)
+}
+
+/// Return the process bound to the currently running thread, if any.
+#[cfg(feature = "task-smoke")]
+pub fn current_process() -> Option<usize> {
+    let scheduler = SCHEDULER.lock();
+    let current = scheduler.current()?;
+    let process = scheduler.process(current)?;
+    if process == NO_PROCESS {
+        None
+    } else {
+        Some(process)
+    }
 }
 
 /// Create the low-priority idle thread used by the user-task smoke.

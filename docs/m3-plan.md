@@ -3,8 +3,9 @@
 Status: in progress (started 2026-12-17); M3.0 (native ABI and capability-table
 model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
 M3.1b2a (thread table / run-queue split), M3.1b2b (thread identity and
-kernel-stack reclaim), and M3.2a (native IPC message/capability-space/object
-models) are complete. Reference target: arm64
+kernel-stack reclaim), M3.2a (native IPC message/capability-space/object
+models), and M3.2b (kernel process/capability wiring and native syscall
+dispatch) are complete. Reference target: arm64
 QEMU virt; validation order arm64 -> x86_64 -> arm32 -> x86_32. All four targets
 remain buildable and bootable.
 
@@ -58,10 +59,11 @@ board support.
   `Message`, refcounted `CapabilitySpace` over the object table, and
   host-tested endpoint/notification/shared-memory state machines with
   scheduler wait queues. See ADR-0015.
-- **M3.2b Kernel capability spaces and syscall dispatch:** add a kernel process
-  table, associate the current thread with its capability space, and expose
-  capability create/duplicate/revoke plus the first native syscall dispatch
-  path.
+- **M3.2b Kernel capability spaces and syscall dispatch (complete 2026-12-17):**
+  fixed-capacity kernel process table, global object/endpoint pools,
+  thread-to-process binding, 31-bit handle correction, and native syscall
+  dispatch for endpoint create, capability duplicate, and capability revoke.
+  See ADR-0016.
 - **M3.2c Kernel IPC objects and user smoke:** map endpoint/notification/shared
   memory objects into kernel syscalls, implement rights checks and blocking
   wait paths, add reply/ordering rules, and add an arm64-first user IPC test.
@@ -122,3 +124,4 @@ board support.
 - 2026-12-17: M3.1b2a thread table / run-queue split: ThreadTable owns thread metadata, RunQueue owns per-CPU ready/current/tick state, SchedulerN<N> is the facade, kernel uses 64 threads. Clean-tree `make ci` passed in 120 s with 62 host tests.
 - 2026-12-17: M3.1b2b thread identity and stack reclaim: ThreadId slot+generation, generation-wrap retirement, scheduler reclaim, IRQ-safe frame allocator, timer reaper frees dead non-current stacks. Clean-tree `make ci` passed in 120 s with 65 host tests. Address-space teardown remains M3.3.
 - 2026-12-17: M3.2a native IPC ABI and object models: 64-byte Message, CapabilitySpace with object refcount ownership, endpoint/notification/shared-memory host models, scheduler-generic wait queues. Clean-tree `make ci` passed in 122 s with 74 host tests.
+- 2026-12-17: M3.2b kernel process/capability wiring and syscall dispatch: process table, endpoint pool, thread binding, corrected 31-bit handles, native capability syscalls, and a self-test on all four task-smoke targets. Clean-tree `make ci` passed with 79 host tests.

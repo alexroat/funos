@@ -27,6 +27,8 @@ mod boot;
 mod console;
 mod memory;
 mod platform;
+#[cfg(feature = "task-smoke")]
+mod process;
 #[cfg(all(
     feature = "sched-smoke",
     any(
@@ -38,6 +40,8 @@ mod platform;
 ))]
 mod sched;
 mod sync;
+#[cfg(feature = "task-smoke")]
+mod syscall;
 #[cfg(feature = "task-tlb-smoke")]
 mod tlb_test;
 
@@ -127,6 +131,12 @@ fn kernel_main(info: BootInfo) -> ! {
     arch::protect_kernel_memory(&info);
 
     console::print(format_args!("funos: boot OK\n"));
+
+    #[cfg(feature = "task-smoke")]
+    {
+        crate::process::init();
+        crate::syscall::self_test();
+    }
 
     #[cfg(feature = "panic-smoke")]
     {

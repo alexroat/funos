@@ -10,6 +10,7 @@ pub mod alloc;
 pub mod cap;
 pub mod ipc;
 pub mod object;
+pub mod process;
 pub mod runqueue;
 pub mod sched;
 pub mod smp;

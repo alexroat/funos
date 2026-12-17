@@ -1,26 +1,33 @@
 //! Native capability handles and per-handle metadata types.
 //!
-//! Handles are 32-bit opaque tokens on every target. The low 16 bits are a
-//! per-process capability-table slot and the high 16 bits are a generation. The
-//! rights and badge live in the table entry, not in the token, so copying or
-//! revoking a capability does not require changing the handle format.
+//! Handles are 32-bit opaque tokens on every target. Bits 0..14 are a
+//! per-process capability-table slot, bits 15..30 are a generation, and bit 31
+//! is reserved zero so a handle also fits the non-negative return half of the
+//! signed-word syscall ABI on 32-bit targets. The rights and badge live in the
+//! table entry, not in the token, so copying or revoking a capability does not
+//! require changing the handle format.
 
-/// A 32-bit native handle. Zero (slot 0 or generation 0) is invalid.
+/// A 32-bit native handle. Zero (slot 0 or generation 0) is invalid, as is any
+/// raw value with bit 31 set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Handle(u32);
 
 impl Handle {
     pub const INVALID: Handle = Handle(0);
-    pub const SLOT_BITS: u32 = 16;
+    pub const SLOT_BITS: u32 = 15;
     pub const GENERATION_BITS: u32 = 16;
-    pub const SLOT_MASK: u32 = 0x0000_ffff;
-    pub const GENERATION_MASK: u32 = 0xffff_0000;
+    pub const SLOT_MASK: u32 = 0x0000_7fff;
+    pub const GENERATION_SHIFT: u32 = 15;
+    pub const GENERATION_MASK: u32 = 0x7fff_8000;
+    pub const RESERVED_MASK: u32 = 0x8000_0000;
 
     pub const fn from_parts(slot: u16, generation: u16) -> Option<Handle> {
-        if slot == 0 || generation == 0 {
+        if slot == 0 || slot as u32 > Self::SLOT_MASK || generation == 0 {
             None
         } else {
-            Some(Handle(((generation as u32) << 16) | slot as u32))
+            Some(Handle(
+                ((generation as u32) << Self::GENERATION_SHIFT) | slot as u32,
+            ))
         }
     }
 
@@ -39,11 +46,11 @@ impl Handle {
     }
 
     pub const fn generation(self) -> u16 {
-        ((self.0 & Self::GENERATION_MASK) >> 16) as u16
+        ((self.0 & Self::GENERATION_MASK) >> Self::GENERATION_SHIFT) as u16
     }
 
     pub const fn is_valid(self) -> bool {
-        self.slot() != 0 && self.generation() != 0
+        self.0 & Self::RESERVED_MASK == 0 && self.slot() != 0 && self.generation() != 0
     }
 }
 
@@ -133,12 +140,22 @@ mod tests {
         let handle = Handle::from_parts(0x1234, 0xabcd).unwrap();
         assert_eq!(handle.slot(), 0x1234);
         assert_eq!(handle.generation(), 0xabcd);
-        assert_eq!(handle.raw(), 0xabcd_1234);
+        assert_eq!(handle.raw(), 0x55e6_9234);
         assert!(handle.is_valid());
         assert_eq!(Handle::from_parts(0, 1), None);
         assert_eq!(Handle::from_parts(0x1234, 0), None);
+        assert_eq!(Handle::from_parts(0x8000, 1), None);
         assert!(!Handle::INVALID.is_valid());
         assert_eq!(Handle::default(), Handle::INVALID);
+    }
+
+    #[test]
+    fn raw_handle_never_has_the_signed_result_bit() {
+        let max = Handle::from_parts(0x7fff, 0xffff).unwrap();
+        assert_eq!(max.raw(), 0x7fff_ffff);
+        assert!(max.is_valid());
+        assert!(max.raw() <= isize::MAX as u32);
+        assert!(!Handle::from_raw(0x8000_0001).is_valid());
     }
 
     #[test]

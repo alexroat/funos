@@ -185,7 +185,25 @@ fn syscall_dispatch(frame: &mut [u32]) {
                 crate::arch::halt_forever();
             }
         }
-        _ => frame[0] = SYSCALL_ERROR as u32,
+        other => {
+            #[cfg(feature = "task-smoke")]
+            {
+                let args = [
+                    frame[0] as usize,
+                    frame[1] as usize,
+                    frame[2] as usize,
+                    frame[3] as usize,
+                    frame[4] as usize,
+                    frame[5] as usize,
+                ];
+                if let Some(result) = crate::syscall::try_dispatch(other, args) {
+                    frame[0] = result as u32;
+                    return;
+                }
+            }
+            let _ = other;
+            frame[0] = SYSCALL_ERROR as u32;
+        }
     }
 }
 

@@ -174,7 +174,23 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
                     crate::arch::halt_forever()
                 }
             }
-            _ => {
+            other => {
+                #[cfg(feature = "task-smoke")]
+                {
+                    let args = [
+                        frame_slice[0] as usize,
+                        frame_slice[1] as usize,
+                        frame_slice[2] as usize,
+                        frame_slice[3] as usize,
+                        frame_slice[4] as usize,
+                        frame_slice[5] as usize,
+                    ];
+                    if let Some(result) = crate::syscall::try_dispatch(other, args) {
+                        frame_slice[0] = result as u64;
+                        return frame;
+                    }
+                }
+                let _ = other;
                 frame_slice[0] = SYSCALL_ERROR;
                 frame
             }

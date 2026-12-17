@@ -73,13 +73,13 @@ The object model to be implemented in M2/M3 is:
 | DMA region | Frames usable by a device, with bounds and ownership |
 | Timer | One-shot/periodic timer object |
 
-Handles are portable 32-bit integers, not raw pointers: a 16-bit slot plus a
-16-bit generation, with rights and badge in the per-process capability-table
-entry (ADR-0013). Syscalls validate the handle, access rights, lengths,
-alignment, and user pointers. The syscall ABI is defined once in `crates/abi`
-and implemented per architecture. M3.0 adds the native handle/error/rights
-types and capability-table model; M3.1a adds the global object table. Close and
-revocation semantics are implementation work in M3.2.
+Handles are portable 32-bit integers, not raw pointers: a 15-bit slot, a 16-bit
+generation, and bit 31 reserved zero, with rights and badge in the per-process
+capability-table entry (ADR-0013, corrected by ADR-0016). Syscalls validate the
+handle, access rights, lengths, alignment, and user pointers. The syscall ABI is
+defined once in `crates/abi` and implemented per architecture. M3.0 adds the
+native handle/error/rights types and capability-table model; M3.1a adds the
+global object table; M3.2b adds process/capability syscall wiring.
 
 ## Physical memory and kernel mappings (M2.1/M2.2)
 
@@ -172,8 +172,11 @@ Messages of 64 bytes or less travel inline over endpoints: a 32-bit tag, a
 32-bit valid-word count, and fourteen 32-bit words on every target (ADR-0015).
 Larger transfers use shared-memory capabilities with ownership rules. M3.2a
 adds the message ABI, refcounted `CapabilitySpace`, and host-tested
-endpoint/notification/shared-memory models; reply capabilities/order and the
-kernel syscall wiring remain M3.2b/M3.2c.
+endpoint/notification/shared-memory models. M3.2b adds a fixed-capacity kernel
+process table, per-process capability spaces, a global object table and endpoint
+pool, thread-to-process binding, and native endpoint-create/capability
+syscall dispatch; reply capabilities/order, send/recv, and the user-mode IPC
+trap smoke remain M3.2c.
 
 ## Multicore model
 
@@ -421,3 +424,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
   x86_32 validation order.
 - ADR-0015: native 64-byte IPC message, capability-space ownership, endpoint,
   notification, and shared-memory object semantics.
+- ADR-0016: native syscall dispatch, kernel process/capability wiring, and the
+  31-bit handle layout.

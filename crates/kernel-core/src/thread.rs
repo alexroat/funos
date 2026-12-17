@@ -13,6 +13,8 @@ pub const MAX_THREADS: usize = 16;
 pub const MAX_SCHEDULABLE_THREADS: usize = 64;
 pub const PRIORITY_LEVELS: usize = 8;
 pub const PRIORITY_IDLE: u8 = (PRIORITY_LEVELS - 1) as u8;
+/// Thread is a kernel/idle thread not bound to a user process.
+pub const NO_PROCESS: usize = usize::MAX;
 
 /// Internal thread id: low 16 bits are the table slot, high 16 bits are the
 /// object generation. Generation 0 is invalid; slot 0 is a valid scheduler slot
@@ -88,6 +90,7 @@ struct Thread {
     entry: usize,
     arg: usize,
     address_space: usize,
+    process: usize,
 }
 
 const EMPTY_THREAD: Thread = Thread {
@@ -100,6 +103,7 @@ const EMPTY_THREAD: Thread = Thread {
     entry: 0,
     arg: 0,
     address_space: 0,
+    process: NO_PROCESS,
 };
 
 /// Resources returned when a dead thread slot is reclaimed. The caller owns
@@ -156,6 +160,7 @@ impl<const N: usize> ThreadTable<N> {
                 thread.entry = 0;
                 thread.arg = 0;
                 thread.address_space = 0;
+                thread.process = NO_PROCESS;
                 return Some(id);
             }
             index += 1;
@@ -221,6 +226,20 @@ impl<const N: usize> ThreadTable<N> {
 
     pub fn address_space(&self, id: ThreadId) -> Option<usize> {
         self.get(id).map(|thread| thread.address_space)
+    }
+
+    pub fn process(&self, id: ThreadId) -> Option<usize> {
+        self.get(id).map(|thread| thread.process)
+    }
+
+    pub fn set_process(&mut self, id: ThreadId, process: usize) -> bool {
+        match self.get_mut(id) {
+            Some(thread) => {
+                thread.process = process;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn set_context(&mut self, id: ThreadId, context: usize) -> bool {
@@ -292,6 +311,7 @@ impl<const N: usize> ThreadTable<N> {
         thread.entry = 0;
         thread.arg = 0;
         thread.address_space = 0;
+        thread.process = NO_PROCESS;
         Some(resources)
     }
 
@@ -451,5 +471,15 @@ mod tests {
         let reused = table.reserve(1, ThreadKind::Kernel).unwrap();
         assert_eq!(reused.index(), 1);
         assert!(table.reserve(1, ThreadKind::Kernel).is_none());
+    }
+
+    #[test]
+    fn thread_carries_its_process_binding() {
+        let mut table = ThreadTable::<4>::new();
+        let id = table.reserve(1, ThreadKind::User).unwrap();
+        assert_eq!(table.process(id), Some(super::NO_PROCESS));
+        assert!(table.set_process(id, 3));
+        assert_eq!(table.process(id), Some(3));
+        assert!(!table.set_process(ThreadId::INVALID, 4));
     }
 }

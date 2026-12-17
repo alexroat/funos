@@ -386,6 +386,21 @@ fn syscall_dispatch(frame: &mut InterruptFrame) {
     match frame.rax as u32 {
         SYSCALL_WRITE => syscall_write(frame),
         _ => {
+            #[cfg(feature = "task-smoke")]
+            {
+                let args = [
+                    frame.rdi as usize,
+                    frame.rsi as usize,
+                    frame.rdx as usize,
+                    frame.r10 as usize,
+                    frame.r8 as usize,
+                    frame.r9 as usize,
+                ];
+                if let Some(result) = crate::syscall::try_dispatch(frame.rax as u32, args) {
+                    frame.rax = result as u64;
+                    return;
+                }
+            }
             frame.rax = SYSCALL_ERROR;
         }
     }

@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 complete; M3 in progress (M3.0-M3.2a complete: native ABI/capability model, object table, blocking/wait queues, thread table/run-queue split, generation/stack reclaim, native IPC message and object models).**
+**Current status: M0/M1/M2 complete; M3 in progress (M3.0-M3.2b complete: native ABI/capability model, object table, blocking/wait queues, thread table/run-queue split, generation/stack reclaim, native IPC message/object models, kernel process table and native capability syscalls).**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -128,8 +128,12 @@ console is the way to observe a boot.
   dead-slot reclaim with wrap retirement, and timer-driven kernel-stack release.
 - M3.2a native IPC and capabilities: 64-byte `Message`, refcounted
   `CapabilitySpace`, and host-tested endpoint/notification/shared-memory models
-  with wait queues. Kernel process/syscall wiring is M3.2b; user
-  address-space teardown is M3.3.
+  with wait queues.
+- M3.2b kernel process/capability wiring: process table, thread-to-process
+  binding, global object/endpoint pools, corrected 31-bit handles, and native
+  endpoint-create/capability-dup/revoke syscalls with an all-target self-test.
+  User trap-level IPC and send/recv are M3.2c; user address-space teardown is
+  M3.3.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault
@@ -176,7 +180,9 @@ network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
   [ADR-0014](docs/adr/0014-reference-target-and-validation-order.md) for the
   arm64 reference target and validation order, and
   [ADR-0015](docs/adr/0015-native-ipc.md) for the native IPC message/object
-  model.
+  model,
+  [ADR-0016](docs/adr/0016-native-syscall-and-process-wiring.md) for the
+  process/capability syscall wiring and handle-layout correction.
 - **Device abstraction** is capability-native, not a Linux clone: a resource
   graph plus per-driver capability bundles and async user-space driver
   lifecycle, with a small arch/platform seam for future boards. See
@@ -228,7 +234,7 @@ Makefile             build/run/test/CI entry points
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
 - [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
 - [Provenance and licenses](docs/provenance.md)
-- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md)
 
 ## License
 

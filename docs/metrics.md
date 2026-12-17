@@ -89,10 +89,10 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (74 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (79 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
-object-table tests, the M3.1b2b generation/reclaim tests, and the M3.2a
-message/capability-space/IPC model tests). The smoke images are 37,732 bytes (x86_32),
+object-table tests, the M3.1b2b generation/reclaim tests, the M3.2a
+message/capability-space/IPC model tests, and the M3.2b process-table tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -272,6 +272,24 @@ Observed markers (QEMU/TCG, one vCPU):
 - No kernel process table or capability/IPC syscall is wired yet. Kernel
   process/syscall integration is M3.2b, kernel object syscalls and user IPC
   smoke are M3.2c.
+
+## M3.2b kernel process/capability evidence (2026-12-17)
+
+- Host tests: 20 ABI and 59 kernel-core tests (79 total). The process table
+  creates/reuses slots, binds capability spaces, and releases all object
+  references on destroy. Handle tests prove raw handles never set bit 31.
+- Kernel task-smoke images add a capability self-test that creates a process,
+  endpoint, duplicate, and revoke, verifies stale-handle rejection, and destroys
+  the process. It passes on x86_32, x86_64, arm32, and arm64.
+- Task-smoke image sizes: x86_32 62,836; x86_64 69,680; arm32 139,588; arm64
+  143,856 bytes. Normal/panic/user/fault images are unchanged.
+- Clean-tree `make ci`: exit 0 (host elapsed 1274 s; the host was heavily
+  loaded, so this is not a performance baseline). After a cfg-import warning
+  cleanup, an incremental `make ci` passed in 46 s with no warnings and the
+  same 79 host tests plus all target smokes.
+- User trap-level IPC smoke (current-process lookup through architecture syscall
+  entry) is M3.2c. User address-space and endpoint-holding process teardown is
+  M3.3.
 
 ## Next metrics to add
 

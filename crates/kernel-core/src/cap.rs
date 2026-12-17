@@ -74,11 +74,8 @@ impl<const N: usize> CapabilityTable<N> {
     /// Install a capability. Returns the new handle or `NoSlots` when the table
     /// has no reusable slot. A generation wrap retires a slot permanently.
     pub fn allocate(&mut self, object: usize, rights: Rights, badge: Badge) -> SysResult<Handle> {
-        let limit = if N > u16::MAX as usize + 1 {
-            u16::MAX as usize + 1
-        } else {
-            N
-        };
+        // Handle slots are 15 bits; slot 0 is reserved.
+        let limit = if N > 0x8000 { 0x8000 } else { N };
         for slot in 1..limit {
             if self.entries[slot].state == SlotState::Free {
                 let entry = &mut self.entries[slot];
@@ -232,6 +229,36 @@ impl<const N: usize> CapabilitySpace<N> {
                 let _ = objects.release(id);
                 Err(error)
             }
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.table
+            .entries
+            .iter()
+            .all(|entry| entry.state != SlotState::Used)
+    }
+
+    /// Release every capability and its object reference. Used for process
+    /// teardown; slot generations still advance, so old handles cannot resolve.
+    pub fn release_all<const O: usize>(&mut self, objects: &mut ObjectTable<O>) {
+        let limit = if N > 0x8000 { 0x8000 } else { N };
+        let mut slot = 1usize;
+        while slot < limit {
+            let generation = match self.table.entries[slot].state {
+                SlotState::Used => self.table.entries[slot].generation,
+                _ => {
+                    slot += 1;
+                    continue;
+                }
+            };
+            if let Some(handle) = Handle::from_parts(slot as u16, generation) {
+                if let Ok(removed) = self.table.revoke(handle) {
+                    let id = ObjectId::from_raw(removed.object() as u32);
+                    let _ = objects.release(id);
+                }
+            }
+            slot += 1;
         }
     }
 
@@ -464,5 +491,34 @@ mod tests {
         assert_eq!(objects.references(extra), Ok(1));
         objects.release(extra).unwrap();
         assert_eq!(objects.lookup(extra), Err(Error::StaleHandle));
+    }
+
+    #[test]
+    fn release_all_releases_every_object_reference() {
+        let mut objects = ObjectTable::<8>::new();
+        let mut caps = CapabilitySpace::<8>::new();
+        let first = caps
+            .create(
+                &mut objects,
+                ObjectKind::Endpoint,
+                1,
+                Rights::READ.union(Rights::DUPLICATE),
+                Badge::NONE,
+            )
+            .unwrap();
+        let second = caps
+            .create(
+                &mut objects,
+                ObjectKind::Notification,
+                2,
+                Rights::READ.union(Rights::DUPLICATE),
+                Badge::NONE,
+            )
+            .unwrap();
+        assert!(!caps.is_empty());
+        caps.release_all(&mut objects);
+        assert!(caps.is_empty());
+        assert_eq!(caps.lookup(first, Rights::EMPTY), Err(Error::StaleHandle));
+        assert_eq!(caps.lookup(second, Rights::EMPTY), Err(Error::StaleHandle));
     }
 }

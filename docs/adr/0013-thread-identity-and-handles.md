@@ -6,7 +6,7 @@
   tables, IPC object lifetime, and error taxonomy
 - Related: ADR-0005 (security/performance gates), ADR-0009 (SMP-ready),
   ADR-0012 (M2.4 scheduler), ADR-0011 (user address spaces), ADR-0014
-  (arm64 reference target), ADR-0015 (native IPC message/object model)
+  (arm64 reference target), ADR-0015 (native IPC message/object model), ADR-0016 (native syscall/process wiring and handle-layout correction)
 
 ## Context
 
@@ -41,13 +41,16 @@ placeholder, not a final error taxonomy.
    reschedule as an explicit operation; the target must not rely on "park until
    the next timer tick" as an ABI guarantee. The M2.4 park behavior remains a
    bring-up mechanism only.
-4. **Handles are 32-bit opaque values.** A native handle contains a 16-bit
-   per-process capability-table slot in the low half and a 16-bit generation in
-   the high half. Slot 0 and generation 0 are invalid/reserved. Rights and the
-   badge live in the capability-table entry, not in the handle bits, so copying
-   or revocation does not change the handle format. A 32-bit handle is uniform
-   across 32-bit and 64-bit targets, keeps syscall/IPC arguments compact, and
-   maps naturally to future POSIX file descriptors.
+4. **Handles are 32-bit opaque values.** A native handle contains a 15-bit
+   per-process capability-table slot in bits 0..14, a 16-bit generation in
+   bits 15..30, and bit 31 reserved zero, so a handle returned directly from a
+   syscall is non-negative under the signed-word result convention. Slot 0 and
+   generation 0 are invalid/reserved. This supersedes the original M3.0 16+16
+   layout (see ADR-0016). Rights and the badge live in the capability-table
+   entry, not in the handle bits, so copying or revocation does not change the
+   handle format. A 32-bit handle is uniform across 32-bit and 64-bit targets,
+   keeps syscall/IPC arguments compact, and maps naturally to future POSIX file
+   descriptors.
 5. **Revocation and ABA safety.** Allocating a capability uses the slot's
    current generation. Revocation increments the generation. A generation wrap
    retires the slot permanently instead of reusing it with a zero generation.
@@ -74,7 +77,8 @@ placeholder, not a final error taxonomy.
 ## Concrete M3 representation (accepted 2026-12-17)
 
 - `funos-abi::Handle` is the 32-bit token; `Handle::INVALID` is zero.
-  `slot()` and `generation()` decode the two halves.
+  `slot()` and `generation()` decode the 15-bit slot and 16-bit generation;
+  bit 31 must be zero for a valid handle.
 - `funos-abi::Rights` is a monotonic bitset (`READ`, `WRITE`, `EXEC`, `MAP`,
   `SEND`, `RECV`, `WAIT`, `SIGNAL`, `DUPLICATE`, `TRANSFER`, `MANAGE`).
   `funos-abi::Badge` is opaque per-capability metadata.

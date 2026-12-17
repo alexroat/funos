@@ -6,7 +6,7 @@
   endpoint/notification/shared-memory object semantics
 - Related: ADR-0005 (security/performance gates), ADR-0008 (user-space
   services), ADR-0013 (handles/object lifetime/errors), ADR-0014 (reference
-  target)
+  target), ADR-0016 (native syscall/process wiring)
 
 ## Context
 
