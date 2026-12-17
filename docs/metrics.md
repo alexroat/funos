@@ -89,12 +89,12 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (81 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (83 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
 object-table tests, the M3.1b2b generation/reclaim tests, the M3.2a
 message/capability-space/IPC model tests, the M3.2b process-table tests, the
-M3.2c1 notification signal/take test, and the M3.2c2 message byte-encoding
-test). The smoke images are 37,732 bytes (x86_32),
+M3.2c1 notification signal/take test, the M3.2c2 message byte-encoding test,
+and the M3.3a ELF64 parser tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -331,6 +331,26 @@ Observed markers (QEMU/TCG, one vCPU):
   images stay warning-free.
 - Still deferred: blocking waits, shared-memory mapping, reply ordering, and
   process teardown.
+
+## M3.3a static ELF init evidence (2026-12-17)
+
+- Host tests: 21 ABI and 62 kernel-core tests (83 total). ELF64 parsing covers
+  valid PT_LOAD segments and entry validation, bad headers/ranges, overlapping
+  file/memory bounds, and non-executable entries.
+- User init image: static arm64 ELF, 8,496 bytes, entry at USER_CODE_64, with
+  separate R+X text and R rodata PT_LOAD segments. The kernel `init-smoke`
+  image is 156,144 bytes.
+- QEMU arm64 `init-smoke`: initrd is delivered through a generated DTB and
+  QEMU loader; the kernel reports module length, maps the ELF with W^X, starts
+  the init process, and receives `funos-init: hello` with exit code 42.
+- The arm64 boot stack was increased to 128 KiB in BSS after the loader exposed
+  an overrun at the original 32 KiB size.
+- `make ci`: exit 0 in 80 s (incremental full run), 83 host tests, all target
+  builds/smokes plus arm64 `task-ipc-smoke` and `init-smoke`; init logs
+  `funos: init starting` and `funos-init: hello`.
+- Not yet claimed: spawn/exec/wait, init capabilities/console service, process
+  and address-space teardown, x86_64/arm32/x86_32 initrd, and blocking/shared
+  memory IPC.
 
 ## Next metrics to add
 

@@ -11,8 +11,8 @@ blocking/wait queues), M3.1b2a (thread table / run-queue split), M3.1b2b
 (thread identity and kernel-stack reclaim), M3.2a (native IPC message,
 capability-space, and object models), M3.2b (kernel process/capability
 wiring and native syscall dispatch), M3.2c1 (kernel endpoint/notification
-operations and self-test), and M3.2c2 (user-pointer IPC syscalls and arm64
-user IPC smoke) are complete. M2.1 (physical frames and SMP-ready
+operations and self-test), M3.2c2 (user-pointer IPC syscalls and arm64 user
+IPC smoke), and M3.3a (static ELF init and arm64 initrd) are complete. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -192,7 +192,30 @@ start.
   and exits 42. `task-ipc-smoke` is an explicit arm64-first CI target; the
   syscall dispatch and copy helpers build on all four targets.
 - Still nonblocking: WouldBlock is returned instead of waiting. Blocking paths,
-  shared-memory mapping, reply ordering, and process teardown remain M3.2c3/M3.3.
+  shared-memory mapping, and reply ordering are deferred to M3.2c3; process and
+  address-space teardown belongs to M3.3b.
+
+## M3.3a: static ELF init and arm64 initrd (complete 2026-12-17)
+
+- A standalone no_std user crate under `user/init` builds a static arm64 ELF at
+  USER_CODE_64 with R+X text, R rodata, and R+W data segments. It writes
+  `funos-init: hello` through the native write syscall and exits 42.
+- `funos-kernel-core::elf` parses little-endian ELF64 executables without
+  allocation: bounded program-header table, non-overlapping PT_LOAD segments,
+  file/memory range checks inside the user window, and an entry point in an
+  executable segment.
+- The arm64 loader maps segment pages with W/X permissions, zeroes BSS, maps a
+  writable user stack, creates a process/user thread at the ELF entry, and
+  starts it through the scheduler.
+- Arm64 QEMU direct ELF boot did not pass `-initrd` via `/chosen`; the runner
+  generates a minimal DTB with memory and initrd properties and loads the image
+  with QEMU's loader device. The kernel receives it through the existing
+  BootInfo module path.
+- The arm64 linker boot stack is increased from 32 KiB to 128 KiB in BSS after
+  the loader exposed an overrun; the loaded file size is unaffected.
+- `init-smoke` requires the capability/IPC self-test markers, init start,
+  `funos-init: hello`, exit 42, and idle scheduling. It is arm64-first; other
+  targets still compile with their existing smokes.
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -447,7 +470,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 62 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 81 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 80 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 83 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, arm64 `init-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -561,12 +584,11 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, M3.2c1, and M3.2c2 are
-complete. M3.2c3 is next: blocking send/recv/wait with scheduler/re-schedule and
-timeouts, shared-memory object/mapping path, reply/ordering rules, and user IPC
-smoke expansion beyond arm64. User address-space and endpoint-holding process
-teardown remain M3.3; then M3.3 init/initrd/ELF and M3.4 native shell over
-serial.
+M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, M3.2c1, M3.2c2, and M3.3a
+are complete. M3.3b is next: init manifest, spawn/exec/wait, process/address-space
+teardown, init capabilities, service restart, and a minimal console service.
+M3.2c3 blocking/shared-memory IPC remains deferred until the mapping/teardown
+path exists; M3.4 is the native shell.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -638,3 +660,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.2b kernel process/capability wiring: process table, per-process capability spaces, global object/endpoint pools, thread binding, corrected 31-bit handles, native endpoint-create/cap-dup/revoke syscalls, and all-target task-smoke self-test. Clean-tree `make ci` passed with 79 host tests.
 - 2026-12-17: M3.2c1 kernel endpoint/notification operations: nonblocking endpoint send/recv with rights/badge, notification signal/take, pool cleanup on final revoke, and an extended all-target self-test requiring both capability and IPC markers. `make ci` passed in 67 s with 80 host tests.
 - 2026-12-17: M3.2c2 user-pointer IPC ABI and arm64 user smoke: message byte ABI, user read/write validation and copy-to-user, endpoint/notification syscalls, and arm64 EL0 IPC payload through real traps. `make ci` passed in 62 s with 81 host tests.
+- 2026-12-17: M3.3a static ELF init and arm64 initrd: user no_std ELF build, ELF64 parser/loader, QEMU custom-DTB initrd handoff, and init ELF execution. `make ci` passed in 80 s with 83 host tests.

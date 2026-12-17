@@ -138,13 +138,38 @@ fn kernel_main(info: BootInfo) -> ! {
         crate::syscall::self_test();
     }
 
+    #[cfg(all(
+        feature = "init-smoke",
+        not(feature = "panic-smoke"),
+        target_arch = "aarch64"
+    ))]
+    {
+        match info.modules().first() {
+            Some(module) => crate::arch::run_init_smoke(module.start, module.len),
+            None => {
+                console::print(format_args!("funos: initrd module missing\n"));
+                panic!("init-smoke requires an initrd boot module");
+            }
+        }
+    }
+
+    #[cfg(all(
+        feature = "init-smoke",
+        not(feature = "panic-smoke"),
+        not(target_arch = "aarch64")
+    ))]
+    {
+        console::print(format_args!("funos: init-smoke is arm64-only\n"));
+        arch::halt_forever()
+    }
+
     #[cfg(feature = "panic-smoke")]
     {
         console::print(format_args!("funos: panic smoke requested\n"));
         panic!("funos panic-smoke test");
     }
 
-    #[cfg(not(feature = "panic-smoke"))]
+    #[cfg(all(not(feature = "panic-smoke"), not(feature = "init-smoke")))]
     {
         #[cfg(all(
             feature = "task-stress-smoke",

@@ -41,3 +41,5 @@ task-tlb-smoke = ["task-timer-smoke"]
 task-stress-smoke = ["task-multi-smoke"]
 # Test-only: arm64 EL0 IPC smoke through real syscall traps.
 task-ipc-smoke = ["task-smoke"]
+# Test-only: load the init ELF from the arm64 initrd boot module.
+init-smoke = ["task-smoke"]

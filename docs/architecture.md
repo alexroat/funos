@@ -179,8 +179,10 @@ syscall dispatch. M3.2c1 adds nonblocking kernel endpoint send/recv and
 notification create/signal/take with capability rights and pool cleanup, plus
 an extended self-test. M3.2c2 adds the message byte ABI, user-pointer
 validation/copy-to-user on all four targets, user endpoint/notification
-syscalls, and an arm64 EL0 IPC smoke through real traps; blocking waits, shared
-memory mapping, reply ordering, and broader user smoke remain M3.2c3.
+syscalls, and an arm64 EL0 IPC smoke through real traps. M3.3a adds a standalone
+static user ELF build, an ELF64 parser/loader with W^X segment mapping, an arm64
+custom-DTB initrd boot path, and an EL0 init process; blocking/shared-memory
+IPC remains deferred and spawn/exec/wait plus the console service are next.
 
 ## Multicore model
 
@@ -432,3 +434,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
   31-bit handle layout.
 - ADR-0017: user-pointer IPC syscall ABI, message byte encoding, and the
   arm64-first EL0 IPC smoke.
+- ADR-0018: static ELF init layout/parser/loader and the arm64 initrd handoff.

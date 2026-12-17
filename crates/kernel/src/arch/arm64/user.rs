@@ -11,6 +11,8 @@ use funos_abi::{
     SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE, USER_SPACE_BASE_64,
     USER_SPACE_END_64, USER_STACK_TOP_64,
 };
+#[cfg(feature = "init-smoke")]
+use funos_kernel_core::elf::{parse_elf64, ElfImage, PF_W, PF_X};
 
 use super::mmu;
 
@@ -560,5 +562,80 @@ pub fn run_task_smoke() {
         panic!("arm64: failed to create user task");
     }
     crate::console::print(format_args!("funos: task starting\n"));
+    crate::sched::start()
+}
+
+#[cfg(feature = "init-smoke")]
+fn load_init_address_space(bytes: &[u8], image: &ElfImage) -> Option<mmu::UserAddressSpace> {
+    let mut aspace = mmu::UserAddressSpace::new()?;
+    for segment in image.segments() {
+        let page_start = segment.vaddr & !(USER_PAGE_SIZE - 1);
+        let page_end = (segment.vaddr + segment.memsz + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+        let file_end = segment.vaddr + segment.filesz;
+        let mut page = page_start;
+        while page < page_end {
+            let frame = crate::memory::alloc_zeroed_page()?;
+            let copy_start = core::cmp::max(page, segment.vaddr);
+            let copy_end = core::cmp::min(page + USER_PAGE_SIZE, file_end);
+            if copy_start < copy_end {
+                let source = segment.offset + (copy_start - segment.vaddr);
+                let destination = copy_start - page;
+                let count = (copy_end - copy_start) as usize;
+                // SAFETY: the ELF parser validated the file range; the target
+                // is a freshly allocated zeroed identity-mapped frame.
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        bytes.as_ptr().add(source as usize),
+                        (frame as usize + destination as usize) as *mut u8,
+                        count,
+                    );
+                }
+            }
+            let writable = segment.flags & PF_W != 0;
+            let executable = segment.flags & PF_X != 0;
+            if !aspace.map_page(page, frame, writable, executable) {
+                return None;
+            }
+            page += USER_PAGE_SIZE;
+        }
+    }
+    let stack_page = USER_STACK_TOP_64 - USER_PAGE_SIZE;
+    let stack_frame = crate::memory::alloc_zeroed_page()?;
+    if !aspace.map_page(stack_page, stack_frame, true, false) {
+        return None;
+    }
+    Some(aspace)
+}
+
+#[cfg(feature = "init-smoke")]
+pub fn run_init_smoke(module_start: u64, module_len: u64) -> ! {
+    if module_len == 0 {
+        panic!("arm64: initrd module is empty");
+    }
+    // SAFETY: BootInfo modules are validated by the boot handoff, remain
+    // reserved by the frame allocator, and are identity-mapped in the kernel.
+    let bytes =
+        unsafe { core::slice::from_raw_parts(module_start as *const u8, module_len as usize) };
+    let image = match parse_elf64(bytes, USER_SPACE_BASE_64, USER_SPACE_END_64, 183) {
+        Ok(image) => image,
+        Err(error) => {
+            crate::console::print(format_args!("funos: init ELF error={:?}\n", error));
+            panic!("arm64: invalid init ELF");
+        }
+    };
+    let aspace = match load_init_address_space(bytes, &image) {
+        Some(aspace) => aspace,
+        None => panic!("arm64: failed to map init ELF"),
+    };
+    crate::arch::sched_prepare();
+    if crate::sched::create_task_idle_thread().is_none() {
+        panic!("arm64: failed to create init idle thread");
+    }
+    if crate::sched::create_user_thread(1, aspace.root() as usize, image.entry(), USER_STACK_TOP_64)
+        .is_none()
+    {
+        panic!("arm64: failed to create init thread");
+    }
+    crate::console::print(format_args!("funos: init starting\n"));
     crate::sched::start()
 }

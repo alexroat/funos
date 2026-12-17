@@ -142,3 +142,9 @@ pub fn run_task_tlb_smoke() {
 pub fn run_task_stress_smoke() {
     user::run_task_stress_smoke();
 }
+
+/// M3.3 init smoke: load the init ELF from the arm64 initrd boot module.
+#[cfg(feature = "init-smoke")]
+pub fn run_init_smoke(module_start: u64, module_len: u64) -> ! {
+    user::run_init_smoke(module_start, module_len);
+}
