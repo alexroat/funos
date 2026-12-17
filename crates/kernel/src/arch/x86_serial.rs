@@ -49,6 +49,16 @@ pub fn serial_init() {
     outb(MCR, 0x0b); // DTR, RTS, OUT2
 }
 
+/// Poll COM1. The line-status bit reports a received byte in the FIFO.
+#[cfg(feature = "task-smoke")]
+pub fn serial_try_read_byte() -> Option<u8> {
+    if inb(LSR) & 0x01 == 0 {
+        None
+    } else {
+        Some(inb(DATA))
+    }
+}
+
 pub fn serial_putc(byte: u8) {
     while inb(LSR) & 0x20 == 0 {
         core::hint::spin_loop();

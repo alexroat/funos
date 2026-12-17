@@ -1,0 +1,6 @@
+[
+  {"expect": "funos> ", "send": "helpX\u007f\r"},
+  {"expect": "funos> ", "send": "echo hello-shell\r"},
+  {"expect": "funos> ", "send": "run child\r"},
+  {"expect": "funos> ", "send": "exit\r"}
+]

@@ -43,6 +43,8 @@ pub use arm32::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
+pub use arm32::serial_try_read_byte;
+#[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub use arm32::vm_teardown_self_test;
 #[cfg(target_arch = "arm")]
 pub use arm32::{
@@ -84,6 +86,8 @@ pub use arm64::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub use arm64::serial_try_read_byte;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::vm_teardown_self_test;
 #[cfg(target_arch = "aarch64")]
 pub use arm64::{
@@ -119,6 +123,8 @@ pub use x86_32::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
+pub use x86_32::serial_try_read_byte;
+#[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub use x86_32::vm_teardown_self_test;
 #[cfg(target_arch = "x86")]
 pub use x86_32::{
@@ -153,6 +159,8 @@ pub use x86_64::sched::{sched_activate, sched_build_user_context};
 pub use x86_64::sched::{
     sched_build_context, sched_prepare, sched_start_context, sched_wait_for_interrupt,
 };
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub use x86_64::serial_try_read_byte;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub use x86_64::vm_teardown_self_test;
 #[cfg(target_arch = "x86_64")]

@@ -383,6 +383,27 @@ Observed markers (QEMU/TCG, one vCPU):
   smokes plus arm64 `task-ipc-smoke` and `init-smoke`; process self-test ran on
   every task-smoke target.
 
+## M3.3b3/M3.4a runtime/console/shell evidence (2026-12-17)
+
+- Host tests remain 21 ABI + 66 kernel-core (87 total); the new coverage is
+  runtime/process integration plus a scripted QEMU interaction.
+- User images: init 8,672 bytes, child 8,496 bytes, console service 8,496 bytes,
+  shell 8,640 bytes; initrd archive 34,416 bytes with four named entries;
+  kernel init-smoke image 160,240 bytes.
+- `make init-smoke` boots init -> console service -> shell and observes
+  `funos-init: spawned child`, `funos-child: hello`, child exit 7,
+  `funos-init: services started`, `funos-console: ready`,
+  `funos-shell: ready`, and the `funos> ` prompt.
+- `make shell-smoke` drives serial input via QEMU: help with a DEL correction,
+  echo, `run child` (exit 7), and exit (shell exit 42, init exit 0). Service
+  ordering is deterministic through the console endpoint FIFO; direct kernel
+  diagnostics can interleave with service output.
+- Console/endpoint reads are polled (busy spinning), not blocking. Exec,
+  service restart, shared memory/blocking IPC, and non-arm64 user images remain
+  open.
+- `make ci`: exit 0 in 95 s (incremental full run), 87 host tests, all target
+  smokes plus arm64 `task-ipc-smoke`, `init-smoke`, and `shell-smoke`.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

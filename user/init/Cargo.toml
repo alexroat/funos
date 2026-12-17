@@ -10,6 +10,9 @@ publish = false
 name = "funos-init"
 path = "src/main.rs"
 
+[dependencies]
+funos-runtime = { path = "../runtime" }
+
 [profile.release]
 opt-level = "s"
 lto = true

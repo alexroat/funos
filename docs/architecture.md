@@ -185,8 +185,10 @@ custom-DTB initrd boot path, and an EL0 init process. M3.3b1 adds private
 user-page-table teardown on all four targets, reaper integration, and a
 frame-count VM self-test. M3.3b2a adds a named initrd archive, process
 exit-status/`Process` objects, spawn-by-name from the initrd, and nonblocking
-wait; blocking/shared-memory IPC remains deferred, and exec, the console
-service/runtime, and the serial shell are next.
+wait. M3.3b3/M3.4a adds a shared no_std runtime, polled serial input, bootstrap
+capability transfer on spawn, a separate user-space console service, and a
+native serial shell with line editing and initrd child execution; exec,
+service restart, and blocking/shared-memory IPC remain open.
 
 ## Multicore model
 
@@ -443,3 +445,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
   self-test.
 - ADR-0020: initrd archive, process exit state, `Process` capability, and
   spawn/wait.
+- ADR-0021: native runtime, user-space console service, bootstrap capability
+  transfer, and the serial shell.

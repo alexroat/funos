@@ -245,6 +245,43 @@ impl KernelState {
         Ok(code)
     }
 
+    fn install_initial_caps(
+        &mut self,
+        parent: usize,
+        child: usize,
+        handles: [Option<Handle>; 2],
+    ) -> SysResult<()> {
+        if handles.iter().all(|handle| handle.is_none()) {
+            return Ok(());
+        }
+        if handles[0].is_none() || handles[1].is_none() {
+            return Err(Error::InvalidArgument);
+        }
+        let first_handle = handles[0].ok_or(Error::InvalidArgument)?;
+        let second_handle = handles[1].ok_or(Error::InvalidArgument)?;
+        let KernelState {
+            objects, processes, ..
+        } = self;
+        let (first, second) = {
+            let parent_caps = processes.caps(parent).ok_or(Error::NotFound)?;
+            let first = parent_caps.lookup(first_handle, Rights::DUPLICATE)?;
+            let second = parent_caps.lookup(second_handle, Rights::DUPLICATE)?;
+            (first, second)
+        };
+        let child_caps = processes.caps_mut(child).ok_or(Error::NotFound)?;
+        for capability in [first, second] {
+            // The shell delegates the same console endpoints to its own
+            // children, so duplication remains allowed. Management and
+            // transfer rights are not part of the bootstrap capability.
+            let rights = capability
+                .rights()
+                .without(Rights::MANAGE)
+                .without(Rights::TRANSFER);
+            child_caps.install(objects, capability.object(), rights, capability.badge())?;
+        }
+        Ok(())
+    }
+
     fn attach_process_object(&mut self, parent: usize, child: usize) -> SysResult<Handle> {
         if child >= MAX_PROCESSES || self.process_objects[child].is_some() {
             return Err(Error::AlreadyExists);
@@ -397,7 +434,12 @@ pub fn mark_exited(process: usize, code: u32) -> bool {
 
 /// Spawn a static ELF from the initrd as a child of `parent`. The returned
 /// handle names a `Process` object with WAIT/DUPLICATE/MANAGE rights.
-pub fn spawn_child(parent: usize, name: &[u8]) -> SysResult<Handle> {
+pub fn spawn_child(
+    parent: usize,
+    name: &[u8],
+    cap0: Option<Handle>,
+    cap1: Option<Handle>,
+) -> SysResult<Handle> {
     let image = crate::initrd::find(name).ok_or(Error::NotFound)?;
     let (address_space, entry) =
         crate::arch::load_user_image(image).ok_or(Error::InvalidArgument)?;
@@ -408,6 +450,16 @@ pub fn spawn_child(parent: usize, name: &[u8]) -> SysResult<Handle> {
             return Err(Error::OutOfMemory);
         }
     };
+    {
+        let mut kernel = KERNEL.lock();
+        let state = kernel.as_mut().ok_or(Error::Internal)?;
+        if let Err(error) = state.install_initial_caps(parent, child, [cap0, cap1]) {
+            drop(kernel);
+            destroy_process(child);
+            crate::arch::destroy_user_address_space(address_space);
+            return Err(error);
+        }
+    }
     let handle = match attach_process_object(parent, child) {
         Ok(handle) => handle,
         Err(error) => {

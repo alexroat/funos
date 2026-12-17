@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "funos-runtime"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "funos_runtime"
+path = "src/lib.rs"

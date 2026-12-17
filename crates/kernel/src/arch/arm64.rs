@@ -160,3 +160,6 @@ pub fn load_user_image(bytes: &[u8]) -> Option<(usize, u64)> {
 pub fn vm_teardown_self_test() -> bool {
     user::vm_teardown_self_test()
 }
+
+#[cfg(feature = "task-smoke")]
+pub use super::arm_serial::serial_try_read_byte;

@@ -1,0 +1,230 @@
+//! Minimal native user runtime for funos M3 user images.
+//!
+//! It wraps the arm64 native syscall ABI, the fixed 64-byte message format, and
+//! the M3 bootstrap capability slots. This is not a POSIX or libc layer.
+
+#![no_std]
+
+pub const SYSCALL_WRITE: u64 = 1;
+pub const SYSCALL_EXIT: u64 = 2;
+pub const SYSCALL_ENDPOINT_CREATE: u64 = 0x10;
+pub const SYSCALL_CAP_REVOKE: u64 = 0x12;
+pub const SYSCALL_ENDPOINT_SEND: u64 = 0x13;
+pub const SYSCALL_ENDPOINT_RECV: u64 = 0x14;
+pub const SYSCALL_SPAWN: u64 = 0x15;
+pub const SYSCALL_WAIT: u64 = 0x16;
+pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
+
+/// Error wire values used by polling loops.
+pub const ERROR_INVALID_ARGUMENT: i64 = -1;
+pub const ERROR_WOULD_BLOCK: i64 = -8;
+
+/// Spawn with two initial capabilities places them at slots 1 and 2. A freshly
+/// spawned process has generation 1 in each slot, giving these fixed handles.
+pub const BOOTSTRAP_CAP0: u32 = 0x8001;
+pub const BOOTSTRAP_CAP1: u32 = 0x8002;
+
+pub const MSG_OUTPUT: u32 = 1;
+pub const MSG_INPUT: u32 = 2;
+
+pub type SysResult<T> = Result<T, i64>;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Message {
+    pub tag: u32,
+    pub len: u32,
+    pub words: [u32; 14],
+}
+
+impl Message {
+    pub const fn new(tag: u32) -> Message {
+        Message {
+            tag,
+            len: 0,
+            words: [0; 14],
+        }
+    }
+}
+
+impl Default for Message {
+    fn default() -> Message {
+        Message::new(0)
+    }
+}
+
+/// Build an output message. The first word is the byte length; up to 13 words
+/// (52 bytes) of payload follow. Returns None if the chunk is too large.
+pub fn output_message(bytes: &[u8]) -> Option<Message> {
+    if bytes.len() > 52 {
+        return None;
+    }
+    let mut message = Message::new(MSG_OUTPUT);
+    message.words[0] = bytes.len() as u32;
+    message.len = 1 + ((bytes.len() + 3) / 4) as u32;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let word = 1 + index / 4;
+        message.words[word] |= (bytes[index] as u32) << ((index % 4) * 8);
+        index += 1;
+    }
+    Some(message)
+}
+
+/// Decode the payload of an output message.
+pub fn output_bytes(message: &Message, out: &mut [u8]) -> usize {
+    if message.tag != MSG_OUTPUT || message.len < 1 || message.len > 14 {
+        return 0;
+    }
+    let declared = message.words[0] as usize;
+    let available = ((message.len as usize) - 1) * 4;
+    let mut count = declared;
+    if count > available {
+        count = available;
+    }
+    if count > out.len() {
+        count = out.len();
+    }
+    let mut index = 0usize;
+    while index < count {
+        let word = 1 + index / 4;
+        out[index] = ((message.words[word] >> ((index % 4) * 8)) & 0xff) as u8;
+        index += 1;
+    }
+    count
+}
+
+pub fn input_message(byte: u8) -> Message {
+    let mut message = Message::new(MSG_INPUT);
+    message.len = 1;
+    message.words[0] = byte as u32;
+    message
+}
+
+pub fn input_byte(message: &Message) -> Option<u8> {
+    if message.tag == MSG_INPUT && message.len >= 1 {
+        Some((message.words[0] & 0xff) as u8)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+unsafe fn syscall3(number: u64, arg0: u64, arg1: u64, arg2: u64) -> u64 {
+    let result: u64;
+    core::arch::asm!(
+        "svc #0",
+        in("x8") number,
+        inout("x0") arg0 => result,
+        in("x1") arg1,
+        in("x2") arg2,
+        options(nostack),
+    );
+    result
+}
+
+#[inline(always)]
+unsafe fn syscall4(number: u64, arg0: u64, arg1: u64, arg2: u64, arg3: u64) -> u64 {
+    let result: u64;
+    core::arch::asm!(
+        "svc #0",
+        in("x8") number,
+        inout("x0") arg0 => result,
+        in("x1") arg1,
+        in("x2") arg2,
+        in("x3") arg3,
+        options(nostack),
+    );
+    result
+}
+
+fn decode(value: u64) -> SysResult<u64> {
+    let signed = value as i64;
+    if signed < 0 {
+        Err(signed)
+    } else {
+        Ok(value)
+    }
+}
+
+pub fn write(bytes: &[u8]) -> SysResult<()> {
+    // SAFETY: kernel write copies from this user slice; exit never returns.
+    let value = unsafe {
+        syscall3(
+            SYSCALL_WRITE,
+            1,
+            bytes.as_ptr() as u64,
+            bytes.len() as u64,
+        )
+    };
+    decode(value).map(|_| ())
+}
+
+pub fn exit(code: u32) -> ! {
+    // SAFETY: native exit terminates the current thread.
+    unsafe {
+        syscall3(SYSCALL_EXIT, code as u64, 0, 0);
+    }
+    loop {}
+}
+
+pub fn endpoint_create() -> SysResult<u32> {
+    let value = unsafe { syscall3(SYSCALL_ENDPOINT_CREATE, 0, 0, 0) };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn cap_revoke(handle: u32) -> SysResult<()> {
+    let value = unsafe { syscall3(SYSCALL_CAP_REVOKE, handle as u64, 0, 0) };
+    decode(value).map(|_| ())
+}
+
+pub fn endpoint_send(handle: u32, message: &Message) -> SysResult<()> {
+    let value = unsafe {
+        syscall3(
+            SYSCALL_ENDPOINT_SEND,
+            handle as u64,
+            message as *const Message as u64,
+            0,
+        )
+    };
+    decode(value).map(|_| ())
+}
+
+pub fn endpoint_recv(handle: u32) -> SysResult<Message> {
+    let mut message = Message::new(0);
+    let value = unsafe {
+        syscall3(
+            SYSCALL_ENDPOINT_RECV,
+            handle as u64,
+            &mut message as *mut Message as u64,
+            0,
+        )
+    };
+    decode(value).map(|_| message)
+}
+
+pub fn spawn(name: &[u8], cap0: u32, cap1: u32) -> SysResult<u32> {
+    if name.is_empty() || name.len() > 16 {
+        return Err(ERROR_INVALID_ARGUMENT);
+    }
+    let value = unsafe {
+        syscall4(
+            SYSCALL_SPAWN,
+            name.as_ptr() as u64,
+            name.len() as u64,
+            cap0 as u64,
+            cap1 as u64,
+        )
+    };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn wait(handle: u32) -> SysResult<u32> {
+    let value = unsafe { syscall3(SYSCALL_WAIT, handle as u64, 0, 0) };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn console_read() -> SysResult<u8> {
+    let value = unsafe { syscall3(SYSCALL_CONSOLE_READ, 0, 0, 0) };
+    decode(value).map(|value| value as u8)
+}

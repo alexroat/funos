@@ -1,36 +1,33 @@
-//! M3.3b2 static child ELF: verifies initrd spawn/wait and exits with code 7.
+//! M3.3b3 static child image: prints through the console endpoint when the
+//! shell provides one, otherwise uses the legacy debug write path (the init
+//! supervisor's pre-console spawn self-test), then exits with code 7.
 
 #![no_std]
 #![no_main]
 
-static MESSAGE: [u8; 19] = *b"funos-child: hello\n";
+use funos_runtime as rt;
 
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     loop {}
 }
 
-#[inline(always)]
-unsafe fn syscall3(number: u64, arg0: u64, arg1: u64, arg2: u64) -> u64 {
-    let result: u64;
-    core::arch::asm!(
-        "svc #0",
-        in("x8") number,
-        inout("x0") arg0 => result,
-        in("x1") arg1,
-        in("x2") arg2,
-        options(nostack),
-    );
-    result
-}
-
 #[link_section = ".text._start"]
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
-    // SAFETY: native write/exit syscalls are the M2/M3 user ABI.
-    unsafe {
-        syscall3(1, 1, MESSAGE.as_ptr() as u64, MESSAGE.len() as u64);
-        syscall3(2, 7, 0, 0);
+    let message = match rt::output_message(b"funos-child: hello\n") {
+        Some(message) => message,
+        None => rt::exit(8),
+    };
+    loop {
+        match rt::endpoint_send(rt::BOOTSTRAP_CAP0, &message) {
+            Ok(()) => break,
+            Err(rt::ERROR_WOULD_BLOCK) => continue,
+            Err(_) => {
+                let _ = rt::write(b"funos-child: hello\n");
+                break;
+            }
+        }
     }
-    loop {}
+    rt::exit(7);
 }

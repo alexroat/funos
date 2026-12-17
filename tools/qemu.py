@@ -169,7 +169,7 @@ def panic_requirements():
     return ["funos: boot OK", "funos: PANIC:", "funos: HALT"], []
 
 
-def run_checked(target, kernel, markers, regexes, timeout, initrd=None):
+def run_checked(target, kernel, markers, regexes, timeout, initrd=None, script=None):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
         return None, False, "missing kernel image"
@@ -190,7 +190,7 @@ def run_checked(target, kernel, markers, regexes, timeout, initrd=None):
     started = time.monotonic()
     process = subprocess.Popen(
         command,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.PIPE if script else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
@@ -200,11 +200,31 @@ def run_checked(target, kernel, markers, regexes, timeout, initrd=None):
     deadline = started + timeout
     timed_out = False
     success = False
+    script_index = 0
+    script_offset = 0
 
     while True:
+        if script:
+            while script_index < len(script):
+                expected = script[script_index]["expect"].encode("utf-8")
+                index = output.find(expected, script_offset)
+                if index < 0:
+                    break
+                script_offset = index + len(expected)
+                payload = script[script_index].get("send", "")
+                if payload and process.stdin is not None:
+                    try:
+                        process.stdin.write(payload.encode("utf-8"))
+                        process.stdin.flush()
+                    except BrokenPipeError:
+                        pass
+                script_index += 1
+        script_done = not script or script_index >= len(script)
         text = output.decode("utf-8", errors="replace")
-        if all(marker in text for marker in markers) and all(
-            regex.search(text) for regex in regexes
+        if (
+            script_done
+            and all(marker in text for marker in markers)
+            and all(regex.search(text) for regex in regexes)
         ):
             success = True
             break
@@ -219,8 +239,11 @@ def run_checked(target, kernel, markers, regexes, timeout, initrd=None):
             if rest:
                 output.extend(rest)
             text = output.decode("utf-8", errors="replace")
-            success = all(marker in text for marker in markers) and all(
-                regex.search(text) for regex in regexes
+            script_done = not script or script_index >= len(script)
+            success = (
+                script_done
+                and all(marker in text for marker in markers)
+                and all(regex.search(text) for regex in regexes)
             )
             break
 
@@ -241,6 +264,11 @@ def run_checked(target, kernel, markers, regexes, timeout, initrd=None):
             process.kill()
             process.wait()
     selector.close()
+    if process.stdin is not None:
+        try:
+            process.stdin.close()
+        except OSError:
+            pass
     if dtb_path:
         try:
             os.unlink(dtb_path)
@@ -296,6 +324,10 @@ def main():
         help="boot module initrd image (arm64: custom DTB + loader; x86_64: QEMU -initrd)",
     )
     parser.add_argument(
+        "--script",
+        help="JSON list of {expect, send} interactions for serial input",
+    )
+    parser.add_argument(
         "--expect",
         action="append",
         default=[],
@@ -320,6 +352,8 @@ def main():
     if args.interactive:
         if args.initrd:
             parser.error("--initrd is not supported with --interactive")
+        if args.script:
+            parser.error("--script is not supported with --interactive")
         if not os.path.exists(args.kernel):
             print("funos: kernel image not found: {}".format(args.kernel), file=sys.stderr)
             return 2
@@ -342,8 +376,25 @@ def main():
         print("funos: invalid --require-regex: {}".format(error), file=sys.stderr)
         return 2
 
+    script = None
+    if args.script:
+        try:
+            with open(args.script, "r", encoding="utf-8") as handle:
+                script = json.load(handle)
+            if not isinstance(script, list) or any(
+                not isinstance(action, dict)
+                or not isinstance(action.get("expect", ""), str)
+                or not action.get("expect", "")
+                or not isinstance(action.get("send", ""), str)
+                for action in script
+            ):
+                raise ValueError("script must be a list of {expect, send} objects")
+        except (OSError, ValueError) as error:
+            print("funos: invalid --script: {}".format(error), file=sys.stderr)
+            return 2
+
     elapsed_ms, success, reason = run_checked(
-        args.target, args.kernel, markers, regexes, args.timeout, args.initrd
+        args.target, args.kernel, markers, regexes, args.timeout, args.initrd, script
     )
 
     if args.metrics_file:

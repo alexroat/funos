@@ -7,7 +7,7 @@
 
 use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
-    SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_SEND,
+    SYSCALL_CONSOLE_READ, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_SEND,
     SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
     SYSCALL_SPAWN, SYSCALL_WAIT,
 };
@@ -70,7 +70,32 @@ fn spawn(process: usize, args: [usize; 6]) -> isize {
     if !crate::arch::copy_from_user_current(pointer, &mut name[..length]) {
         return Error::InvalidAddress.as_wire();
     }
-    handle_result(crate::process::spawn_child(process, &name[..length]))
+    let cap0 = if args[2] == 0 {
+        None
+    } else {
+        Some(Handle::from_raw(args[2] as u32))
+    };
+    let cap1 = if args[3] == 0 {
+        None
+    } else {
+        Some(Handle::from_raw(args[3] as u32))
+    };
+    if cap0.is_some() != cap1.is_some() {
+        return Error::InvalidArgument.as_wire();
+    }
+    handle_result(crate::process::spawn_child(
+        process,
+        &name[..length],
+        cap0,
+        cap1,
+    ))
+}
+
+fn console_read() -> isize {
+    match crate::arch::serial_try_read_byte() {
+        Some(byte) => byte as isize,
+        None => Error::WouldBlock.as_wire(),
+    }
 }
 
 fn wait(process: usize, args: [usize; 6]) -> isize {
@@ -133,6 +158,7 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_NOTIFICATION_WAIT => Some(notification_wait(process, args)),
         SYSCALL_SPAWN => Some(spawn(process, args)),
         SYSCALL_WAIT => Some(wait(process, args)),
+        SYSCALL_CONSOLE_READ => Some(console_read()),
         _ => None,
     }
 }
@@ -151,7 +177,8 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_NOTIFICATION_SIGNAL
         | SYSCALL_NOTIFICATION_WAIT
         | SYSCALL_SPAWN
-        | SYSCALL_WAIT => {
+        | SYSCALL_WAIT
+        | SYSCALL_CONSOLE_READ => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),

@@ -1,80 +1,132 @@
-//! M3.3b2 init ELF: spawns the static `child` image from the initrd, waits for
-//! its exit status through a process capability, revokes the handle, and exits
-//! with code 42.
+//! M3.3b3 init supervisor.
+//!
+//! It verifies spawn/wait with the static child image, creates two endpoints,
+//! starts the user-space console service and shell with those endpoints as
+//! bootstrap capabilities, and waits for the shell to exit.
 
 #![no_std]
 #![no_main]
 
-static HELLO: &[u8] = b"funos-init: hello\n";
-static SPAWNED: &[u8] = b"funos-init: spawned child\n";
-static CHILD_EXIT: &[u8] = b"funos-init: child exit=7\n";
-static CHILD_NAME: &[u8] = b"child";
-static UNEXPECTED: &[u8] = b"funos-init: unexpected status\n";
-static SPAWN_FAILED: &[u8] = b"funos-init: spawn failed\n";
+use funos_runtime as rt;
 
-const SYSCALL_WRITE: u64 = 1;
-const SYSCALL_EXIT: u64 = 2;
-const SYSCALL_CAP_REVOKE: u64 = 0x12;
-const SYSCALL_SPAWN: u64 = 0x15;
-const SYSCALL_WAIT: u64 = 0x16;
+static HELLO: &[u8] = b"funos-init: hello\n";
+static CHILD_NAME: &[u8] = b"child";
+static CONSOLE_NAME: &[u8] = b"console";
+static SHELL_NAME: &[u8] = b"shell";
+static SPAWNED_CHILD: &[u8] = b"funos-init: spawned child\n";
+static CHILD_EXIT: &[u8] = b"funos-init: child exit=7\n";
+static SPAWN_FAILED: &[u8] = b"funos-init: spawn failed\n";
+static UNEXPECTED: &[u8] = b"funos-init: unexpected status\n";
+static SERVICES: &[u8] = b"funos-init: services started\n";
+static SHELL_EXIT: &[u8] = b"funos-init: shell exit=";
+
+fn send_output(handle: u32, mut bytes: &[u8]) {
+    while !bytes.is_empty() {
+        let length = if bytes.len() > 52 { 52 } else { bytes.len() };
+        let message = match rt::output_message(&bytes[..length]) {
+            Some(message) => message,
+            None => return,
+        };
+        loop {
+            match rt::endpoint_send(handle, &message) {
+                Ok(()) => break,
+                Err(rt::ERROR_WOULD_BLOCK) => continue,
+                Err(_) => return,
+            }
+        }
+        bytes = &bytes[length..];
+    }
+}
 
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     loop {}
 }
 
-#[inline(always)]
-unsafe fn syscall3(number: u64, arg0: u64, arg1: u64, arg2: u64) -> u64 {
-    let result: u64;
-    core::arch::asm!(
-        "svc #0",
-        in("x8") number,
-        inout("x0") arg0 => result,
-        in("x1") arg1,
-        in("x2") arg2,
-        options(nostack),
-    );
-    result
+fn send_decimal(handle: u32, value: u32) {
+    let mut buffer = [0u8; 10];
+    let mut index = buffer.len();
+    let mut value = value;
+    loop {
+        index -= 1;
+        buffer[index] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    send_output(handle, &buffer[index..]);
 }
 
-#[inline(always)]
-unsafe fn write(bytes: &[u8]) {
-    syscall3(SYSCALL_WRITE, 1, bytes.as_ptr() as u64, bytes.len() as u64);
+fn wait_for_exit(handle: u32) -> Option<u32> {
+    loop {
+        match rt::wait(handle) {
+            Ok(code) => return Some(code),
+            Err(rt::ERROR_WOULD_BLOCK) => continue,
+            Err(_) => return None,
+        }
+    }
+}
+
+fn spawn_required(name: &[u8], cap0: u32, cap1: u32) -> u32 {
+    match rt::spawn(name, cap0, cap1) {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(SPAWN_FAILED);
+            rt::exit(1);
+        }
+    }
 }
 
 #[link_section = ".text._start"]
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
-    // SAFETY: native write/exit/spawn/wait/revoke syscalls are the M3 ABI.
-    unsafe {
-        write(HELLO);
-        let handle = syscall3(
-            SYSCALL_SPAWN,
-            CHILD_NAME.as_ptr() as u64,
-            CHILD_NAME.len() as u64,
-            0,
-        );
-        if (handle as i64) < 0 {
-            write(SPAWN_FAILED);
-            syscall3(SYSCALL_EXIT, 1, 0, 0);
+    let _ = rt::write(HELLO);
+    let child = spawn_required(CHILD_NAME, 0, 0);
+    let _ = rt::write(SPAWNED_CHILD);
+    match wait_for_exit(child) {
+        Some(7) => {
+            let _ = rt::write(CHILD_EXIT);
         }
-        write(SPAWNED);
-        loop {
-            let status = syscall3(SYSCALL_WAIT, handle, 0, 0);
-            if (status as i64) >= 0 {
-                if status == 7 {
-                    write(CHILD_EXIT);
-                    syscall3(SYSCALL_CAP_REVOKE, handle, 0, 0);
-                    syscall3(SYSCALL_EXIT, 42, 0, 0);
-                }
-                write(UNEXPECTED);
-                syscall3(SYSCALL_EXIT, 3, 0, 0);
-            }
-            // Error::WouldBlock is -8; keep polling until the child exits.
-            if (status as i64) != -8 {
-                write(UNEXPECTED);
-                syscall3(SYSCALL_EXIT, 4, 0, 0);
-            }
+        _ => {
+            let _ = rt::write(UNEXPECTED);
+            rt::exit(1);
         }
     }
+    let _ = rt::cap_revoke(child);
+
+    let output_endpoint = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(SPAWN_FAILED);
+            rt::exit(2);
+        }
+    };
+    let input_endpoint = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(SPAWN_FAILED);
+            rt::exit(2);
+        }
+    };
+    let _console = spawn_required(CONSOLE_NAME, output_endpoint, input_endpoint);
+    let shell = spawn_required(SHELL_NAME, output_endpoint, input_endpoint);
+    let _ = rt::cap_revoke(input_endpoint);
+    let _ = rt::write(SERVICES);
+
+    let status = match wait_for_exit(shell) {
+        Some(status) => status,
+        None => {
+            let _ = rt::write(UNEXPECTED);
+            rt::exit(3);
+        }
+    };
+    // Send through the console service so this status is serialized after the
+    // shell's final output messages in the shared endpoint queue.
+    send_output(output_endpoint, SHELL_EXIT);
+    send_decimal(output_endpoint, status);
+    send_output(output_endpoint, b"\n");
+    let _ = rt::cap_revoke(shell);
+    let _ = rt::cap_revoke(output_endpoint);
+    rt::exit(0);
 }

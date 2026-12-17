@@ -45,6 +45,8 @@ TASK_IPC_SMOKE_BUILD_TARGETS := $(addprefix task-ipc-smoke-build-,$(TASK_IPC_SMO
 TASK_IPC_SMOKE_RUN_TARGETS := $(addprefix task-ipc-smoke-,$(TASK_IPC_SMOKE_TARGETS))
 INIT_IMAGE_ARM64 := out/arm64/init.elf
 CHILD_IMAGE_ARM64 := out/arm64/child.elf
+CONSOLE_IMAGE_ARM64 := out/arm64/console.elf
+SHELL_IMAGE_ARM64 := out/arm64/shell.elf
 INITRD_IMAGE_ARM64 := out/arm64/initrd.img
 
 ROOT := $(CURDIR)
@@ -58,7 +60,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -72,8 +74,8 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
         $(TASK_TIMER_SMOKE_RUN_TARGETS) $(TASK_TLB_SMOKE_BUILD_TARGETS) \
         $(TASK_TLB_SMOKE_RUN_TARGETS) $(TASK_STRESS_SMOKE_BUILD_TARGETS) \
         $(TASK_STRESS_SMOKE_RUN_TARGETS) $(TASK_IPC_SMOKE_BUILD_TARGETS) \
-        $(TASK_IPC_SMOKE_RUN_TARGETS) init-smoke init-smoke-build-arm64 \
-        init-smoke-arm64
+        $(TASK_IPC_SMOKE_RUN_TARGETS) init-smoke shell-smoke init-smoke-build-arm64 \
+        init-smoke-arm64 shell-smoke-arm64
 
 all: build
 
@@ -330,9 +332,34 @@ $(CHILD_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
 	        --target-dir $(ROOT)/target/build/user-child-arm64; \
 	    cp $(ROOT)/target/build/user-child-arm64/arm64-funos/release/funos-child $(ROOT)/out/arm64/child.elf
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) tools/make_initrd.py
+$(CONSOLE_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+                    user/runtime/Cargo.toml user/runtime/src/lib.rs \
+                    user/console-service/Cargo.toml user/console-service/src/main.rs
+	@mkdir -p out/arm64 target/build/user-console-arm64
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    cd $(ROOT)/user/console-service && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	        --target-dir $(ROOT)/target/build/user-console-arm64; \
+	    cp $(ROOT)/target/build/user-console-arm64/arm64-funos/release/funos-console-service $(ROOT)/out/arm64/console.elf
+
+$(SHELL_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+                    user/runtime/Cargo.toml user/runtime/src/lib.rs \
+                    user/shell/Cargo.toml user/shell/src/main.rs
+	@mkdir -p out/arm64 target/build/user-shell-arm64
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    cd $(ROOT)/user/shell && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	        --target-dir $(ROOT)/target/build/user-shell-arm64; \
+	    cp $(ROOT)/target/build/user-shell-arm64/arm64-funos/release/funos-shell $(ROOT)/out/arm64/shell.elf
+
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
-	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf
+	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
+	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf
 
 init-smoke: init-smoke-arm64
 
@@ -355,9 +382,26 @@ init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos: process self-test ok" --expect "funos: init starting" \
 	        --expect "funos-init: hello" --expect "funos-init: spawned child" \
 	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
-	        --expect "funos: task exit code=7" --expect "funos: task exit code=42" \
-	        --expect "funos: task idle" \
-	        --require-regex 'funos: task idle ticks=[0-9]+'
+	        --expect "funos: task exit code=7" \
+	        --expect "funos-init: services started" \
+	        --expect "funos-console: ready" --expect "funos-shell: ready" \
+	        --expect "funos> "
+
+shell-smoke: shell-smoke-arm64
+
+shell-smoke-arm64: init-smoke-build-arm64
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd.img --script tools/shell-smoke.json \
+	        --timeout 15 \
+	        --expect "funos: boot OK" --expect "funos: init starting" \
+	        --expect "funos-init: hello" --expect "funos-init: spawned child" \
+	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
+	        --expect "funos-init: services started" --expect "funos-console: ready" \
+	        --expect "funos-shell: ready" \
+	        --expect "commands: help, echo <text>, run <image>, exit" \
+	        --expect "hello-shell" --expect "exit 7" \
+	        --expect "funos-shell: bye" --expect "funos-init: shell exit=42" \
+	        --expect "funos: task exit code=42" --expect "funos: task exit code=0"
 
 task-timer-smoke: $(TASK_TIMER_SMOKE_RUN_TARGETS)
 
@@ -475,7 +519,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

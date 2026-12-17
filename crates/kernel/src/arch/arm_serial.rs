@@ -15,6 +15,8 @@ const UARTCR: usize = 0x30;
 const UARTICR: usize = 0x44;
 
 const FR_TXFF: u32 = 1 << 5;
+#[cfg(feature = "task-smoke")]
+const FR_RXFE: u32 = 1 << 4;
 
 #[inline]
 fn read_reg(offset: usize) -> u32 {
@@ -40,6 +42,16 @@ pub fn serial_init() {
     write_reg(UARTFBRD, 1);
     write_reg(UARTLCR_H, 0x70); // 8N1, enable FIFOs
     write_reg(UARTCR, 0x301); // UART enable, TX enable
+}
+
+/// Poll the PL011 receive FIFO. Returns None when no byte is available.
+#[cfg(feature = "task-smoke")]
+pub fn serial_try_read_byte() -> Option<u8> {
+    if read_reg(UARTFR) & FR_RXFE != 0 {
+        None
+    } else {
+        Some((read_reg(UARTDR) & 0xff) as u8)
+    }
 }
 
 pub fn serial_putc(byte: u8) {
