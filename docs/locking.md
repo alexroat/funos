@@ -72,7 +72,8 @@ scalability work, not blockers for the gate.
 
 The TLB stress uses CPU0 as a single initiator. The global shootdown lock's
 multi-initiator polling path is a post-gate hardening item; the lock still
-serializes requests and target CPUs are lock-free with respect to it.
+serializes requests and target CPUs are lock-free with respect to it. These
+limits were reviewed and accepted at M3.5 gate closure (ADR-0041).
 
 ## Evidence
 

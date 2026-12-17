@@ -667,6 +667,16 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make ci`: exit 0 in 89 s, 95 host tests, no warnings.
 - Limits: single TLB initiator; multi-initiator polling path not stressed.
 
+## M3.5 gate closure evidence (2026-12-18)
+
+- Final `make ci`: exit 0 in 27 s, 0 warnings, 95 host tests (23 ABI + 72
+  kernel-core), all four kernel builds and the complete smoke/SMP matrix.
+- All four targets: 2/4 vCPU topology/AP bring-up, per-CPU scheduler/timer/stacks,
+  cross-core notification wakeup, TLB shootdown, user-on-AP and IRQ/TLB stress.
+- arm64 initrd loader/exec/exit stress: 4/8 processes at 2/4 vCPUs.
+- Gate review mapping and accepted limits: ADR-0041.
+- M3.5 is GREEN; M4a may begin; no M4a code started.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

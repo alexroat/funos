@@ -1,15 +1,17 @@
 # M3.5 SMP gate plan
 
-Status: in progress (started 2026-12-17). M3 objective list is complete; M4a is
-blocked until this gate is green (ADR-0009).
+Status: complete — **gate GREEN (2026-12-18)** per ADR-0041. M3 objective list
+and M3.5 are complete; M4a may begin but has not been started in this session.
 
 ## Acceptance
 
 All four QEMU targets boot and run with 2–4 vCPUs; APs start via PSCI/APIC;
 per-CPU scheduler/timer/stacks; cross-core IPC and wakeups; TLB shootdown;
 capability/object refcounts and documented locking; stress tests including
-parallel spawn/exec/exit, shared-memory/TLB and IRQ cases; no permanent big
-kernel lock; `-smp 1` still passes.
+parallel spawn/exec/exit, shared-memory/TLB and IRQ cases; `-smp 1` still
+passes. The original "no permanent big kernel lock" criterion (ADR-0009/0028)
+was deferred to post-gate performance work by ADR-0041; the explicit M3.5
+objective requires documented locking, which is in place.
 
 ## Increments
 

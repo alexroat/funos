@@ -1,6 +1,6 @@
 # funos status
 
-As of 2026-12-17. This is the authoritative list of what has been built and
+As of 2026-12-18. This is the authoritative list of what has been built and
 verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 
 ## Current state
@@ -9,7 +9,7 @@ M0/M1/M2 and the **M3 objective list are complete**. M3 delivered the native
 handle/error/object ABI, capability tables, endpoints, notifications, shared
 memory, blocking waits, initrd/static ELF loading, spawn/exec/wait, a minimal
 native runtime, a separate user-space console service, and a native serial
-shell. **M3.5 SMP gate is in progress**: M3.5a (CPU topology discovery and the
+shell. **M3.5 SMP gate is GREEN (ADR-0041)**: M3.5a (CPU topology discovery and the
 2/4-vCPU QEMU matrix), M3.5b (per-CPU online state and arm64 PSCI AP bring-up),
 M3.5c1 (per-CPU timer/GIC and AP IRQ foundation), M3.5c2 (per-CPU scheduler and
 current-thread state), and M3.5c3 (reschedule IPI and idle-target wakeup) are
@@ -25,9 +25,9 @@ run per-CPU schedulers, local timers, reschedule IPIs, a rendezvous TLB
 shootdown with per-CPU IPI acknowledgement, and (on arm64) cross-core
 notification wakeup of a blocked user thread. The arm32 four-vCPU instability
 was a shared IRQ-mode stack and is fixed with per-CPU IRQ stacks. Per-AP x86
-TSS, a cross-CPU user-mode smoke, and a parallel initrd loader/exec/exit stress
-are complete; cross-target blocking IPC, the scheduler lock split, and final
-IRQ/TLB stress remain. M4a is blocked until the gate is green.
+TSS, a cross-CPU user-mode smoke, a parallel initrd loader/exec/exit stress,
+cross-target blocking IPC, and repeated IRQ/TLB stress are complete. The gate
+is GREEN; M4a may proceed, but no M4a code has been started.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -37,6 +37,18 @@ is arm64 -> x86_64 -> arm32 -> x86_32, while all four targets keep booting in
 CI. There is still no general interrupt framework, device-driver framework,
 filesystem, networking, framebuffer, or POSIX layer. The local `make ci` gate
 is green.
+
+## M3.5 gate closure (complete 2026-12-18)
+
+- **Gate GREEN.** The objective is satisfied with evidence on all four targets:
+  2-4 vCPU boot/AP bring-up, per-CPU scheduler/timer/stacks, cross-core
+  notification wakeup, TLB shootdown and stress, atomic refcount tests,
+  documented locking, parallel initrd loader/exec/exit stress, and repeated
+  cross-core IRQ/TLB stress.
+- Final `make ci`: exit 0 in 27 s, 0 warnings, 95 host tests, all four kernel
+  builds and the full smoke/SMP matrix.
+- See ADR-0041 for the objective-to-evidence mapping and accepted limitations.
+- M4a may begin; no M4a code has been started.
 
 ## M3.5a: CPU topology and SMP smoke matrix (complete 2026-12-17)
 
@@ -876,7 +888,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 89 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 95 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 27 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 95 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1098,3 +1110,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5f2d parallel loader/exec/exit stress: arm64 initrd `execstress` ELF, two processes per online CPU, `exec("child")`, 4/8 processes at 2/4 vCPUs. `make ci` passed in 81 s with 95 host tests.
 - 2026-12-18: M3.5f2e cross-target blocking IPC: block flag honored on all targets, arm32 full 80-byte SVC trap frame, shared notification-wake worker, and all-target `smp-ipc-smoke` 2/4. `make ci` passed in 39 s with 95 host tests.
 - 2026-12-18: M3.5f2f repeated cross-core IRQ/TLB stress: 64 CPU0 TLB shootdowns, AP workers under timer/reschedule-IPI load, all-target 2/4 smoke. `make ci` passed in 89 s with 95 host tests.
+- 2026-12-18: M3.5 gate review complete: all objective items evidenced on all four targets; final `make ci` passed in 27 s with 0 warnings and 95 host tests. **Gate GREEN; M4a may begin; M4a not started.**

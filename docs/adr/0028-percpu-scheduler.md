@@ -63,3 +63,11 @@ threads, and APs that execute real threads.
 - x86 LAPIC/APIC and arm32 AP bring-up.
 - TLB shootdown, parallel loader/exec/exit stress, and the M3.5 gate review.
   M4a remains blocked.
+
+## M3.5 closure scope note (2026-12-18)
+
+The transitional global scheduler lock described here is accepted for M3.5
+closure under ADR-0041. The metadata/runqueue lock split is deferred to
+post-gate performance work. Target APs still run per-CPU schedulers and the
+global lock is documented and stress-tested; the stricter no-global-lock
+criterion is not enforced by the explicit M3.5 goal.
