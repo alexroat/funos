@@ -1,7 +1,7 @@
 # ADR-0013: Thread identity, handles, and capability/IPC representation (M3 preconditions)
 
-- Status: Proposed (design constraints; implementation in M3)
-- Date: 2026-12-16
+- Status: Accepted (2026-12-17)
+- Date: 2026-12-16 (accepted 2026-12-17)
 - Scope: Scheduler-internal thread identity, user-visible handles, capability
   tables, IPC object lifetime, and error taxonomy
 - Related: ADR-0005 (security/performance gates), ADR-0009 (SMP-ready),
@@ -27,7 +27,7 @@ placeholder, not a final error taxonomy.
 
 1. **Scheduler ids are private.** `ThreadId` (and any future per-CPU run-queue
    index) stays internal to the kernel scheduler. It is never returned by a
-   syscall or encoded in an IPC message. A user-visible thread handle will be a
+   syscall or encoded in an IPC message. A user-visible thread handle is a
    capability referring to a global thread object; the ABI carries the handle,
    not the scheduler id.
 2. **Global thread objects and per-CPU queues are separate.** Before endpoints,
@@ -38,38 +38,72 @@ placeholder, not a final error taxonomy.
    with its thread and reclaimed when the thread object and all references are
    gone.
 3. **Explicit reschedule requests.** Blocking and termination request a
-   reschedule as an explicit operation; the target must not rely on “park until
-   the next timer tick” as an ABI guarantee. The M2.4 park behavior remains a
+   reschedule as an explicit operation; the target must not rely on "park until
+   the next timer tick" as an ABI guarantee. The M2.4 park behavior remains a
    bring-up mechanism only.
-4. **Capability representation is slot + generation + rights/badge.** A handle
-   is an index into a per-object capability table plus a generation and a
-   rights/badge payload. Revocation invalidates the generation and removes
-   rights; an ABA reuse must not resurrect a stale handle. The data model must
-   describe capability derivation, copy/move semantics, and revocation before
-   endpoint implementation.
-5. **Object lifetime is reference-counted.** Capabilities, address-space
+4. **Handles are 32-bit opaque values.** A native handle contains a 16-bit
+   per-process capability-table slot in the low half and a 16-bit generation in
+   the high half. Slot 0 and generation 0 are invalid/reserved. Rights and the
+   badge live in the capability-table entry, not in the handle bits, so copying
+   or revocation does not change the handle format. A 32-bit handle is uniform
+   across 32-bit and 64-bit targets, keeps syscall/IPC arguments compact, and
+   maps naturally to future POSIX file descriptors.
+5. **Revocation and ABA safety.** Allocating a capability uses the slot's
+   current generation. Revocation increments the generation. A generation wrap
+   retires the slot permanently instead of reusing it with a zero generation.
+   Capability derivation may remove rights but never add them.
+6. **Object lifetime is reference-counted.** Capabilities, address-space
    mappings, and in-flight IPC messages hold references on the objects they
-   reference. Message delivery/acknowledgement and reply-capability ordering
-   must be specified together with the refcount rules; close and revocation
-   implementation can follow, but the representation cannot be postponed.
-6. **Errors have a real taxonomy.** The initial syscall ABI's `u64::MAX` error
-   placeholder is replaced with a planned native error/result taxonomy (or a
-   clearly defined POSIX translation layer) in the same design work that fixes
-   handle and endpoint errors. Unknown handles, stale generations, revoked
-   rights, invalid user ranges, and resource exhaustion must be distinguishable.
-7. **No M2.4 refactor now.** The current scheduler, its 16-thread capacity, and
-   the park-until-tick bring-up behavior are intentionally unchanged. This ADR
-   is the constraint set for M3; it does not change the verified M2.4 tests.
+   reference. A capability-table revocation returns the object reference so the
+   caller can release it through the global object table. Message
+   delivery/acknowledgement and reply-capability ordering must be specified
+   together with the refcount rules; close and revocation implementation can
+   follow, but the representation cannot be postponed.
+7. **Errors have a real taxonomy.** The native `Error` enum uses stable codes
+   (currently 1..17), including invalid argument/handle, stale handle, access
+   denied, invalid address, out-of-memory, no slots, would-block, timeout,
+   not-supported, not-found, busy, overflow, cancelled, I/O, and internal
+   errors. A syscall returns a signed machine word: non-negative success values
+   and negative `-(Error code)` failures. The M2 `u64::MAX` marker remains only
+   in the legacy M2 syscall stubs until they migrate.
+8. **No M2.4 refactor now.** The current scheduler, its 16-thread capacity, and
+   the park-until-tick bring-up behavior are intentionally unchanged by this
+   ADR. This ADR is the constraint set for M3; it does not change the verified
+   M2.4 tests.
+
+## Concrete M3 representation (accepted 2026-12-17)
+
+- `funos-abi::Handle` is the 32-bit token; `Handle::INVALID` is zero.
+  `slot()` and `generation()` decode the two halves.
+- `funos-abi::Rights` is a monotonic bitset (`READ`, `WRITE`, `EXEC`, `MAP`,
+  `SEND`, `RECV`, `WAIT`, `SIGNAL`, `DUPLICATE`, `TRANSFER`, `MANAGE`).
+  `funos-abi::Badge` is opaque per-capability metadata.
+- `funos-abi::Error` is the native taxonomy; `Error::as_wire()` produces the
+  negative syscall result and `Error::from_wire()` rejects unknown or
+  non-negative error values.
+- `funos-kernel-core::cap::CapabilityTable<N>` is the host-tested per-process
+  table model: slot 0 reserved, generation checked on lookup/revoke, rights
+  checked on lookup, and wrap retirement. Table capacity is an implementation
+  choice, not an ABI constant. The global object table and `RefCount` ownership
+  integration are the next M3 increment.
+- The M3.0 host tests are 17 ABI tests and 28 kernel-core tests (45 total).
+- IPC messages of 64 bytes or less remain inline; larger transfers use
+  shared-memory capabilities. Endpoint/reply ordering details are fixed with
+  the M3.2 endpoint implementation.
 
 ## Consequences
 
-- M3 endpoint and thread-handle work must start with the capability/object
-  representation above, not by exposing `ThreadId` or by allocating endpoints
-  from the scheduler table.
-- The internal thread table and per-CPU run queues will need a deliberate
-  split, generation scheme, and stack-ownership/reclaim path. The table size is
-  not an ABI constant.
+- M3 endpoint and thread-handle work must start with this capability/object
+  representation, not by exposing `ThreadId` or by allocating endpoints from
+  the scheduler table.
+- The internal thread table and per-CPU run queues will need a deliberate split,
+  generation scheme, and stack-ownership/reclaim path. The table size is not an
+  ABI constant.
+- The current fixed-capacity scheduler remains the regression baseline while
+  the object layer and per-CPU run-queue split are introduced.
 - Revocation and close semantics remain implementation work, but their data
   model is now recorded before endpoint code exists.
+- POSIX descriptors will map to these handles inside the user-space POSIX
+  personality; the kernel does not gain POSIX file-descriptor semantics.
 - The M2.4 scheduler tests remain the regression baseline while the M3 object
   layer is introduced.

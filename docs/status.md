@@ -1,13 +1,13 @@
 # funos status
 
-As of 2026-12-16. This is the authoritative list of what has been built and
+As of 2026-12-17. This is the authoritative list of what has been built and
 verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 
 ## Current state
 
-M0/M1 are complete, and **M2 is complete as of 2026-12-16**. M2.1 (physical
-frames and SMP-ready synchronization) and M2.2 (kernel MMU/W^X) are complete on
-all four targets.
+M0/M1/M2 are complete and **M3 is in progress**: M3.0 (native ABI and
+capability-table model) is complete. M2.1 (physical frames and SMP-ready
+synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
 ring 3/EL0/USR, `write`/`exit` syscalls, and a handled write-protection fault.
@@ -24,6 +24,22 @@ general init/ELF loader, capability, IPC, general interrupt framework, driver,
 filesystem, network, framebuffer, or POSIX layer. The local `make ci` gate is
 green; GitHub Actions is still blocked by the account billing lock and does not
 start.
+
+## M3.0: native ABI and capability-table model (complete 2026-12-17)
+
+- ADR-0013 is accepted: `ThreadId` stays scheduler-private; user-visible thread
+  handles are capabilities; thread objects and run queues will be split with
+  generation invalidation.
+- Native ABI types added in `funos-abi`: 32-bit `Handle` (16-bit slot + 16-bit
+  generation, zero invalid), monotonic `Rights`, opaque `Badge`, and the stable
+  `Error` taxonomy. `Error::as_wire()`/`from_wire()` define the signed-word
+  syscall result (negative is error).
+- `funos-kernel-core::cap::CapabilityTable<N>` is a host-tested per-process
+  table model: slot 0 reserved, generation checks on lookup/revoke, rights
+  checks, badge storage, and permanent slot retirement on generation wrap.
+  The global object table and `RefCount` ownership wiring are the next step.
+- M3 plan: [m3-plan.md](m3-plan.md). Current host tests: 45 (17 ABI + 28
+  kernel-core).
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -278,7 +294,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 99 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 35 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 131 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 45 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -392,22 +408,20 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-Before M3 starts, ADR-0013 must be accepted: do not expose the scheduler's
-internal `ThreadId` as a handle; thread objects, stacks, capability slots,
-generation/rights, object refcounts, reply ordering, and the error taxonomy
-need their representation fixed first. Also decide the kernel virtual layout
-(high-half vs low identity, KPTI position) and make MMIO mappings explicit
-Device mappings rather than x86 write-back direct-map aliases. The first M3
-vertical slice and M4a use arm64 QEMU virt as the reference target (ADR-0014);
-x86_64 is second, arm32 third, x86_32 last. All four targets remain bootable
-and tested, and feature skips stay explicit.
+M3.0 is complete. M3.1 is next: add the global object table with `RefCount`
+ownership, split thread objects from per-CPU run queues, make thread capacity
+configurable, and implement blocking/wakeup with explicit reschedule and
+stack/address-space reclaim. Then M3.2 capability/IPC, M3.3 init/initrd/ELF,
+and M3.4 native shell over serial.
 
-M2 is complete on the boot CPU across all four targets. The next milestone is
-M3: accept ADR-0013, fix the kernel virtual layout/KPTI/MMIO policy, and build
-the first vertical slice on arm64 QEMU virt. Cross-CPU IPI/TLB delivery and
-active per-CPU scheduling remain behind the M3.5 SMP gate; no service work
-outruns the security boundary (ADR-0005). After M3 (including the first text
-shell), the M3.5 SMP gate must pass before M4 device services.
+Still required before M3 service code hardens: fix the kernel virtual
+layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
+x86 write-back direct-map aliases. The first M3 vertical slice and M4a use
+arm64 QEMU virt as the reference target (ADR-0014); x86_64 is second, arm32
+third, x86_32 last. All four targets remain bootable and tested, and feature
+skips stay explicit. Cross-CPU IPI/TLB delivery and active per-CPU scheduling
+remain behind the M3.5 SMP gate; no service work outruns the security boundary
+(ADR-0005).
 
 ## Evidence log
 
@@ -461,3 +475,4 @@ shell), the M3.5 SMP gate must pass before M4 device services.
 - 2026-12-16: M2.5 user-mode timer preemption: arm32 IRQ entry saves/restores the USR SP/LR bank, user CPSR enables IRQ, and a long-loop user task is preempted by a same-priority kernel worker before exit on all four targets. Clean-tree `make ci` passed in 89 s with 30 host tests.
 - 2026-12-16: M2.5 local TLB-shootdown interface and test: unmap the user stack page during a timer tick, invalidate the local TLB, and require a fault in that page (`tlb fault observed`). Also fixed the arm32 IRQ frame to store `LR_irq - 4`. Clean-tree `make ci` passed in 94 s with 30 host tests.
 - 2026-12-16: M2 completion evidence: clean-tree `make ci` passed in 99 s with 35 host tests. Eight-task stress smoke (four guard faults, four exits) passes on all four targets; atomic RefCount and per-CPU pending-IPI foundations are host-tested. M2 is complete on the boot CPU; active SMP/cross-CPU IPI/TLB delivery is deferred to M3.5.
+- 2026-12-17: M3.0 native ABI and capability-table model: ADR-0013 accepted; 32-bit handles, rights/badges, and error taxonomy added to `funos-abi`; host-tested per-process capability table added. Clean-tree `make ci` passed in 131 s with 45 host tests (17 ABI + 28 kernel-core).

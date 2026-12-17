@@ -1,15 +1,19 @@
 //! Architecture-independent funos ABI types.
 //!
-//! The crate currently defines normalized boot information plus the M2.3
-//! user virtual-layout and initial syscall numbers. Handles and IPC message
-//! definitions are added with the kernel service interface.
+//! The crate defines normalized boot information, the M2 user virtual-layout
+//! and syscall scaffolding, and the native M3 handle/rights/error ABI. IPC
+//! message definitions are added with the endpoint implementation.
 #![no_std]
 #![forbid(unsafe_code)]
 
 pub mod bootinfo;
+pub mod error;
+pub mod handle;
 pub mod syscall;
 pub mod user;
 
 pub use bootinfo::*;
+pub use error::*;
+pub use handle::*;
 pub use syscall::*;
 pub use user::*;

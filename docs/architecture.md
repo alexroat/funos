@@ -140,12 +140,12 @@ eight priority levels, and trap-frame context switches (ADR-0012). All four
 targets have feature-gated timer preemption: PIT/PIC on x86, GICv2 plus the
 generic physical timer on ARM. arm64 saves ELR/SPSR/SP_EL0 and FP/SIMD in its
 frame; arm32 saves each SVC-mode thread context on its stack and uses a
-transient IRQ stack with mode switching. All four targets now schedule one user
-task and terminate it on `exit`/fault; arm32 uses an SVC trampoline with masked
-user interrupts, and per-thread multi-task address-space switching remains. The
-scheduler instance and tick state are per-CPU-shaped, and IRQ-safe locks protect
-state shared with the tick path.
-M2/M3 are implemented SMP-ready from the beginning (ADR-0009): per-CPU-shaped
+transient IRQ stack with mode switching. All four targets schedule user tasks
+with per-thread address spaces and user-mode timer preemption; `exit`/fault
+terminates only the task. arm32 uses an SVC trampoline with banked USR context
+save/restore. The scheduler instance and tick state are per-CPU-shaped, and
+IRQ-safe locks protect state shared with the tick path.
+M2/M3 foundations are SMP-ready from the beginning (ADR-0009): per-CPU-shaped
 state, explicit locking/atomic rules, per-CPU timer/scheduler structures, and
 IPI and TLB-shootdown interfaces exist before secondary cores run user tasks.
 Only the boot CPU runs user tasks until the M3.5 SMP gate; active multicore
@@ -224,9 +224,9 @@ The x86_64 image enters long mode in early assembly after setting up identity
 page tables sufficient for the early kernel, then switches to the M2.2 W^X
 tables. ARM images enter with the MMU off and install their stage-1 mappings
 before `boot OK`. Kernel W^X is enforced on all four targets. Feature-gated
-tests enter ring 3/EL0/USR with per-process mappings and guard pages on every
-target; the scheduler currently runs feature-gated kernel threads on all four
-targets and there is no general user-task/process model yet. The QEMU
+M2 tests enter ring 3/EL0/USR with per-process mappings and guard pages on every
+target; the scheduler runs those user tasks, but there is no general init,
+process/ELF loader, or service model yet. The QEMU
 direct-boot paths are test handoffs; Multiboot2 remains the
 primary x86 bootloader contract, and no QEMU-only device is part of the kernel
 boundary.

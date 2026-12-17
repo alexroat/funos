@@ -88,8 +88,9 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M2.4 scheduler/timer smoke evidence (all four targets, 2026-12-16)
 
 The scheduler smoke images are feature-gated; normal images and their boot
-baselines are unchanged. The scheduler policy has 17 host tests (35 host tests
-total including the ABI crate and the M2.5 IPI/refcount foundations). The smoke images are 37,732 bytes (x86_32),
+baselines are unchanged. The scheduler policy has 17 host tests (45 host tests
+total including the ABI crate, the M2.5 IPI/refcount foundations, and the M3.0
+handle/error/capability-table tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -191,8 +192,20 @@ Observed markers (QEMU/TCG, one vCPU):
 - Host tests now total 35: allocator/scheduler/lock policy plus `smp::CpuId`,
   `IpiKind`, `PendingIpis` per-CPU pending-IPI masks, and the atomic
   `object::RefCount` roundtrip/concurrency tests.
-- Final clean-tree `make ci`: exit 0 in 99 s. Active SMP and cross-CPU IPI/TLB
-  delivery remain behind the M3.5 gate; capability/object tables remain M3 work.
+- M2 final clean-tree `make ci`: exit 0 in 99 s. Active SMP and cross-CPU
+  IPI/TLB delivery remain behind the M3.5 gate; capability/object tables remain
+  M3 work.
+
+## M3.0 native ABI and capability-table evidence (2026-12-17)
+
+- Host tests: 17 ABI tests and 28 kernel-core tests (45 total). The capability
+  model covers allocation, lookup, rights rejection, generations, revocation,
+  table exhaustion, and generation-wrap slot retirement.
+- Clean-tree `make ci`: exit 0 in 131 s; all four normal/panic/user/fault/
+  scheduler/task/guard/badptr/multi/timer/TLB/stress QEMU suites remain green.
+- M3.0 does not add kernel endpoints or init yet: the global object table,
+  thread/run-queue split, wait/wakeup, endpoints, ELF/initrd, and shell remain
+  M3.1-M3.4.
 
 ## Next metrics to add
 

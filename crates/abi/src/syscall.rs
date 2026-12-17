@@ -11,8 +11,9 @@ pub const SYSCALL_WRITE: u32 = 1;
 /// Terminate the calling user process. Never returns to user mode.
 pub const SYSCALL_EXIT: u32 = 2;
 
-/// First error value used by the M2.3 syscall stubs. Negative return values
-/// are errors; this constant is the `-1` result in two's complement.
+/// Legacy M2.3 error marker. Negative return values are errors; this constant
+/// is the `-1` result in two's complement. M3 syscalls migrate to
+/// `Error::as_wire()` and the native error taxonomy.
 pub const SYSCALL_ERROR: u64 = u64::MAX;
 
 #[cfg(test)]

@@ -1,0 +1,95 @@
+# M3 implementation plan
+
+Status: in progress (started 2026-12-17); M3.0 (native ABI and capability-table
+model) is complete. Reference target: arm64 QEMU virt; validation order arm64 ->
+x86_64 -> arm32 -> x86_32. All four targets remain buildable and bootable.
+
+## Objective
+
+Turn the M2 kernel core into a capability/IPC system with a native init,
+static image loading, a console service, and a text shell over serial. M3 is
+the first user-visible service slice; M3.5 SMP and M4a framebuffer/terminal
+work start only after M3.
+
+## Scope
+
+In scope:
+
+- native capability/object model and handle/error ABI;
+- endpoint, notification, shared-memory IPC, reply ordering, revocation;
+- thread objects separated from per-CPU run queues, blocking/wakeup, reclaim;
+- init service, initrd, static ELF loading, spawn/exec/wait, service restart;
+- native user runtime, console service, and a text shell over the serial
+  console;
+- IPC/context-switch/syscall measurements and crash/restart tests.
+
+Explicit non-goals for M3: POSIX/libc, filesystem/storage, network, framebuffer
+or graphics, active SMP (M3.5 gate), window management, and general external
+board support.
+
+## Increments
+
+- **M3.0 Native ABI and capability-table model (complete 2026-12-17):** accept
+  ADR-0013; add 32-bit `Handle`, `Rights`, `Badge`, the native `Error` taxonomy
+  and signed-word encoding, and the host-tested per-process `CapabilityTable`.
+  The global object table/refcount ownership integration is next.
+- **M3.1 Kernel object and thread model:** global object table with `RefCount`
+  ownership; thread object versus per-CPU run queue split; dynamic/configurable
+  thread capacity; blocking/wakeup with explicit reschedule; stack/address-space
+  reclaim and generation invalidation.
+- **M3.2 Capabilities and IPC:** per-process capability tables wired to objects;
+  endpoints, notifications, shared-memory capabilities, rights/revocation and
+  error mapping; inline small messages and shared-memory bulk transfers;
+  endpoint reply/ordering rules; IPC and context-switch latency measurements.
+- **M3.3 Init, loading and services:** initrd/boot-module path that works on
+  the QEMU handoffs; static ELF loader; init manifest, spawn/exec/wait, service
+  restart; minimal console service.
+- **M3.4 Native shell:** minimal native user runtime, shell line editing,
+  built-ins, child spawn/exit status, fault and restart handling; markers and
+  deterministic transcripts over serial.
+- **M3.5 handoff:** after M3, start the SMP gate (ADR-0009): 2-4 vCPUs, AP
+  bring-up, per-CPU scheduler/timer, cross-core IPC/wakeup, TLB shootdown,
+  capability refcounts and stress tests on all four targets.
+
+## Test gates
+
+- Host tests for handle encoding, generation wrap, rights, capability-table
+  allocation/revocation, object refcounts, scheduler wait/wakeup, and
+  thread/run-queue separation.
+- arm64 QEMU: init starts, a child is spawned/executed, the shell prints a
+  prompt, runs built-ins, spawns a child, and reports its exit status; a
+  deliberately crashing service is restarted by init.
+- All four targets continue to compile and pass normal/panic boot smoke while
+  M3 features are reference-target-first; skips stay explicit.
+- Measure and record IPC round-trip, context-switch, syscall, service restart,
+  and shell command timings. QEMU TCG is correctness evidence, not a performance
+  baseline.
+- M3.5 gate remains mandatory before M4 device services.
+
+## Design constraints
+
+- No `ThreadId` in syscalls or IPC; handles are capabilities.
+- No permanent global kernel lock; no spinlock around blocking operations or
+  IPC.
+- Kernel stays free of POSIX and device policy; native services own policy.
+- All user memory is validated before kernel access; capabilities are the only
+  way to reach objects/devices.
+- Keep the kernel small; prefer fixed-size pools/slabs over a general heap in
+  hot paths; measure before optimizing.
+- No Linux driver model, kernel video driver, or kernel filesystem. VirtIO and
+  display/input/terminal drivers remain user-space M4 work.
+
+## Risks and open decisions
+
+- Object table/refcount ownership and revocation across capabilities must be
+  fixed before endpoints; in-flight IPC reference rules are part of M3.2.
+- Blocking/wakeup and per-CPU run-queue split touch the verified M2 scheduler;
+  keep the 16-thread policy tests as the regression baseline.
+- The QEMU direct-boot paths need a reliable initrd/module handoff before
+  spawn/exec; x86 Multiboot2/PVH and ARM DTB paths differ.
+- Static ELF loader first; PIE/dynamic linking and POSIX process semantics wait
+  for the POSIX layer.
+- The image has no kernel heap today; capability tables, endpoints, and thread
+  objects need a deliberate slab/pool policy.
+- Keep arm64 first and all four targets compiling/booting; explicit feature
+  skips are acceptable only when documented and reported.

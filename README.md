@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 complete; M3 next.**
+**Current status: M0/M1/M2 complete; M3 in progress (M3.0 native ABI/capability model complete).**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -19,8 +19,9 @@ on all four targets: an exiting or faulting user task dies and the kernel
 continues with idle. M2 also provides host-tested IPI/pending-IPI and atomic
 object-refcount foundations. There is still **no general init/ELF loader,
 capability/IPC layer, filesystem, networking, or framebuffer yet**.
-See [docs/status.md](docs/status.md) and [docs/m2-plan.md](docs/m2-plan.md) for the
-exact verified state and next increments. **Reference target: arm64 QEMU
+See [docs/status.md](docs/status.md), [docs/m2-plan.md](docs/m2-plan.md), and
+[docs/m3-plan.md](docs/m3-plan.md) for the exact verified state and next
+increments. **Reference target: arm64 QEMU
 virt**; validation order is arm64 → x86_64 → arm32 → x86_32 (ADR-0014).
 
 ## Try it
@@ -112,6 +113,9 @@ console is the way to observe a boot.
   are self-checked before the switch; every target prints `funos: mmu=wx`.
   ARM32's 16 KiB L1 table uses the new contiguous aligned allocation primitive.
   See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
+- M3.0 native ABI/capability model: accepted ADR-0013; 32-bit handles with
+  slot/generation, rights/badges, stable error taxonomy, and a host-tested
+  per-process capability table. The global object table and endpoints are next.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault
@@ -202,6 +206,7 @@ Makefile             build/run/test/CI entry points
 - [Architecture](docs/architecture.md)
 - [Plan](docs/plan.md)
 - [M2 plan](docs/m2-plan.md)
+- [M3 plan](docs/m3-plan.md)
 - [Status](docs/status.md)
 - [Metrics](docs/metrics.md)
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
