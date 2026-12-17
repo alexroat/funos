@@ -6,7 +6,8 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 ## Current state
 
 M0/M1/M2 are complete and **M3 is in progress**: M3.0 (native ABI and
-capability-table model) is complete. M2.1 (physical frames and SMP-ready
+capability-table model), M3.1a (global object table), and M3.1b1 (explicit
+blocking/wait queues) are complete. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -54,8 +55,22 @@ start.
 - The host tests include a capability-table retain/revoke pairing: a capability
   holds one object reference, revocation returns the reference, and the object
   slot is reclaimed only after the owner releases the last reference.
-- Thread objects versus per-CPU run queues, dynamic thread capacity, and
-  blocking/wakeup with explicit reschedule remain M3.1b.
+- M3.1b1 adds explicit blocking/reschedule and fixed-capacity wait queues;
+  thread objects versus per-CPU run queues, dynamic thread capacity, and
+  stack/address-space reclaim remain M3.1b2.
+
+## M3.1b1: explicit blocking and wait queues (complete 2026-12-17)
+
+- `Scheduler::block_current_and_switch` saves the current context, marks the
+  thread Blocked, and immediately selects the next runnable thread; blocking no
+  longer depends on the next timer tick.
+- `funos-kernel-core::wait::WaitQueue<N>` is a fixed-capacity FIFO of blocked
+  `ThreadId`s: duplicate and full pushes are rejected, `remove` preserves order,
+  and `wake_one`/`wake_all` mark waiters runnable through the scheduler.
+- Host tests cover immediate switch, saved context, FIFO/bounded queue
+  behavior, removal, and wake-one/wake-all ordering.
+- Thread object/run-queue split, configurable capacity, and stack/address-space
+  reclaim remain M3.1b2.
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -310,7 +325,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 122 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 50 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 137 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 54 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -424,11 +439,10 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-M3.0 and M3.1a are complete. M3.1b is next: split thread objects from per-CPU
-run queues, make thread capacity configurable, implement blocking/wakeup with
-explicit reschedule, and reclaim stacks/address spaces with generation
-invalidation. Then M3.2 capability/IPC, M3.3 init/initrd/ELF, and M3.4 native
-shell over serial.
+M3.0, M3.1a, and M3.1b1 are complete. M3.1b2 is next: split thread objects from
+per-CPU run queues, make thread capacity configurable, and reclaim stacks/address
+spaces with generation invalidation. Then M3.2 capability/IPC, M3.3
+init/initrd/ELF, and M3.4 native shell over serial.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -493,3 +507,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-16: M2 completion evidence: clean-tree `make ci` passed in 99 s with 35 host tests. Eight-task stress smoke (four guard faults, four exits) passes on all four targets; atomic RefCount and per-CPU pending-IPI foundations are host-tested. M2 is complete on the boot CPU; active SMP/cross-CPU IPI/TLB delivery is deferred to M3.5.
 - 2026-12-17: M3.0 native ABI and capability-table model: ADR-0013 accepted; 32-bit handles, rights/badges, and error taxonomy added to `funos-abi`; host-tested per-process capability table added. Clean-tree `make ci` passed in 131 s with 45 host tests (17 ABI + 28 kernel-core).
 - 2026-12-17: M3.1a global object table: ObjectId/ObjectKind/ObjectTable with generation-protected slots, RefCount ownership, last-reference reclaim, and capability reference pairing. Clean-tree `make ci` passed in 122 s with 50 host tests.
+- 2026-12-17: M3.1b1 explicit blocking and wait queues: immediate block/switch with saved context, fixed FIFO WaitQueue with remove/wake-one/wake-all, and host tests. Clean-tree `make ci` passed in 137 s with 54 host tests.

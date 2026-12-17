@@ -12,3 +12,4 @@ pub mod object;
 pub mod sched;
 pub mod smp;
 pub mod sync;
+pub mod wait;

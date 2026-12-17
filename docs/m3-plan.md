@@ -1,7 +1,8 @@
 # M3 implementation plan
 
 Status: in progress (started 2026-12-17); M3.0 (native ABI and capability-table
-model) and M3.1a (global object table) are complete. Reference target: arm64
+model), M3.1a (global object table), and M3.1b1 (explicit blocking/wait queues)
+are complete. Reference target: arm64
 QEMU virt; validation order arm64 -> x86_64 -> arm32 -> x86_32. All four targets
 remain buildable and bootable.
 
@@ -38,9 +39,13 @@ board support.
   generation-protected slots, `ObjectKind`, `ObjectTable<N>`, reference-counted
   object ownership, last-reference reclaim, and a capability-table retain/revoke
   pairing test.
-- **M3.1b Kernel thread/run-queue model:** split thread objects from per-CPU run
-  queues, dynamic/configurable thread capacity, blocking/wakeup with explicit
-  reschedule, and stack/address-space reclaim with generation invalidation.
+- **M3.1b1 Explicit blocking and wait queues (complete 2026-12-17):**
+  `block_current_and_switch` with saved context; fixed-capacity FIFO
+  `WaitQueue<N>` with duplicate/full rejection, removal, and wake-one/all
+  scheduler integration.
+- **M3.1b2 Kernel thread/run-queue model:** split thread objects from per-CPU run
+  queues, configurable thread capacity, and stack/address-space reclaim with
+  generation invalidation.
 - **M3.2 Capabilities and IPC:** per-process capability tables wired to objects;
   endpoints, notifications, shared-memory capabilities, rights/revocation and
   error mapping; inline small messages and shared-memory bulk transfers;
@@ -98,3 +103,4 @@ board support.
 - Keep arm64 first and all four targets compiling/booting; explicit feature
   skips are acceptable only when documented and reported.
 - 2026-12-17: M3.1a global object table: `ObjectId`, `ObjectKind`, `ObjectTable<N>`, generation checks, RefCount ownership, reclaim on last reference, and capability retain/revoke pairing tests. Clean-tree `make ci` passed in 122 s with 50 host tests.
+- 2026-12-17: M3.1b1 explicit blocking and wait queues: immediate block/switch with saved context, fixed FIFO WaitQueue with remove/wake-one/wake-all, and host tests. Clean-tree `make ci` passed in 137 s with 54 host tests.

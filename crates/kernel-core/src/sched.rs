@@ -283,6 +283,17 @@ impl Scheduler {
         }
     }
 
+    /// Block the current thread, save its context, and select the next
+    /// runnable thread immediately. This is the explicit reschedule operation
+    /// used by blocking syscalls and IPC waits; it must not rely on the next
+    /// timer tick.
+    pub fn block_current_and_switch(&mut self, context: usize) -> Option<ThreadId> {
+        if !self.block_current() {
+            return None;
+        }
+        self.preempt(context)
+    }
+
     /// Make a blocked thread runnable again.
     pub fn wake(&mut self, id: ThreadId) -> bool {
         let index = id.index();
@@ -382,6 +393,19 @@ mod tests {
         assert_eq!(scheduler.ticks(), 0);
         // The idle thread is not selected while either worker is runnable.
         let _ = idle;
+    }
+
+    #[test]
+    fn blocking_current_switches_immediately() {
+        let mut scheduler = Scheduler::new();
+        let worker = ready(&mut scheduler, 1, 0x10);
+        let idle = idle(&mut scheduler);
+        assert_eq!(scheduler.start(), Some(worker));
+        assert_eq!(scheduler.block_current_and_switch(0x11), Some(idle));
+        assert_eq!(scheduler.state(worker), Some(ThreadState::Blocked));
+        assert!(scheduler.wake(worker));
+        assert_eq!(scheduler.preempt(0x30), Some(worker));
+        assert_eq!(scheduler.context(worker), Some(0x11));
     }
 
     #[test]
