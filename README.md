@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 and the M3 objective list are complete. M3.5 SMP gate is in progress: M3.5a CPU topology, M3.5b arm64 PSCI AP bring-up, and M3.5c1 per-CPU timer/AP IRQ are complete; per-CPU scheduling, x86/arm32 APs, IPIs, TLB shootdown, and SMP stress remain before M4a.**
+**Current status: M0/M1/M2 and the M3 objective list are complete. M3.5 SMP gate is in progress: M3.5a CPU topology, M3.5b arm64 PSCI AP bring-up, M3.5c1 per-CPU timer/AP IRQ, and M3.5c2 per-CPU scheduler are complete; reschedule IPIs, x86/arm32 APs, TLB shootdown, and SMP stress remain before M4a.**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -173,8 +173,11 @@ console is the way to observe a boot.
   parking, and `ap-smoke`/`ap-init-smoke` coverage.
 - M3.5c1 per-CPU timer/AP IRQ: shared GICv2/generic-timer module, banked
   per-CPU PPI setup, minimal AP vectors with full trap frame, timer tick/
-  evidence markers, and `ap_timers=1/3`. Per-CPU scheduler, IPIs, and TLB
-  shootdown remain.
+  evidence markers, and `ap_timers=1/3`.
+- M3.5c2 per-CPU scheduler: global thread table + per-CPU run queues/current
+  threads, owner-CPU pinning, AP idle threads, pinned AP workers, and
+  `smp-sched-smoke`. Reschedule IPIs, migration, and the scheduler lock split
+  remain.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault
@@ -244,7 +247,9 @@ network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
   [ADR-0026](docs/adr/0026-percpu-ap-bringup.md) for per-CPU online state and
   arm64 AP bring-up,
   [ADR-0027](docs/adr/0027-percpu-ap-timers.md) for per-CPU AP timer
-  interrupts and the shared GIC/timer path.
+  interrupts and the shared GIC/timer path,
+  [ADR-0028](docs/adr/0028-percpu-scheduler.md) for the per-CPU scheduler and
+  current-thread state.
 - **Device abstraction** is capability-native, not a Linux clone: a resource
   graph plus per-driver capability bundles and async user-space driver
   lifecycle, with a small arch/platform seam for future boards. See
@@ -296,7 +301,7 @@ Makefile             build/run/test/CI entry points
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
 - [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
 - [Provenance and licenses](docs/provenance.md)
-- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md), [user-pointer IPC](docs/adr/0017-user-pointer-ipc-syscalls.md), [static ELF/initrd](docs/adr/0018-static-elf-initrd.md), [address-space teardown](docs/adr/0019-user-address-space-teardown.md), [initrd/process/spawn](docs/adr/0020-initrd-processes-spawn-wait.md), [console/runtime/shell](docs/adr/0021-console-runtime-shell.md), [exec](docs/adr/0022-exec.md), [shared memory](docs/adr/0023-shared-memory.md), [blocking IPC](docs/adr/0024-blocking-ipc.md), [CPU topology](docs/adr/0025-cpu-topology-smp-smoke.md), [AP bring-up](docs/adr/0026-percpu-ap-bringup.md), [AP timers](docs/adr/0027-percpu-ap-timers.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md), [user-pointer IPC](docs/adr/0017-user-pointer-ipc-syscalls.md), [static ELF/initrd](docs/adr/0018-static-elf-initrd.md), [address-space teardown](docs/adr/0019-user-address-space-teardown.md), [initrd/process/spawn](docs/adr/0020-initrd-processes-spawn-wait.md), [console/runtime/shell](docs/adr/0021-console-runtime-shell.md), [exec](docs/adr/0022-exec.md), [shared memory](docs/adr/0023-shared-memory.md), [blocking IPC](docs/adr/0024-blocking-ipc.md), [CPU topology](docs/adr/0025-cpu-topology-smp-smoke.md), [AP bring-up](docs/adr/0026-percpu-ap-bringup.md), [AP timers](docs/adr/0027-percpu-ap-timers.md), [per-CPU scheduler](docs/adr/0028-percpu-scheduler.md)
 
 ## License
 

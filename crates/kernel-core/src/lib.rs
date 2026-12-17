@@ -16,6 +16,7 @@ pub mod process;
 pub mod runqueue;
 pub mod sched;
 pub mod smp;
+pub mod smp_sched;
 pub mod sync;
 pub mod thread;
 pub mod wait;

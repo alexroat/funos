@@ -18,6 +18,7 @@ static HARDWARE_IDS: [AtomicUsize; MAX_CPUS] = [
     AtomicUsize::new(0),
     AtomicUsize::new(0),
 ];
+#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
 static TICKS: [AtomicU32; MAX_CPUS] = [
     AtomicU32::new(0),
     AtomicU32::new(0),
@@ -49,6 +50,7 @@ pub fn init(info: &BootInfo) {
 }
 
 /// Translate the executing CPU's hardware id back to its BootInfo index.
+#[allow(dead_code)]
 pub fn current_index() -> Option<usize> {
     let current = crate::arch::cpu_hardware_id() as usize;
     let count = CPU_COUNT.load(Ordering::Acquire);
@@ -75,11 +77,20 @@ pub fn mark_online(index: usize) -> bool {
     ONLINE.fetch_or(bit, Ordering::AcqRel) & bit == 0
 }
 
+#[cfg_attr(
+    not(all(feature = "smp-sched-smoke", target_arch = "aarch64")),
+    allow(dead_code)
+)]
+pub fn is_online(index: usize) -> bool {
+    index < MAX_CPUS && ONLINE.load(Ordering::Acquire) & (1u32 << index) != 0
+}
+
 pub fn online_count() -> usize {
     ONLINE.load(Ordering::Acquire).count_ones() as usize
 }
 
 /// Record one timer interrupt on a CPU and return its new tick count.
+#[allow(dead_code)]
 pub fn note_timer_tick(index: usize) -> u32 {
     if index >= MAX_CPUS {
         return 0;
@@ -88,6 +99,7 @@ pub fn note_timer_tick(index: usize) -> u32 {
 }
 
 /// Mark a CPU's timer as having produced the required evidence ticks.
+#[allow(dead_code)]
 pub fn mark_timer_ok(index: usize) -> bool {
     if index >= MAX_CPUS {
         return false;

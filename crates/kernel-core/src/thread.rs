@@ -91,6 +91,7 @@ struct Thread {
     arg: usize,
     address_space: usize,
     process: usize,
+    cpu: usize,
 }
 
 const EMPTY_THREAD: Thread = Thread {
@@ -104,6 +105,7 @@ const EMPTY_THREAD: Thread = Thread {
     arg: 0,
     address_space: 0,
     process: NO_PROCESS,
+    cpu: 0,
 };
 
 /// Resources returned when a dead thread slot is reclaimed. The caller owns
@@ -161,6 +163,7 @@ impl<const N: usize> ThreadTable<N> {
                 thread.arg = 0;
                 thread.address_space = 0;
                 thread.process = NO_PROCESS;
+                thread.cpu = 0;
                 return Some(id);
             }
             index += 1;
@@ -230,6 +233,21 @@ impl<const N: usize> ThreadTable<N> {
 
     pub fn process(&self, id: ThreadId) -> Option<usize> {
         self.get(id).map(|thread| thread.process)
+    }
+
+    /// CPU that owns this thread's run-queue membership.
+    pub fn cpu(&self, id: ThreadId) -> Option<usize> {
+        self.get(id).map(|thread| thread.cpu)
+    }
+
+    pub fn set_cpu(&mut self, id: ThreadId, cpu: usize) -> bool {
+        match self.get_mut(id) {
+            Some(thread) => {
+                thread.cpu = cpu;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn set_process(&mut self, id: ThreadId, process: usize) -> bool {
@@ -322,6 +340,7 @@ impl<const N: usize> ThreadTable<N> {
         thread.arg = 0;
         thread.address_space = 0;
         thread.process = NO_PROCESS;
+        thread.cpu = 0;
         Some(resources)
     }
 
@@ -332,6 +351,23 @@ impl<const N: usize> ThreadTable<N> {
             if thread.state == ThreadState::Dead {
                 if let Some(id) = ThreadId::from_parts(index as u16, thread.generation) {
                     if Some(id) != excluded {
+                        return Some(id);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Find the first dead thread not present in a set of CPU current/idle
+    /// exclusions. Used by the per-CPU reaper to avoid freeing a thread that
+    /// another CPU still has selected.
+    pub fn first_dead_excluding_any(&self, excluded: &[Option<ThreadId>]) -> Option<ThreadId> {
+        for index in 0..N {
+            let thread = &self.threads[index];
+            if thread.state == ThreadState::Dead {
+                if let Some(id) = ThreadId::from_parts(index as u16, thread.generation) {
+                    if !excluded.contains(&Some(id)) {
                         return Some(id);
                     }
                 }

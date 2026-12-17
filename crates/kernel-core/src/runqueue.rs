@@ -9,6 +9,7 @@
 use crate::thread::{ThreadId, ThreadState, ThreadTable, MAX_SCHEDULABLE_THREADS, PRIORITY_LEVELS};
 
 /// One CPU's ready queues, round-robin cursors, current thread, and tick state.
+#[derive(Clone, Copy, Debug)]
 pub struct RunQueue {
     ready: [u64; PRIORITY_LEVELS],
     rr_cursor: [u8; PRIORITY_LEVELS],

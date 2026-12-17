@@ -23,9 +23,13 @@ kernel lock; `-smp 1` still passes.
 - **M3.5c1 Per-CPU timer/GIC and AP IRQ foundation (complete 2026-12-17):**
   shared GICv2/generic-timer module, AP-local PPI setup, minimal AP vectors,
   per-CPU tick/ready state, and boot-time timer evidence. See ADR-0027.
-- **M3.5c2 Per-CPU scheduler and current-thread state (next):** per-CPU run
-  queues/current threads, reschedule IPI, idle/migration policy, and
-  `-smp 1/2/4` user-task stress.
+- **M3.5c2 Per-CPU scheduler and current-thread state (complete 2026-12-17):**
+  global thread table + per-CPU run queues/current threads, owner-CPU pinning,
+  AP idle threads, pinned AP workers, and scheduler locking documented. See
+  ADR-0028.
+- **M3.5c3 Reschedule IPI and idle-target wakeup (next):** GIC SGI/reschedule
+  IPI, pending-IPI dispatch, cross-core wakeup latency reduction, and
+  `-smp 1/2/4` scheduler/user stress.
 - **M3.5d x86_64 AP bring-up:** INIT/SIPI, LAPIC timer/IPI, per-CPU state.
 - **M3.5e arm32/x86_32 AP bring-up and per-CPU timer/scheduler.**
 - **M3.5f Cross-core TLB shootdown, IPC/wakeup migration, and concurrency
@@ -47,3 +51,8 @@ kernel lock; `-smp 1` still passes.
   `funos: cpu N timer ok` and `funos: smp ap_timers=1/3`; the init/shell path
   still passes with two vCPUs. APs still do not run scheduler threads.
   `make ci` passed in 63 s with 90 host tests.
+- M3.5c2: `SmpScheduler` adds per-CPU run queues/current threads with a global
+  thread table and owner-CPU pinning. APs enter their own scheduler and pinned
+  workers run on CPU1..N; `make smp-sched-smoke` requires `sched worker` and
+  `funos: smp sched ok` with 2/4 vCPUs. Host tests cover per-CPU scheduling.
+  `make ci` passed in 81 s with 94 host tests.

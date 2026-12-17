@@ -45,6 +45,9 @@ TASK_IPC_SMOKE_BUILD_TARGETS := $(addprefix task-ipc-smoke-build-,$(TASK_IPC_SMO
 TASK_IPC_SMOKE_RUN_TARGETS := $(addprefix task-ipc-smoke-,$(TASK_IPC_SMOKE_TARGETS))
 SMP_SMOKE_TARGETS := x86_32 x86_64 arm32 arm64
 SMP_SMOKE_RUN_TARGETS := $(addprefix smp-smoke-,$(SMP_SMOKE_TARGETS))
+SMP_SCHED_SMOKE_TARGETS := arm64
+SMP_SCHED_SMOKE_BUILD_TARGETS := $(addprefix smp-sched-smoke-build-,$(SMP_SCHED_SMOKE_TARGETS))
+SMP_SCHED_SMOKE_RUN_TARGETS := $(addprefix smp-sched-smoke-,$(SMP_SCHED_SMOKE_TARGETS))
 INIT_IMAGE_ARM64 := out/arm64/init.elf
 CHILD_IMAGE_ARM64 := out/arm64/child.elf
 CONSOLE_IMAGE_ARM64 := out/arm64/console.elf
@@ -64,7 +67,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) ap-smoke ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) ap-smoke ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -313,6 +316,31 @@ $(TASK_IPC_SMOKE_RUN_TARGETS): task-ipc-smoke-%: task-ipc-smoke-build-%
 	        --require-regex 'funos: task idle ticks=[0-9]+'
 
 smp-smoke: $(SMP_SMOKE_RUN_TARGETS)
+
+smp-sched-smoke: $(SMP_SCHED_SMOKE_RUN_TARGETS)
+
+$(SMP_SCHED_SMOKE_BUILD_TARGETS): smp-sched-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features smp-sched-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-smp-sched; \
+	    cp target/build/$*-smp-sched/$*-funos/release/funos-kernel out/$*/funos-kernel-smp-sched-smoke
+
+$(SMP_SCHED_SMOKE_RUN_TARGETS): smp-sched-smoke-%: smp-sched-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-sched-smoke \
+	        --smoke --smp 2 --timeout 15 \
+	        --expect "funos: smp sched starting" --expect "funos: cpu 1 sched worker" \
+	        --expect "funos: smp sched ok" --expect "funos: cpu 1 timer ok" \
+	        --expect "funos: smp online=2"
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-sched-smoke \
+	        --smoke --smp 4 --timeout 15 \
+	        --expect "funos: cpu 3 sched worker" --expect "funos: smp sched ok" \
+	        --expect "funos: cpu 3 timer ok" --expect "funos: smp online=4"
+
 
 ap-smoke: ap-smoke-arm64
 
@@ -595,7 +623,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

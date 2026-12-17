@@ -67,6 +67,8 @@ pub(crate) use arm64::mmu::{tlb_shootdown, unmap_user_page};
 pub use arm64::run_init_smoke;
 #[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
 pub use arm64::run_sched_smoke;
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+pub use arm64::run_smp_sched_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "aarch64"))]
 pub use arm64::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]

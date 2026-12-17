@@ -119,16 +119,25 @@ pub extern "C" fn funos_secondary_entry(index: usize) -> ! {
     timer::init_local_ppi();
     timer::init_cpu_interface();
     timer::start_local_timer();
-    // SAFETY: unmask IRQ delivery only after vectors, GIC interface, and the
-    // local timer are initialized.
-    unsafe {
-        core::arch::asm!("msr daifclr, #2", options(nomem, nostack, preserves_flags));
+    #[cfg(feature = "sched-smoke")]
+    {
+        // The idle thread frame restores with interrupts unmasked. APs run
+        // their own scheduler/run queue and timer preemption from here.
+        crate::sched::start_secondary_cpu(index)
     }
-    loop {
-        // SAFETY: WFE is the architectural low-power wait instruction; timer
-        // IRQs wake the CPU and are acknowledged by the AP vector handler.
+    #[cfg(not(feature = "sched-smoke"))]
+    {
+        // SAFETY: unmask IRQ delivery only after vectors, GIC interface, and
+        // the local timer are initialized.
         unsafe {
-            core::arch::asm!("wfe", options(nomem, nostack, preserves_flags));
+            core::arch::asm!("msr daifclr, #2", options(nomem, nostack, preserves_flags));
+        }
+        loop {
+            // SAFETY: WFE is the architectural low-power wait instruction; timer
+            // IRQs wake the CPU and are acknowledged by the AP vector handler.
+            unsafe {
+                core::arch::asm!("wfe", options(nomem, nostack, preserves_flags));
+            }
         }
     }
 }
@@ -167,6 +176,10 @@ pub extern "C" fn arm64_ap_irq_dispatch(frame: *mut u64) -> *mut u64 {
             if ticks == AP_TIMER_OK_TICKS {
                 crate::console::print(format_args!("funos: cpu {} timer ok\n", index));
                 let _ = crate::percpu::mark_timer_ok(index);
+            }
+            #[cfg(feature = "sched-smoke")]
+            {
+                return crate::sched::on_timer_cpu(index, frame as usize) as *mut u64;
             }
         }
     }
@@ -259,6 +272,11 @@ pub fn run_user_smoke() {
 #[cfg(feature = "sched-smoke")]
 pub fn run_sched_smoke() {
     crate::sched::run_smoke();
+}
+
+#[cfg(feature = "smp-sched-smoke")]
+pub fn run_smp_sched_smoke() {
+    crate::sched::run_smp_sched_smoke()
 }
 
 /// M2.5 feature-gated user-task exit/fault smoke path.

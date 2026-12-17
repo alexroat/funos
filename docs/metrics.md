@@ -89,14 +89,14 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (90 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (94 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
 object-table tests, the M3.1b2b generation/reclaim tests, the M3.2a
 message/capability-space/IPC model tests, the M3.2b process-table tests, the
 M3.2c1 notification signal/take test, the M3.2c2 message byte-encoding test,
 the M3.3a ELF64 parser tests, the M3.3b2a initrd/process-lifecycle tests, the
-process exit-status tests, the shared-memory/bootstrap-slot tests, and the
-BootInfo CPU topology test). The smoke images are 37,732 bytes (x86_32),
+process exit-status tests, the shared-memory/bootstrap-slot tests, the
+BootInfo CPU topology test, and four per-CPU SmpScheduler tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -505,6 +505,22 @@ Observed markers (QEMU/TCG, one vCPU):
   target smokes including AP timer evidence.
 - Still open: per-CPU run queues/current-thread scheduling, reschedule IPIs,
   x86/arm32 AP bring-up, TLB shootdown, and cross-core stress.
+
+## M3.5c2 per-CPU scheduler evidence (2026-12-17)
+
+- Host tests: 23 ABI + 71 kernel-core (94 total). New SmpScheduler tests cover
+  independent per-CPU currents, owner-CPU wakeups, per-CPU round-robin queues,
+  and reclamation excluding current/idle across all CPUs.
+- `make smp-sched-smoke` boots arm64 with `-smp 2` and `-smp 4`; workers pinned
+  to CPU1..N print `funos: cpu N sched worker` and the CPU0 waiter prints
+  `funos: smp sched ok`.
+- `make ap-init-smoke` still passes with APs scheduling idle threads while the
+  boot CPU runs init/shared-memory/notification/shell.
+- Locking remains transitional: one global `IrqLock<SmpScheduler>` protects the
+  thread table and all per-CPU run queues. Reschedule IPI and the lock split
+  are still open.
+- `make ci`: exit 0 in 81 s (incremental full run), 94 host tests, and all
+  target smokes including `smp-sched-smoke`.
 
 ## Next metrics to add
 

@@ -5,20 +5,28 @@
 //! preemption hook. It is feature-gated while the scheduler is being brought
 //! up on each target.
 
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+use core::sync::atomic::AtomicUsize;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use funos_abi::MAX_CPUS;
 use funos_kernel_core::alloc::PAGE_SIZE;
 #[cfg(feature = "task-smoke")]
 use funos_kernel_core::sched::NO_PROCESS;
-use funos_kernel_core::sched::{SchedulerN, ThreadId, ThreadKind, ThreadResources, PRIORITY_IDLE};
+use funos_kernel_core::sched::{ThreadId, ThreadKind, ThreadResources, PRIORITY_IDLE};
+use funos_kernel_core::smp_sched::SmpScheduler;
 
 use crate::sync::IrqLock;
 
 const THREAD_STACK_PAGES: usize = 4;
 const KERNEL_THREADS: usize = 64;
-type KernelScheduler = SchedulerN<KERNEL_THREADS>;
+type KernelScheduler = SmpScheduler<KERNEL_THREADS, MAX_CPUS>;
 
-static SCHEDULER: IrqLock<KernelScheduler> = IrqLock::new(SchedulerN::new());
+static SCHEDULER: IrqLock<KernelScheduler> = IrqLock::new(SmpScheduler::new());
+
+fn current_cpu() -> usize {
+    crate::percpu::current_index().unwrap_or(0)
+}
 
 /// Release the kernel-owned resources of a reclaimed thread after it has been
 /// switched out: its kernel stack and, for a user thread, its private user
@@ -46,11 +54,22 @@ static WORKER_ONE_STARTED: AtomicBool = AtomicBool::new(false);
 static WORKER_TWO_RAN: AtomicBool = AtomicBool::new(false);
 
 /// Allocate a kernel stack, let the architecture build the initial trap frame,
-/// and publish the thread into the ready queue.
+/// and publish the thread into the current CPU's ready queue.
 pub fn create_thread(kind: ThreadKind, priority: u8, entry: usize, arg: usize) -> Option<ThreadId> {
+    create_thread_on(current_cpu(), kind, priority, entry, arg)
+}
+
+/// Create a kernel/idle thread pinned to a specific CPU.
+pub fn create_thread_on(
+    cpu: usize,
+    kind: ThreadKind,
+    priority: u8,
+    entry: usize,
+    arg: usize,
+) -> Option<ThreadId> {
     let id = {
         let mut scheduler = SCHEDULER.lock();
-        scheduler.reserve(priority, kind)?
+        scheduler.reserve_on(cpu, priority, kind)?
     };
     let stack = match crate::memory::alloc_zeroed_pages(THREAD_STACK_PAGES) {
         Some(stack) => stack,
@@ -68,20 +87,20 @@ pub fn create_thread(kind: ThreadKind, priority: u8, entry: usize, arg: usize) -
         }
     };
     let mut scheduler = SCHEDULER.lock();
-    if !scheduler.publish(id, context, stack_top, entry, arg, 0) {
+    if !scheduler.publish_on(cpu, id, context, stack_top, entry, arg, 0) {
         scheduler.mark_dead(id);
         return None;
     }
-    if kind == ThreadKind::Idle && !scheduler.set_idle(id) {
+    if kind == ThreadKind::Idle && !scheduler.set_idle(cpu, id) {
         scheduler.mark_dead(id);
         return None;
     }
     Some(id)
 }
 
-/// Create a user thread bound to an existing process. The caller owns the
-/// process slot until this succeeds; failures leave the process slot for the
-/// caller to destroy.
+/// Create a user thread bound to an existing process on the current CPU.
+/// The caller owns the process slot until this succeeds; failures leave the
+/// process slot for the caller to destroy.
 #[cfg(feature = "task-smoke")]
 pub fn create_user_thread_for_process(
     priority: u8,
@@ -90,9 +109,29 @@ pub fn create_user_thread_for_process(
     user_entry: u64,
     user_stack: u64,
 ) -> Option<ThreadId> {
+    create_user_thread_for_process_on(
+        current_cpu(),
+        priority,
+        process,
+        address_space,
+        user_entry,
+        user_stack,
+    )
+}
+
+/// Create a user thread bound to an existing process on a specific CPU.
+#[cfg(feature = "task-smoke")]
+pub fn create_user_thread_for_process_on(
+    cpu: usize,
+    priority: u8,
+    process: usize,
+    address_space: usize,
+    user_entry: u64,
+    user_stack: u64,
+) -> Option<ThreadId> {
     let id = {
         let mut scheduler = SCHEDULER.lock();
-        scheduler.reserve(priority, ThreadKind::User)?
+        scheduler.reserve_on(cpu, priority, ThreadKind::User)?
     };
     let stack = match crate::memory::alloc_zeroed_pages(THREAD_STACK_PAGES) {
         Some(stack) => stack,
@@ -119,7 +158,8 @@ pub fn create_user_thread_for_process(
         scheduler.mark_dead(id);
         return None;
     }
-    if !scheduler.publish(
+    if !scheduler.publish_on(
+        cpu,
         id,
         context,
         stack_top,
@@ -155,7 +195,7 @@ pub fn create_user_thread(
 #[cfg(feature = "task-smoke")]
 pub fn current_address_space() -> Option<usize> {
     let scheduler = SCHEDULER.lock();
-    let current = scheduler.current()?;
+    let current = scheduler.current(current_cpu())?;
     scheduler.address_space(current)
 }
 
@@ -165,7 +205,7 @@ pub fn current_address_space() -> Option<usize> {
 #[cfg(feature = "task-smoke")]
 pub fn set_current_address_space(address_space: usize) -> bool {
     let mut scheduler = SCHEDULER.lock();
-    let current = match scheduler.current() {
+    let current = match scheduler.current(current_cpu()) {
         Some(id) => id,
         None => return false,
     };
@@ -175,23 +215,29 @@ pub fn set_current_address_space(address_space: usize) -> bool {
 /// Return the currently running thread id.
 #[cfg(feature = "task-smoke")]
 pub fn current_thread() -> Option<ThreadId> {
-    SCHEDULER.lock().current()
+    SCHEDULER.lock().current(current_cpu())
 }
 
-/// Wake a blocked thread by id. Kernel object paths call this while holding
-/// their object lock; M3 is single-core and IRQ-disabled in syscall paths.
+/// Wake a blocked thread by id. The owner CPU's run queue receives the thread;
+/// a reschedule IPI is not sent yet, so an idle target notices at its next
+/// timer tick. Kernel object paths call this while IRQ-disabled.
 #[cfg(feature = "task-smoke")]
 pub fn wake_thread(id: ThreadId) -> bool {
     SCHEDULER.lock().wake(id)
 }
 
-/// Block the current thread and switch to the next runnable frame. The caller
-/// holds no scheduler lock; the current trap frame remains the blocked
-/// thread's saved context.
+/// Block the current thread on the executing CPU and switch to the next
+/// runnable frame. The caller holds no scheduler lock; the current trap frame
+/// remains the blocked thread's saved context.
 #[cfg(feature = "task-smoke")]
 pub fn block_current(context: usize) -> usize {
+    block_current_on(current_cpu(), context)
+}
+
+#[cfg(feature = "task-smoke")]
+pub fn block_current_on(cpu: usize, context: usize) -> usize {
     let mut scheduler = SCHEDULER.lock();
-    let next = match scheduler.block_current_and_switch(context) {
+    let next = match scheduler.block_current_and_switch(cpu, context) {
         Some(id) => id,
         None => crate::arch::halt_forever(),
     };
@@ -206,7 +252,7 @@ pub fn block_current(context: usize) -> usize {
 #[cfg(feature = "task-smoke")]
 pub fn current_process() -> Option<usize> {
     let scheduler = SCHEDULER.lock();
-    let current = scheduler.current()?;
+    let current = scheduler.current(current_cpu())?;
     let process = scheduler.process(current)?;
     if process == NO_PROCESS {
         None
@@ -263,13 +309,17 @@ pub fn terminate_current_with_status(context: usize, status: u32) -> usize {
 /// switch in the current trap, so a user exit/fault does not wait for a tick.
 #[cfg(feature = "task-smoke")]
 pub fn terminate_current(context: usize) -> usize {
+    terminate_current_on(current_cpu(), context)
+}
+
+#[cfg(feature = "task-smoke")]
+pub fn terminate_current_on(cpu: usize, context: usize) -> usize {
     let mut scheduler = SCHEDULER.lock();
-    scheduler.exit_current();
-    let next = match scheduler.preempt(context) {
+    scheduler.exit_current(cpu);
+    let next = match scheduler.preempt(cpu, context) {
         Some(id) => id,
         None => crate::arch::halt_forever(),
     };
-    #[cfg(feature = "task-smoke")]
     activate(&scheduler, next);
     match scheduler.context(next) {
         Some(context) => context,
@@ -291,7 +341,7 @@ pub extern "C" fn funos_thread_start(id: usize) -> ! {
 pub extern "C" fn funos_thread_start_current() -> ! {
     let id = {
         let scheduler = SCHEDULER.lock();
-        match scheduler.current() {
+        match scheduler.current(current_cpu()) {
             Some(id) => id,
             None => crate::arch::halt_forever(),
         }
@@ -321,27 +371,32 @@ fn start_thread(id: ThreadId) -> ! {
 pub fn exit_current() -> ! {
     {
         let mut scheduler = SCHEDULER.lock();
-        scheduler.exit_current();
+        scheduler.exit_current(current_cpu());
     }
     loop {
         crate::arch::sched_wait_for_interrupt();
     }
 }
 
-/// Timer preemption hook. `context` is the address of the current thread's
-/// saved trap frame. Returns the trap-frame address of the next thread.
+/// Timer preemption hook for the executing CPU.
 pub fn on_timer(context: usize) -> usize {
+    on_timer_cpu(current_cpu(), context)
+}
+
+/// Timer preemption hook for a specific CPU. `context` is the address of that
+/// CPU's current thread trap frame. Returns the trap frame to resume.
+pub fn on_timer_cpu(cpu: usize, context: usize) -> usize {
     let (next_context, released) = {
         let mut scheduler = SCHEDULER.lock();
         let released = scheduler.reclaim_one_dead();
-        scheduler.tick();
+        scheduler.tick(cpu);
         #[cfg(feature = "task-tlb-smoke")]
-        if let Some(current) = scheduler.current() {
+        if let Some(current) = scheduler.current(cpu) {
             if let Some(root) = scheduler.address_space(current) {
                 crate::tlb_test::after_tick(root);
             }
         }
-        let next = match scheduler.preempt(context) {
+        let next = match scheduler.preempt(cpu, context) {
             Some(id) => id,
             None => crate::arch::halt_forever(),
         };
@@ -360,14 +415,14 @@ pub fn on_timer(context: usize) -> usize {
 }
 
 pub fn ticks() -> u64 {
-    SCHEDULER.lock().ticks()
+    SCHEDULER.lock().ticks(current_cpu())
 }
 
-/// Enter the scheduler from the boot stack. Never returns.
-pub fn start() -> ! {
+/// Enter the scheduler on a specific CPU from a boot/secondary stack.
+pub fn start_cpu(cpu: usize) -> ! {
     let context = {
         let mut scheduler = SCHEDULER.lock();
-        let next = match scheduler.start() {
+        let next = match scheduler.start(cpu) {
             Some(id) => id,
             None => crate::arch::halt_forever(),
         };
@@ -379,6 +434,36 @@ pub fn start() -> ! {
         }
     };
     crate::arch::sched_start_context(context)
+}
+
+/// Enter the scheduler from the boot stack. Never returns.
+pub fn start() -> ! {
+    start_cpu(current_cpu())
+}
+
+#[cfg(feature = "sched-smoke")]
+extern "C" fn secondary_idle_thread(_arg: usize) {
+    loop {
+        crate::arch::sched_wait_for_interrupt();
+    }
+}
+
+/// Create this CPU's idle thread and enter its scheduler. Called by AP entry
+/// after per-CPU GIC/timer setup.
+#[cfg(feature = "sched-smoke")]
+pub fn start_secondary_cpu(cpu: usize) -> ! {
+    if create_thread_on(
+        cpu,
+        ThreadKind::Idle,
+        PRIORITY_IDLE,
+        secondary_idle_thread as usize,
+        0,
+    )
+    .is_none()
+    {
+        crate::arch::halt_forever();
+    }
+    start_cpu(cpu)
 }
 
 extern "C" fn worker_one(_arg: usize) {
@@ -421,4 +506,61 @@ pub fn run_smoke() -> ! {
         panic!("sched: failed to create worker two");
     }
     start()
+}
+
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+static AP_WORKERS_DONE: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+static AP_WORKER_TARGET: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+extern "C" fn smp_ap_worker(cpu: usize) {
+    crate::console::print(format_args!("funos: cpu {} sched worker\n", cpu));
+    AP_WORKERS_DONE.fetch_add(1, Ordering::AcqRel);
+}
+
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+extern "C" fn smp_waiter(_arg: usize) {
+    let target = AP_WORKER_TARGET.load(Ordering::Acquire);
+    while AP_WORKERS_DONE.load(Ordering::Acquire) < target {
+        core::hint::spin_loop();
+    }
+    crate::console::print(format_args!("funos: smp sched ok\n"));
+}
+
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+extern "C" fn smp_idle(_arg: usize) {
+    loop {
+        crate::arch::sched_wait_for_interrupt();
+    }
+}
+
+/// Each online AP runs a worker pinned to its CPU; a CPU0 waiter gathers them.
+#[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+pub fn run_smp_sched_smoke() -> ! {
+    crate::arch::sched_prepare();
+    crate::console::print(format_args!("funos: smp sched starting\n"));
+    let target = crate::percpu::online_count().saturating_sub(1);
+    AP_WORKER_TARGET.store(target, Ordering::Release);
+    let mut created = 0usize;
+    let mut cpu = 1usize;
+    while cpu < MAX_CPUS {
+        if crate::percpu::is_online(cpu) {
+            if create_thread_on(cpu, ThreadKind::Kernel, 1, smp_ap_worker as usize, cpu).is_none() {
+                panic!("smp-sched: failed to create AP worker");
+            }
+            created += 1;
+        }
+        cpu += 1;
+    }
+    if created != target {
+        panic!("smp-sched: AP topology mismatch");
+    }
+    if create_thread_on(0, ThreadKind::Idle, PRIORITY_IDLE, smp_idle as usize, 0).is_none() {
+        panic!("smp-sched: failed to create CPU0 idle thread");
+    }
+    if create_thread_on(0, ThreadKind::Kernel, 1, smp_waiter as usize, 0).is_none() {
+        panic!("smp-sched: failed to create CPU0 waiter");
+    }
+    start_cpu(0)
 }
