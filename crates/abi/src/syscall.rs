@@ -18,6 +18,11 @@ pub const SYSCALL_EXIT: u32 = 2;
 pub const SYSCALL_ENDPOINT_CREATE: u32 = 0x10;
 pub const SYSCALL_CAP_DUP: u32 = 0x11;
 pub const SYSCALL_CAP_REVOKE: u32 = 0x12;
+pub const SYSCALL_ENDPOINT_SEND: u32 = 0x13;
+pub const SYSCALL_ENDPOINT_RECV: u32 = 0x14;
+pub const SYSCALL_NOTIFICATION_CREATE: u32 = 0x20;
+pub const SYSCALL_NOTIFICATION_SIGNAL: u32 = 0x21;
+pub const SYSCALL_NOTIFICATION_WAIT: u32 = 0x22;
 
 /// Legacy M2.3 error marker. Negative return values are errors; this constant
 /// is the `-1` result in two's complement. M3 syscalls migrate to
@@ -36,6 +41,11 @@ mod tests {
             SYSCALL_ENDPOINT_CREATE,
             SYSCALL_CAP_DUP,
             SYSCALL_CAP_REVOKE,
+            SYSCALL_ENDPOINT_SEND,
+            SYSCALL_ENDPOINT_RECV,
+            SYSCALL_NOTIFICATION_CREATE,
+            SYSCALL_NOTIFICATION_SIGNAL,
+            SYSCALL_NOTIFICATION_WAIT,
         ];
         for (index, number) in numbers.iter().enumerate() {
             assert_ne!(*number, 0);

@@ -557,6 +557,25 @@ pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) {
     }
 }
 
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn user_page_writable(root: u64, vaddr: u64) -> bool {
+    if !user_page_present(root, vaddr) {
+        return false;
+    }
+    let pdpt_entry = read_entry(root, USER_PDPT_INDEX);
+    if pdpt_entry & PTE_PRESENT == 0 || pdpt_entry & PTE_USER == 0 {
+        return false;
+    }
+    let page_directory = pdpt_entry & PTE_ADDRESS_MASK;
+    let pd_entry = read_entry(page_directory, ((vaddr >> 21) & 0x1ff) as usize);
+    if pd_entry & PTE_PRESENT == 0 || pd_entry & PTE_USER == 0 || pd_entry & PTE_HUGE != 0 {
+        return false;
+    }
+    let page_table = pd_entry & PTE_ADDRESS_MASK;
+    let leaf = read_entry(page_table, ((vaddr >> 12) & 0x1ff) as usize);
+    leaf & PTE_PRESENT != 0 && leaf & PTE_USER != 0 && leaf & PTE_WRITE != 0
+}
+
 #[cfg(feature = "user-smoke")]
 pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     if dst.is_empty() {
@@ -586,6 +605,66 @@ pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     // user window. The kernel's direct mapping makes the copy addressable.
     unsafe {
         core::ptr::copy_nonoverlapping(src as *const u8, dst.as_mut_ptr(), dst.len());
+    }
+    true
+}
+
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+pub fn copy_to_user_current(dst: u64, src: &[u8]) -> bool {
+    if src.is_empty() {
+        return true;
+    }
+    let len = src.len() as u64;
+    let end = match dst.checked_add(len) {
+        Some(end) => end,
+        None => return false,
+    };
+    if dst < USER_SPACE_BASE_32 || end > USER_SPACE_END_32 {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut page = dst & !(USER_PAGE_SIZE - 1);
+    let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+    while page < last {
+        if !user_page_writable(root, page) {
+            return false;
+        }
+        page += USER_PAGE_SIZE;
+    }
+    // SAFETY: every page was verified present, user-accessible, writable, and
+    // inside the user window; the current address space maps it.
+    unsafe {
+        core::ptr::copy_nonoverlapping(src.as_ptr(), dst as *mut u8, src.len());
+    }
+    true
+}
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+pub fn validate_user_write_current(dst: u64, len: usize) -> bool {
+    if len == 0 {
+        return true;
+    }
+    let len = len as u64;
+    let end = match dst.checked_add(len) {
+        Some(end) => end,
+        None => return false,
+    };
+    if dst < USER_SPACE_BASE_32 || end > USER_SPACE_END_32 {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut page = dst & !(USER_PAGE_SIZE - 1);
+    let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+    while page < last {
+        if !user_page_writable(root, page) {
+            return false;
+        }
+        page += USER_PAGE_SIZE;
     }
     true
 }

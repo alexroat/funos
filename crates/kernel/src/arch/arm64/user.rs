@@ -30,16 +30,22 @@ extern "C" {
         not(feature = "user-fault-smoke"),
         not(feature = "task-guard-smoke"),
         not(feature = "task-badptr-smoke"),
-        not(feature = "task-timer-smoke")
+        not(feature = "task-timer-smoke"),
+        not(feature = "task-ipc-smoke")
     ))]
     static funos_user_smoke_start: u8;
     #[cfg(all(
         not(feature = "user-fault-smoke"),
         not(feature = "task-guard-smoke"),
         not(feature = "task-badptr-smoke"),
-        not(feature = "task-timer-smoke")
+        not(feature = "task-timer-smoke"),
+        not(feature = "task-ipc-smoke")
     ))]
     static funos_user_smoke_end: u8;
+    #[cfg(feature = "task-ipc-smoke")]
+    static funos_user_ipc_start: u8;
+    #[cfg(feature = "task-ipc-smoke")]
+    static funos_user_ipc_end: u8;
     #[cfg(all(
         feature = "user-fault-smoke",
         not(feature = "task-guard-smoke"),
@@ -268,7 +274,8 @@ pub extern "C" fn arm64_unhandled_dispatch() -> ! {
     not(feature = "user-fault-smoke"),
     not(feature = "task-guard-smoke"),
     not(feature = "task-badptr-smoke"),
-    not(feature = "task-timer-smoke")
+    not(feature = "task-timer-smoke"),
+    not(feature = "task-ipc-smoke")
 ))]
 fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled hello payload within .rodata.
@@ -276,6 +283,17 @@ fn payload_bounds() -> (usize, usize) {
         (
             core::ptr::addr_of!(funos_user_smoke_start) as usize,
             core::ptr::addr_of!(funos_user_smoke_end) as usize,
+        )
+    }
+}
+
+#[cfg(feature = "task-ipc-smoke")]
+fn payload_bounds() -> (usize, usize) {
+    // SAFETY: both labels bound the assembled EL0 IPC payload within .rodata.
+    unsafe {
+        (
+            core::ptr::addr_of!(funos_user_ipc_start) as usize,
+            core::ptr::addr_of!(funos_user_ipc_end) as usize,
         )
     }
 }

@@ -724,6 +724,20 @@ pub(crate) fn tlb_shootdown(root: usize, vaddr: usize, length: usize) {
     }
 }
 
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn user_page_writable(root: u32, vaddr: u64) -> bool {
+    if !user_page_present(root, vaddr) {
+        return false;
+    }
+    let l1 = read_entry(root, (vaddr >> 20) as usize);
+    if l1 & 0b11 != DESC_PAGE_TABLE {
+        return false;
+    }
+    let l2 = l1 & PAGE_TABLE_ADDRESS_MASK;
+    let leaf = read_entry(l2, ((vaddr >> 12) & 0xff) as usize);
+    leaf & DESC_SMALL_PAGE != 0 && ap_bits(leaf, true) == 0b011
+}
+
 #[cfg(feature = "user-smoke")]
 pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     if dst.is_empty() {
@@ -753,6 +767,66 @@ pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     // user window; the kernel's direct mapping makes the copy addressable.
     unsafe {
         core::ptr::copy_nonoverlapping(src as *const u8, dst.as_mut_ptr(), dst.len());
+    }
+    true
+}
+
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+pub fn copy_to_user_current(dst: u64, src: &[u8]) -> bool {
+    if src.is_empty() {
+        return true;
+    }
+    let len = src.len() as u64;
+    let end = match dst.checked_add(len) {
+        Some(end) => end,
+        None => return false,
+    };
+    if dst < USER_SPACE_BASE_32 as u64 || end > USER_SPACE_END_32 {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut page = dst & !(USER_PAGE_SIZE - 1);
+    let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+    while page < last {
+        if !user_page_writable(root, page) {
+            return false;
+        }
+        page += USER_PAGE_SIZE;
+    }
+    // SAFETY: every page was verified present, user-accessible, writable, and
+    // inside the user window; the current address space maps it.
+    unsafe {
+        core::ptr::copy_nonoverlapping(src.as_ptr(), dst as *mut u8, src.len());
+    }
+    true
+}
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+pub fn validate_user_write_current(dst: u64, len: usize) -> bool {
+    if len == 0 {
+        return true;
+    }
+    let len = len as u64;
+    let end = match dst.checked_add(len) {
+        Some(end) => end,
+        None => return false,
+    };
+    if dst < USER_SPACE_BASE_32 as u64 || end > USER_SPACE_END_32 {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut page = dst & !(USER_PAGE_SIZE - 1);
+    let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
+    while page < last {
+        if !user_page_writable(root, page) {
+            return false;
+        }
+        page += USER_PAGE_SIZE;
     }
     true
 }

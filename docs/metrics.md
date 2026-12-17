@@ -89,11 +89,12 @@ Observed markers (QEMU/TCG, one vCPU):
 
 The scheduler smoke images are feature-gated; normal images and their boot
 baselines are unchanged. The scheduler policy has 17 host tests plus wait-queue and thread/run-queue
-tests (80 host tests total including the ABI crate, the M2.5 IPI/refcount
+tests (81 host tests total including the ABI crate, the M2.5 IPI/refcount
 foundations, the M3.0 handle/error/capability-table tests, the M3.1a
 object-table tests, the M3.1b2b generation/reclaim tests, the M3.2a
-message/capability-space/IPC model tests, the M3.2b process-table tests, and the
-M3.2c1 notification signal/take test). The smoke images are 37,732 bytes (x86_32),
+message/capability-space/IPC model tests, the M3.2b process-table tests, the
+M3.2c1 notification signal/take test, and the M3.2c2 message byte-encoding
+test). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -310,6 +311,26 @@ Observed markers (QEMU/TCG, one vCPU):
 - Still deferred to M3.2c2/M3.3: user-pointer syscalls and copy-to-user,
   message byte ABI, shared-memory mapping, blocking wait paths, reply ordering,
   user trap IPC smoke, process/address-space teardown.
+
+## M3.2c2 user-pointer IPC evidence (2026-12-17)
+
+- Host tests: 21 ABI and 60 kernel-core tests (81 total). Message byte encoding
+  round-trips and rejects a length above the inline capacity.
+- User validation/copy-to-user exists on x86_32, x86_64, arm32, and arm64;
+  endpoint receive and notification wait validate writable ranges before
+  consuming queue state.
+- The arm64 `task-ipc-smoke` image exits EL0 through the real syscall path:
+  endpoint create/send/receive, notification create/signal/wait, capability
+  revokes, `funos-user: ipc ok`, exit code 42, then idle scheduling. The task
+  also runs the kernel capability and IPC self-tests.
+- Task-ipc image: arm64 152,048 bytes. The new target is arm64-only by design;
+  the other targets still compile the syscall/copy code.
+- `make ci`: exit 0 in 62 s (incremental full run), 81 host tests, all target
+  smokes plus the arm64 `task-ipc-smoke` with `funos-user: ipc ok`. The warning
+  cleanup gates copy-to-user helpers under `task-smoke` so user-smoke-only
+  images stay warning-free.
+- Still deferred: blocking waits, shared-memory mapping, reply ordering, and
+  process teardown.
 
 ## Next metrics to add
 

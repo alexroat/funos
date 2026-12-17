@@ -10,8 +10,9 @@ capability-table model), M3.1a (global object table), M3.1b1 (explicit
 blocking/wait queues), M3.1b2a (thread table / run-queue split), M3.1b2b
 (thread identity and kernel-stack reclaim), M3.2a (native IPC message,
 capability-space, and object models), M3.2b (kernel process/capability
-wiring and native syscall dispatch), and M3.2c1 (kernel endpoint/notification
-operations and self-test) are complete. M2.1 (physical frames and SMP-ready
+wiring and native syscall dispatch), M3.2c1 (kernel endpoint/notification
+operations and self-test), and M3.2c2 (user-pointer IPC syscalls and arm64
+user IPC smoke) are complete. M2.1 (physical frames and SMP-ready
 synchronization) and M2.2 (kernel MMU/W^X) are complete on all four targets.
 M2.3 has working **user-mode slices on all four targets** under the feature-gated
 `user-smoke`/`user-fault-smoke` paths: per-process page tables, guard pages,
@@ -171,9 +172,27 @@ start.
   task-smoke targets.
 - The task-smoke harness now requires `funos: capability self-test ok` and
   `funos: ipc self-test ok` markers explicitly.
-- No new user syscall number or user-pointer ABI is frozen in this increment;
-  `copy_to_user_current`, message byte serialization, and user trap smoke are
-  M3.2c2.
+- M3.2c2 adds message byte serialization, user write validation/copy-to-user,
+  the user endpoint/notification syscall numbers, and the arm64 EL0 IPC smoke.
+
+## M3.2c2: user-pointer IPC syscalls and arm64 user smoke (complete 2026-12-17)
+
+- `Message` now has a fixed little-endian 64-byte user-memory encoding
+  (`from_bytes`/`to_bytes`); lengths above 14 are rejected.
+- `copy_to_user_current` and `validate_user_write_current` are implemented on
+  all four architectures with present/user/writable page checks. Endpoint recv
+  and notification wait validate the user output range before consuming a
+  message or bits.
+- Native syscalls added: endpoint send (0x13), endpoint recv (0x14), notification
+  create (0x20), signal (0x21), and nonblocking wait (0x22). Handles, SEND/RECV
+  and SIGNAL/WAIT rights, badges, and the signed error convention are enforced.
+- arm64 EL0 payload through real trap entry: creates an endpoint, sends and
+  receives a tagged message, checks payload/badge, creates a notification,
+  signals/takes a mask, revokes both capabilities, prints `funos-user: ipc ok`,
+  and exits 42. `task-ipc-smoke` is an explicit arm64-first CI target; the
+  syscall dispatch and copy helpers build on all four targets.
+- Still nonblocking: WouldBlock is returned instead of waiting. Blocking paths,
+  shared-memory mapping, reply ordering, and process teardown remain M3.2c3/M3.3.
 
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
@@ -428,7 +447,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 67 s (incremental full run; all target builds and smokes); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 80 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 62 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 81 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -542,11 +561,10 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, and M3.2c1 are complete.
-M3.2c2 is next: user-pointer validation/copy-to-user, message byte ABI, endpoint
-send/recv and notification syscalls, shared-memory object/mapping handling,
-blocking wait paths, reply/ordering rules, and an arm64-first user-mode IPC
-smoke through the real trap entry. User address-space and endpoint-on-process
+M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, M3.2c1, and M3.2c2 are
+complete. M3.2c3 is next: blocking send/recv/wait with scheduler/re-schedule and
+timeouts, shared-memory object/mapping path, reply/ordering rules, and user IPC
+smoke expansion beyond arm64. User address-space and endpoint-holding process
 teardown remain M3.3; then M3.3 init/initrd/ELF and M3.4 native shell over
 serial.
 
@@ -619,3 +637,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.2a native IPC ABI and object models: 64-byte Message, CapabilitySpace, endpoint/notification/shared-memory models, scheduler-generic wait queues. Clean-tree `make ci` passed in 122 s with 74 host tests.
 - 2026-12-17: M3.2b kernel process/capability wiring: process table, per-process capability spaces, global object/endpoint pools, thread binding, corrected 31-bit handles, native endpoint-create/cap-dup/revoke syscalls, and all-target task-smoke self-test. Clean-tree `make ci` passed with 79 host tests.
 - 2026-12-17: M3.2c1 kernel endpoint/notification operations: nonblocking endpoint send/recv with rights/badge, notification signal/take, pool cleanup on final revoke, and an extended all-target self-test requiring both capability and IPC markers. `make ci` passed in 67 s with 80 host tests.
+- 2026-12-17: M3.2c2 user-pointer IPC ABI and arm64 user smoke: message byte ABI, user read/write validation and copy-to-user, endpoint/notification syscalls, and arm64 EL0 IPC payload through real traps. `make ci` passed in 62 s with 81 host tests.

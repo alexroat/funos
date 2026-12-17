@@ -7,7 +7,8 @@
 
 use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
-    SYSCALL_ENDPOINT_CREATE,
+    SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_SEND,
+    SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
 };
 
 fn handle_result(result: SysResult<Handle>) -> isize {
@@ -22,6 +23,58 @@ fn unit_result(result: SysResult<()>) -> isize {
         Ok(()) => 0,
         Err(error) => error.as_wire(),
     }
+}
+
+fn endpoint_send(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    let mut bytes = [0u8; 64];
+    if !crate::arch::copy_from_user_current(args[1] as u64, &mut bytes) {
+        return Error::InvalidAddress.as_wire();
+    }
+    let message = match Message::from_bytes(&bytes) {
+        Some(message) => message,
+        None => return Error::InvalidArgument.as_wire(),
+    };
+    unit_result(crate::process::endpoint_send(process, handle, message))
+}
+
+fn endpoint_recv(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    let pointer = args[1] as u64;
+    if !crate::arch::validate_user_write_current(pointer, core::mem::size_of::<Message>()) {
+        return Error::InvalidAddress.as_wire();
+    }
+    let received = match crate::process::endpoint_recv(process, handle) {
+        Ok(received) => received,
+        Err(error) => return error.as_wire(),
+    };
+    let badge = received.sender_badge().value();
+    if badge > 0x7fff_ffff {
+        return Error::Overflow.as_wire();
+    }
+    let bytes = received.message().to_bytes();
+    if !crate::arch::copy_to_user_current(pointer, &bytes) {
+        return Error::InvalidAddress.as_wire();
+    }
+    badge as isize
+}
+
+fn notification_wait(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    let mask = args[1] as u32;
+    let pointer = args[2] as u64;
+    if !crate::arch::validate_user_write_current(pointer, core::mem::size_of::<u32>()) {
+        return Error::InvalidAddress.as_wire();
+    }
+    let bits = match crate::process::notification_take(process, handle, mask) {
+        Ok(bits) => bits,
+        Err(error) => return error.as_wire(),
+    };
+    let bytes = bits.to_le_bytes();
+    if !crate::arch::copy_to_user_current(pointer, &bytes) {
+        return Error::InvalidAddress.as_wire();
+    }
+    0
 }
 
 /// Dispatch against an explicit process. The kernel self-test uses this entry
@@ -43,6 +96,19 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
             let handle = Handle::from_raw(args[0] as u32);
             Some(unit_result(crate::process::revoke_cap(process, handle)))
         }
+        SYSCALL_ENDPOINT_SEND => Some(endpoint_send(process, args)),
+        SYSCALL_ENDPOINT_RECV => Some(endpoint_recv(process, args)),
+        SYSCALL_NOTIFICATION_CREATE => {
+            Some(handle_result(crate::process::create_notification(process)))
+        }
+        SYSCALL_NOTIFICATION_SIGNAL => {
+            let handle = Handle::from_raw(args[0] as u32);
+            let mask = args[1] as u32;
+            Some(unit_result(
+                crate::process::notification_signal(process, handle, mask).map(|_| ()),
+            ))
+        }
+        SYSCALL_NOTIFICATION_WAIT => Some(notification_wait(process, args)),
         _ => None,
     }
 }
@@ -52,7 +118,14 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
 /// preserve its M2 write/exit behavior.
 pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
     match number {
-        SYSCALL_ENDPOINT_CREATE | SYSCALL_CAP_DUP | SYSCALL_CAP_REVOKE => {
+        SYSCALL_ENDPOINT_CREATE
+        | SYSCALL_CAP_DUP
+        | SYSCALL_CAP_REVOKE
+        | SYSCALL_ENDPOINT_SEND
+        | SYSCALL_ENDPOINT_RECV
+        | SYSCALL_NOTIFICATION_CREATE
+        | SYSCALL_NOTIFICATION_SIGNAL
+        | SYSCALL_NOTIFICATION_WAIT => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),

@@ -1,7 +1,7 @@
 # funos plan
 
 Status: M0, M1, and M2 are implemented and verified; M3 is in progress
-(M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, M3.1b2a thread table/run-queue split, M3.1b2b generation/stack reclaim, M3.2a native IPC/capability-space models, M3.2b kernel process/capability syscalls, and M3.2c1 kernel endpoint/notification operations complete). M2 increments A-E are complete on
+(M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, M3.1b2a thread table/run-queue split, M3.1b2b generation/stack reclaim, M3.2a native IPC/capability-space models, M3.2b kernel process/capability syscalls, M3.2c1 kernel endpoint/notification operations, and M3.2c2 user-pointer IPC/arm64 smoke complete). M2 increments A-E are complete on
 all four targets, including user-task termination, guard-page/pointer tests,
 multi-task address-space isolation, user-mode timer preemption, local TLB
 shootdown, stress coverage, and the SMP/IPI/refcount foundations. See

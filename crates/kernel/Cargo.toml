@@ -39,3 +39,5 @@ task-timer-smoke = ["task-smoke"]
 task-tlb-smoke = ["task-timer-smoke"]
 # Test-only: eight user tasks with distinct roots, mixing fault and exit.
 task-stress-smoke = ["task-multi-smoke"]
+# Test-only: arm64 EL0 IPC smoke through real syscall traps.
+task-ipc-smoke = ["task-smoke"]

@@ -40,6 +40,9 @@ TASK_TLB_SMOKE_RUN_TARGETS := $(addprefix task-tlb-smoke-,$(TASK_TLB_SMOKE_TARGE
 TASK_STRESS_SMOKE_TARGETS := x86_32 x86_64 arm32 arm64
 TASK_STRESS_SMOKE_BUILD_TARGETS := $(addprefix task-stress-smoke-build-,$(TASK_STRESS_SMOKE_TARGETS))
 TASK_STRESS_SMOKE_RUN_TARGETS := $(addprefix task-stress-smoke-,$(TASK_STRESS_SMOKE_TARGETS))
+TASK_IPC_SMOKE_TARGETS := arm64
+TASK_IPC_SMOKE_BUILD_TARGETS := $(addprefix task-ipc-smoke-build-,$(TASK_IPC_SMOKE_TARGETS))
+TASK_IPC_SMOKE_RUN_TARGETS := $(addprefix task-ipc-smoke-,$(TASK_IPC_SMOKE_TARGETS))
 
 ROOT := $(CURDIR)
 PYTHON ?= python3
@@ -52,7 +55,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -65,7 +68,8 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
         $(TASK_MULTI_SMOKE_RUN_TARGETS) $(TASK_TIMER_SMOKE_BUILD_TARGETS) \
         $(TASK_TIMER_SMOKE_RUN_TARGETS) $(TASK_TLB_SMOKE_BUILD_TARGETS) \
         $(TASK_TLB_SMOKE_RUN_TARGETS) $(TASK_STRESS_SMOKE_BUILD_TARGETS) \
-        $(TASK_STRESS_SMOKE_RUN_TARGETS)
+        $(TASK_STRESS_SMOKE_RUN_TARGETS) $(TASK_IPC_SMOKE_BUILD_TARGETS) \
+        $(TASK_IPC_SMOKE_RUN_TARGETS)
 
 all: build
 
@@ -273,6 +277,27 @@ $(TASK_TLB_SMOKE_RUN_TARGETS): task-tlb-smoke-%: task-tlb-smoke-build-%
 	        --expect "funos: task fault terminated" --expect "funos: task idle" \
 	        --require-regex '(?s)funos: tlb shootdown.*funos: tlb fault observed.*funos: task fault terminated.*funos: task idle ticks=[0-9]+'
 
+task-ipc-smoke: $(TASK_IPC_SMOKE_RUN_TARGETS)
+
+$(TASK_IPC_SMOKE_BUILD_TARGETS): task-ipc-smoke-build-%: build-%
+	@mkdir -p out/$*
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features task-ipc-smoke \
+	        --target targets/$*-funos.json -p funos-kernel \
+	        --target-dir target/build/$*-task-ipc; \
+	    cp target/build/$*-task-ipc/$*-funos/release/funos-kernel out/$*/funos-kernel-task-ipc-smoke
+
+$(TASK_IPC_SMOKE_RUN_TARGETS): task-ipc-smoke-%: task-ipc-smoke-build-%
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-ipc-smoke \
+	        --smoke --expect "funos: capability self-test ok" \
+	        --expect "funos: ipc self-test ok" --expect "funos: task starting" \
+	        --expect "funos-user: ipc ok" --expect "funos: task exit code=42" \
+	        --expect "funos: task idle" \
+	        --require-regex 'funos: task idle ticks=[0-9]+'
+
 task-timer-smoke: $(TASK_TIMER_SMOKE_RUN_TARGETS)
 
 $(TASK_TIMER_SMOKE_BUILD_TARGETS): task-timer-smoke-build-%: build-%
@@ -389,7 +414,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

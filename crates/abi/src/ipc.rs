@@ -68,6 +68,43 @@ impl Message {
         }
         true
     }
+
+    /// Decode the little-endian user-memory representation. Rejects a length
+    /// beyond the inline word capacity.
+    pub fn from_bytes(bytes: &[u8; MESSAGE_BYTES]) -> Option<Message> {
+        let tag = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let len = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        if len as usize > MESSAGE_WORDS {
+            return None;
+        }
+        let mut words = [0u32; MESSAGE_WORDS];
+        let mut index = 0usize;
+        while index < MESSAGE_WORDS {
+            let base = 8 + index * 4;
+            words[index] = u32::from_le_bytes([
+                bytes[base],
+                bytes[base + 1],
+                bytes[base + 2],
+                bytes[base + 3],
+            ]);
+            index += 1;
+        }
+        Some(Message { tag, len, words })
+    }
+
+    /// Encode the fixed 64-byte little-endian user-memory representation.
+    pub fn to_bytes(&self) -> [u8; MESSAGE_BYTES] {
+        let mut bytes = [0u8; MESSAGE_BYTES];
+        bytes[0..4].copy_from_slice(&self.tag.to_le_bytes());
+        bytes[4..8].copy_from_slice(&self.len.to_le_bytes());
+        let mut index = 0usize;
+        while index < MESSAGE_WORDS {
+            let base = 8 + index * 4;
+            bytes[base..base + 4].copy_from_slice(&self.words[index].to_le_bytes());
+            index += 1;
+        }
+        bytes
+    }
 }
 
 impl Default for Message {
@@ -86,6 +123,16 @@ mod tests {
         assert_eq!(size_of::<Message>(), MESSAGE_BYTES);
         assert_eq!(align_of::<Message>(), 4);
         assert_eq!(MESSAGE_WORDS, 14);
+    }
+
+    #[test]
+    fn byte_encoding_roundtrips_and_rejects_bad_length() {
+        let message = Message::with_words(0x1234, &[1, 2, 3, 4]).unwrap();
+        let bytes = message.to_bytes();
+        assert_eq!(Message::from_bytes(&bytes), Some(message));
+        let mut invalid = bytes;
+        invalid[4..8].copy_from_slice(&15u32.to_le_bytes());
+        assert_eq!(Message::from_bytes(&invalid), None);
     }
 
     #[test]

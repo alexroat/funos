@@ -177,8 +177,10 @@ process table, per-process capability spaces, a global object table and endpoint
 pool, thread-to-process binding, and native endpoint-create/capability
 syscall dispatch. M3.2c1 adds nonblocking kernel endpoint send/recv and
 notification create/signal/take with capability rights and pool cleanup, plus
-an extended self-test; reply capabilities/order, user-pointer syscalls, shared
-memory mapping, and the user-mode IPC trap smoke remain M3.2c2.
+an extended self-test. M3.2c2 adds the message byte ABI, user-pointer
+validation/copy-to-user on all four targets, user endpoint/notification
+syscalls, and an arm64 EL0 IPC smoke through real traps; blocking waits, shared
+memory mapping, reply ordering, and broader user smoke remain M3.2c3.
 
 ## Multicore model
 
@@ -428,3 +430,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
   notification, and shared-memory object semantics.
 - ADR-0016: native syscall dispatch, kernel process/capability wiring, and the
   31-bit handle layout.
+- ADR-0017: user-pointer IPC syscall ABI, message byte encoding, and the
+  arm64-first EL0 IPC smoke.

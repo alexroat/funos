@@ -354,3 +354,94 @@ funos_user_timer_msg:
     .ascii "funos-user: timer loop\n"
 .global funos_user_timer_end
 funos_user_timer_end:
+
+.section .rodata.user_ipc, "a"
+.balign 4
+.global funos_user_ipc_start
+funos_user_ipc_start:
+    sub sp, sp, #192
+    mov x8, #0x10
+    svc #0
+    mov x19, x0
+    tbnz x0, #63, funos_user_ipc_exit
+    mov w1, #0x1234
+    str w1, [sp, #0]
+    mov w1, #3
+    str w1, [sp, #4]
+    mov w1, #1
+    str w1, [sp, #8]
+    mov w1, #2
+    str w1, [sp, #12]
+    mov w1, #3
+    str w1, [sp, #16]
+    mov x0, x19
+    mov x1, sp
+    mov x8, #0x13
+    svc #0
+    cbnz x0, funos_user_ipc_exit
+    mov x0, x19
+    add x1, sp, #64
+    mov x8, #0x14
+    svc #0
+    cbnz x0, funos_user_ipc_exit
+    ldr w1, [sp, #64]
+    mov w2, #0x1234
+    cmp w1, w2
+    b.ne funos_user_ipc_fail
+    ldr w1, [sp, #68]
+    cmp w1, #3
+    b.ne funos_user_ipc_fail
+    ldr w1, [sp, #72]
+    cmp w1, #1
+    b.ne funos_user_ipc_fail
+    ldr w1, [sp, #76]
+    cmp w1, #2
+    b.ne funos_user_ipc_fail
+    ldr w1, [sp, #80]
+    cmp w1, #3
+    b.ne funos_user_ipc_fail
+    mov x8, #0x20
+    svc #0
+    mov x20, x0
+    tbnz x0, #63, funos_user_ipc_exit
+    mov x0, x20
+    mov w1, #5
+    mov x8, #0x21
+    svc #0
+    cbnz x0, funos_user_ipc_exit
+    mov x0, x20
+    mov w1, #5
+    add x2, sp, #128
+    mov x8, #0x22
+    svc #0
+    cbnz x0, funos_user_ipc_exit
+    ldr w1, [sp, #128]
+    cmp w1, #5
+    b.ne funos_user_ipc_fail
+    mov x0, x20
+    mov x8, #0x12
+    svc #0
+    cbnz x0, funos_user_ipc_exit
+    mov x0, x19
+    mov x8, #0x12
+    svc #0
+    cbnz x0, funos_user_ipc_exit
+    adr x1, funos_user_ipc_msg
+    mov w2, #19
+    mov w0, #1
+    mov x8, #1
+    svc #0
+    mov x0, #42
+    mov x8, #2
+    svc #0
+funos_user_ipc_fail:
+    mov x0, #1
+funos_user_ipc_exit:
+    mov x8, #2
+    svc #0
+1:
+    b 1b
+funos_user_ipc_msg:
+    .ascii "funos-user: ipc ok\n"
+.global funos_user_ipc_end
+funos_user_ipc_end:
