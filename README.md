@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 complete; M3 in progress (M3.0 native ABI/capability model complete).**
+**Current status: M0/M1/M2 complete; M3 in progress (M3.0 native ABI/capability model and M3.1a global object table complete).**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -115,7 +115,11 @@ console is the way to observe a boot.
   See [ADR-0010](docs/adr/0010-kernel-wx-and-direct-map.md).
 - M3.0 native ABI/capability model: accepted ADR-0013; 32-bit handles with
   slot/generation, rights/badges, stable error taxonomy, and a host-tested
-  per-process capability table. The global object table and endpoints are next.
+  per-process capability table.
+- M3.1a global object table: generation-protected `ObjectId`, `ObjectKind` and
+  `ObjectTable<N>` with RefCount ownership, last-reference reclaim, and a
+  capability retain/revoke pairing test. Thread/run-queue split and endpoints
+  are next.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault

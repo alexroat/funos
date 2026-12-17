@@ -88,9 +88,9 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M2.4 scheduler/timer smoke evidence (all four targets, 2026-12-16)
 
 The scheduler smoke images are feature-gated; normal images and their boot
-baselines are unchanged. The scheduler policy has 17 host tests (45 host tests
-total including the ABI crate, the M2.5 IPI/refcount foundations, and the M3.0
-handle/error/capability-table tests). The smoke images are 37,732 bytes (x86_32),
+baselines are unchanged. The scheduler policy has 17 host tests (50 host tests
+total including the ABI crate, the M2.5 IPI/refcount foundations, the M3.0
+handle/error/capability-table tests, and the M3.1a object-table tests). The smoke images are 37,732 bytes (x86_32),
 38,296 bytes (x86_64), 106,820 bytes (arm32), and 106,992 bytes (arm64). x86
 uses the PIT/PIC at 100 Hz on QEMU `pc`; ARM uses the generic physical timer
 through a GICv2 PPI at 100 Hz.
@@ -206,6 +206,18 @@ Observed markers (QEMU/TCG, one vCPU):
 - M3.0 does not add kernel endpoints or init yet: the global object table,
   thread/run-queue split, wait/wakeup, endpoints, ELF/initrd, and shell remain
   M3.1-M3.4.
+
+## M3.1a global object-table evidence (2026-12-17)
+
+- Host tests: 17 ABI tests and 33 kernel-core tests (50 total). The object table
+  covers create/lookup/retain/release, per-object generations, invalid and
+  out-of-range ids, table exhaustion, generation-wrap retirement, and a
+  capability retain/revoke pairing.
+- Clean-tree `make ci`: exit 0 in 122 s; all four targets and the existing M2
+  QEMU suites remain green.
+- Thread objects are still scheduler-owned slots; M3.1b separates thread object
+  identity from per-CPU run queues and adds explicit blocking/wakeup plus
+  reclaim.
 
 ## Next metrics to add
 

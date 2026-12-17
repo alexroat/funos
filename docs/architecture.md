@@ -73,10 +73,13 @@ The object model to be implemented in M2/M3 is:
 | DMA region | Frames usable by a device, with bounds and ownership |
 | Timer | One-shot/periodic timer object |
 
-Handles are portable integers, not raw pointers. Syscalls validate the handle,
-access rights, lengths, alignment, and user pointers. The syscall ABI is defined
-once in `crates/abi` and implemented per architecture. Close semantics are
-defined in M3; full revocation is deliberately deferred.
+Handles are portable 32-bit integers, not raw pointers: a 16-bit slot plus a
+16-bit generation, with rights and badge in the per-process capability-table
+entry (ADR-0013). Syscalls validate the handle, access rights, lengths,
+alignment, and user pointers. The syscall ABI is defined once in `crates/abi`
+and implemented per architecture. M3.0 adds the native handle/error/rights
+types and capability-table model; M3.1a adds the global object table. Close and
+revocation semantics are implementation work in M3.2.
 
 ## Physical memory and kernel mappings (M2.1/M2.2)
 
@@ -364,13 +367,15 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - QEMU is the first execution environment, but architecture code must not depend
   on QEMU-only devices for the kernel boundary. QEMU-specific boot paths are
   explicitly labelled as test handoffs.
-- **M3 preconditions.** Thread handles, capability slots, revocation, and the
-  error taxonomy are constrained by proposed ADR-0013; no M3 endpoint code
-  should expose the scheduler's internal thread id. Before M3 heap/init/TLS
-  work, the kernel virtual layout (low identity vs high half), the KPTI
-  position, and MMIO direct-map policy must be decided; M2's identity kernel
-  and x86 write-back direct map are known limitations, not a final layout. The
-  first M3 vertical slice and M4a use arm64 QEMU virt as the reference target
+- **M3 preconditions and progress.** ADR-0013 is accepted: thread handles,
+  capability slots, object/refcount ownership, and the error taxonomy are
+  constrained so no M3 endpoint code exposes the scheduler's internal thread
+  id. M3.0 adds the native handle/error/capability-table ABI; M3.1a adds the
+  generation-protected global object table. Before M3 service/init/TLS work,
+  the kernel virtual layout (low identity vs high half), the KPTI position, and
+  MMIO direct-map policy must be decided; M2's identity kernel and x86
+  write-back direct map are known limitations, not a final layout. The first M3
+  vertical slice and M4a use arm64 QEMU virt as the reference target
   (ADR-0014); x86_64 is second, arm32 third, and x86_32 last. All targets must
   stay bootable; feature skips are explicit.
 - The MVP scheduler is UP. Data structures use per-CPU shaped state where it is

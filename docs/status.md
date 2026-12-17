@@ -41,6 +41,22 @@ start.
 - M3 plan: [m3-plan.md](m3-plan.md). Current host tests: 45 (17 ABI + 28
   kernel-core).
 
+## M3.1a: global object table (complete 2026-12-17)
+
+- `funos-kernel-core::object::ObjectId` is a 16-bit-slot/16-bit-generation
+  internal reference; it is not a user handle. `ObjectKind` names Thread,
+  AddressSpace, Endpoint, Notification, and SharedMemory objects.
+- `ObjectTable<N>` owns object slots and reference counts: `create` returns the
+  initial reference, `retain` adds a reference for a capability/mapping/IPC
+  message, and `release` reclaims the slot on the last reference. Object slot
+  generations prevent stale internal ids after reuse; generation wrap retires
+  the slot.
+- The host tests include a capability-table retain/revoke pairing: a capability
+  holds one object reference, revocation returns the reference, and the object
+  slot is reclaimed only after the owner releases the last reference.
+- Thread objects versus per-CPU run queues, dynamic thread capacity, and
+  blocking/wakeup with explicit reschedule remain M3.1b.
+
 ## M2.5: fault delivery and user-task termination (complete 2026-12-16)
 
 - arm64 creates a scheduled EL0 user task with a kernel stack and a full
@@ -294,7 +310,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0; 131 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 45 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
+| `make ci` | exit 0; 122 s from a clean tree; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 50 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, and `task-stress-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
@@ -408,11 +424,11 @@ Observed boot-info evidence per target:
 
 ## Next step
 
-M3.0 is complete. M3.1 is next: add the global object table with `RefCount`
-ownership, split thread objects from per-CPU run queues, make thread capacity
-configurable, and implement blocking/wakeup with explicit reschedule and
-stack/address-space reclaim. Then M3.2 capability/IPC, M3.3 init/initrd/ELF,
-and M3.4 native shell over serial.
+M3.0 and M3.1a are complete. M3.1b is next: split thread objects from per-CPU
+run queues, make thread capacity configurable, implement blocking/wakeup with
+explicit reschedule, and reclaim stacks/address spaces with generation
+invalidation. Then M3.2 capability/IPC, M3.3 init/initrd/ELF, and M3.4 native
+shell over serial.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -476,3 +492,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-16: M2.5 local TLB-shootdown interface and test: unmap the user stack page during a timer tick, invalidate the local TLB, and require a fault in that page (`tlb fault observed`). Also fixed the arm32 IRQ frame to store `LR_irq - 4`. Clean-tree `make ci` passed in 94 s with 30 host tests.
 - 2026-12-16: M2 completion evidence: clean-tree `make ci` passed in 99 s with 35 host tests. Eight-task stress smoke (four guard faults, four exits) passes on all four targets; atomic RefCount and per-CPU pending-IPI foundations are host-tested. M2 is complete on the boot CPU; active SMP/cross-CPU IPI/TLB delivery is deferred to M3.5.
 - 2026-12-17: M3.0 native ABI and capability-table model: ADR-0013 accepted; 32-bit handles, rights/badges, and error taxonomy added to `funos-abi`; host-tested per-process capability table added. Clean-tree `make ci` passed in 131 s with 45 host tests (17 ABI + 28 kernel-core).
+- 2026-12-17: M3.1a global object table: ObjectId/ObjectKind/ObjectTable with generation-protected slots, RefCount ownership, last-reference reclaim, and capability reference pairing. Clean-tree `make ci` passed in 122 s with 50 host tests.

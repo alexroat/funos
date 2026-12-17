@@ -1,7 +1,7 @@
 # funos plan
 
 Status: M0, M1, and M2 are implemented and verified; M3 is in progress
-(M3.0 native ABI/capability model complete). M2 increments A-E are complete on
+(M3.0 native ABI/capability model and M3.1a global object table complete). M2 increments A-E are complete on
 all four targets, including user-task termination, guard-page/pointer tests,
 multi-task address-space isolation, user-mode timer preemption, local TLB
 shootdown, stress coverage, and the SMP/IPI/refcount foundations. See

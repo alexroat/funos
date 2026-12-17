@@ -6,6 +6,8 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use funos_abi::{Error, SysResult};
+
 /// Upper bound chosen so an increment can never wrap `usize`.
 const MAX_REFERENCES: usize = usize::MAX / 2;
 
@@ -77,9 +79,223 @@ impl Default for RefCount {
     }
 }
 
+/// Internal global object id: 16-bit slot plus 16-bit generation. Object ids
+/// are not user handles; a capability table maps user handles to object ids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ObjectId(u32);
+
+impl ObjectId {
+    pub const INVALID: ObjectId = ObjectId(0);
+    pub const SLOT_MASK: u32 = 0x0000_ffff;
+    pub const GENERATION_MASK: u32 = 0xffff_0000;
+
+    pub const fn from_parts(slot: u16, generation: u16) -> Option<ObjectId> {
+        if slot == 0 || generation == 0 {
+            None
+        } else {
+            Some(ObjectId(((generation as u32) << 16) | slot as u32))
+        }
+    }
+
+    pub const fn from_raw(raw: u32) -> ObjectId {
+        ObjectId(raw)
+    }
+
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+
+    pub const fn slot(self) -> u16 {
+        (self.0 & Self::SLOT_MASK) as u16
+    }
+
+    pub const fn generation(self) -> u16 {
+        ((self.0 & Self::GENERATION_MASK) >> 16) as u16
+    }
+
+    pub const fn is_valid(self) -> bool {
+        self.slot() != 0 && self.generation() != 0
+    }
+}
+
+/// Coarse object class used by the global object table before M3 object
+/// control blocks are implemented.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectKind {
+    Thread,
+    AddressSpace,
+    Endpoint,
+    Notification,
+    SharedMemory,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SlotState {
+    Free,
+    Used,
+    Retired,
+}
+
+struct ObjectSlot {
+    state: SlotState,
+    generation: u16,
+    kind: Option<ObjectKind>,
+    object: usize,
+    refs: RefCount,
+}
+
+impl ObjectSlot {
+    fn new() -> ObjectSlot {
+        ObjectSlot {
+            state: SlotState::Free,
+            generation: 1,
+            kind: None,
+            object: 0,
+            refs: RefCount::new(),
+        }
+    }
+}
+
+/// Snapshot of a live object-table entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectInfo {
+    kind: ObjectKind,
+    object: usize,
+}
+
+impl ObjectInfo {
+    pub const fn kind(self) -> ObjectKind {
+        self.kind
+    }
+
+    /// Opaque control-block reference owned by the object layer.
+    pub const fn object(self) -> usize {
+        self.object
+    }
+}
+
+/// Global object registry with generation-protected ids and reference counts.
+///
+/// The object table owns the initial reference returned by `create`. A
+/// capability or mapping that references the object calls `retain` and later
+/// `release`; the slot is freed when the last reference is released.
+pub struct ObjectTable<const N: usize> {
+    slots: [ObjectSlot; N],
+}
+
+impl<const N: usize> ObjectTable<N> {
+    pub fn new() -> ObjectTable<N> {
+        ObjectTable {
+            slots: [(); N].map(|_| ObjectSlot::new()),
+        }
+    }
+
+    pub fn create(&mut self, kind: ObjectKind, object: usize) -> SysResult<ObjectId> {
+        let limit = if N > u16::MAX as usize + 1 {
+            u16::MAX as usize + 1
+        } else {
+            N
+        };
+        for slot in 1..limit {
+            if self.slots[slot].state == SlotState::Free {
+                let entry = &mut self.slots[slot];
+                let id =
+                    ObjectId::from_parts(slot as u16, entry.generation).ok_or(Error::Internal)?;
+                entry.state = SlotState::Used;
+                entry.kind = Some(kind);
+                entry.object = object;
+                entry.refs = RefCount::new();
+                return Ok(id);
+            }
+        }
+        Err(Error::NoSlots)
+    }
+
+    pub fn lookup(&self, id: ObjectId) -> SysResult<ObjectInfo> {
+        let entry = self.entry(id)?;
+        Ok(ObjectInfo {
+            kind: entry.kind.ok_or(Error::Internal)?,
+            object: entry.object,
+        })
+    }
+
+    /// Add a reference for a capability, mapping, or in-flight IPC message.
+    pub fn retain(&mut self, id: ObjectId) -> SysResult<()> {
+        let entry = self.entry_mut(id)?;
+        if entry.refs.try_add() {
+            Ok(())
+        } else {
+            Err(Error::Internal)
+        }
+    }
+
+    /// Drop a reference. The slot is reclaimed (and its generation advanced)
+    /// when the last reference is released.
+    pub fn release(&mut self, id: ObjectId) -> SysResult<()> {
+        let entry = self.entry_mut(id)?;
+        if !entry.refs.release() {
+            return Ok(());
+        }
+        entry.kind = None;
+        entry.object = 0;
+        match entry.generation.checked_add(1) {
+            Some(next) if next != 0 => {
+                entry.generation = next;
+                entry.state = SlotState::Free;
+            }
+            _ => {
+                entry.generation = 0;
+                entry.state = SlotState::Retired;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn references(&self, id: ObjectId) -> SysResult<usize> {
+        Ok(self.entry(id)?.refs.get())
+    }
+
+    fn entry(&self, id: ObjectId) -> SysResult<&ObjectSlot> {
+        if !id.is_valid() {
+            return Err(Error::InvalidHandle);
+        }
+        let slot = id.slot() as usize;
+        if slot >= N {
+            return Err(Error::InvalidHandle);
+        }
+        let entry = &self.slots[slot];
+        if entry.state != SlotState::Used || entry.generation != id.generation() {
+            return Err(Error::StaleHandle);
+        }
+        Ok(entry)
+    }
+
+    fn entry_mut(&mut self, id: ObjectId) -> SysResult<&mut ObjectSlot> {
+        if !id.is_valid() {
+            return Err(Error::InvalidHandle);
+        }
+        let slot = id.slot() as usize;
+        if slot >= N {
+            return Err(Error::InvalidHandle);
+        }
+        let entry = &mut self.slots[slot];
+        if entry.state != SlotState::Used || entry.generation != id.generation() {
+            return Err(Error::StaleHandle);
+        }
+        Ok(entry)
+    }
+}
+
+impl<const N: usize> Default for ObjectTable<N> {
+    fn default() -> ObjectTable<N> {
+        ObjectTable::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::RefCount;
+    use super::{ObjectId, ObjectKind, ObjectTable, RefCount};
+    use funos_abi::Error;
     use std::sync::Arc;
     use std::thread;
 
@@ -117,5 +333,80 @@ mod tests {
         }
         assert_eq!(count.get(), 1);
         assert!(count.is_unique());
+    }
+
+    #[test]
+    fn object_table_retains_and_reclaims() {
+        let mut table = ObjectTable::<8>::new();
+        let id = table.create(ObjectKind::Thread, 0x1000).unwrap();
+        assert_eq!(table.references(id), Ok(1));
+        let info = table.lookup(id).unwrap();
+        assert_eq!(info.kind(), ObjectKind::Thread);
+        assert_eq!(info.object(), 0x1000);
+        table.retain(id).unwrap();
+        assert_eq!(table.references(id), Ok(2));
+        table.release(id).unwrap();
+        assert_eq!(table.references(id), Ok(1));
+        assert_eq!(table.lookup(id).unwrap().object(), 0x1000);
+        table.release(id).unwrap();
+        assert_eq!(table.lookup(id), Err(Error::StaleHandle));
+    }
+
+    #[test]
+    fn object_id_generation_changes_on_reuse() {
+        let mut table = ObjectTable::<4>::new();
+        let first = table.create(ObjectKind::Endpoint, 1).unwrap();
+        table.release(first).unwrap();
+        let second = table.create(ObjectKind::Endpoint, 2).unwrap();
+        assert_eq!(first.slot(), second.slot());
+        assert_ne!(first.generation(), second.generation());
+        assert_eq!(table.lookup(first), Err(Error::StaleHandle));
+        assert_eq!(table.lookup(second).unwrap().object(), 2);
+    }
+
+    #[test]
+    fn object_table_full_and_invalid_ids() {
+        let mut table = ObjectTable::<3>::new();
+        let a = table.create(ObjectKind::Notification, 1).unwrap();
+        let b = table.create(ObjectKind::SharedMemory, 2).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(table.create(ObjectKind::Thread, 3), Err(Error::NoSlots));
+        assert_eq!(table.lookup(ObjectId::INVALID), Err(Error::InvalidHandle));
+        let out_of_range = ObjectId::from_parts(9, 1).unwrap();
+        assert_eq!(table.lookup(out_of_range), Err(Error::InvalidHandle));
+    }
+
+    #[test]
+    fn generation_wrap_retires_object_slot() {
+        let mut table = ObjectTable::<3>::new();
+        let first = table.create(ObjectKind::Thread, 1).unwrap();
+        table.slots[1].generation = u16::MAX;
+        let forced = ObjectId::from_parts(first.slot(), u16::MAX).unwrap();
+        table.release(forced).unwrap();
+        assert_eq!(table.slots[1].state, super::SlotState::Retired);
+        let second = table.create(ObjectKind::Thread, 2).unwrap();
+        assert_eq!(second.slot(), 2);
+        assert_eq!(table.create(ObjectKind::Thread, 3), Err(Error::NoSlots));
+    }
+
+    #[test]
+    fn capability_style_retain_before_install_and_release_after_revoke() {
+        use crate::cap::CapabilityTable;
+        use funos_abi::{Badge, Rights};
+
+        let mut objects = ObjectTable::<4>::new();
+        let id = objects.create(ObjectKind::Thread, 0x2000).unwrap();
+        objects.retain(id).unwrap();
+        let mut caps = CapabilityTable::<4>::new();
+        let handle = caps
+            .allocate(id.raw() as usize, Rights::READ, Badge::NONE)
+            .unwrap();
+        let removed = caps.revoke(handle).unwrap();
+        let from_cap = ObjectId::from_raw(removed.object() as u32);
+        assert_eq!(from_cap, id);
+        objects.release(from_cap).unwrap();
+        assert_eq!(objects.references(id), Ok(1));
+        objects.release(id).unwrap();
+        assert_eq!(objects.lookup(id), Err(Error::StaleHandle));
     }
 }

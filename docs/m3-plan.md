@@ -1,8 +1,9 @@
 # M3 implementation plan
 
 Status: in progress (started 2026-12-17); M3.0 (native ABI and capability-table
-model) is complete. Reference target: arm64 QEMU virt; validation order arm64 ->
-x86_64 -> arm32 -> x86_32. All four targets remain buildable and bootable.
+model) and M3.1a (global object table) are complete. Reference target: arm64
+QEMU virt; validation order arm64 -> x86_64 -> arm32 -> x86_32. All four targets
+remain buildable and bootable.
 
 ## Objective
 
@@ -33,10 +34,13 @@ board support.
   ADR-0013; add 32-bit `Handle`, `Rights`, `Badge`, the native `Error` taxonomy
   and signed-word encoding, and the host-tested per-process `CapabilityTable`.
   The global object table/refcount ownership integration is next.
-- **M3.1 Kernel object and thread model:** global object table with `RefCount`
-  ownership; thread object versus per-CPU run queue split; dynamic/configurable
-  thread capacity; blocking/wakeup with explicit reschedule; stack/address-space
-  reclaim and generation invalidation.
+- **M3.1a Global object table (complete 2026-12-17):** `ObjectId` with
+  generation-protected slots, `ObjectKind`, `ObjectTable<N>`, reference-counted
+  object ownership, last-reference reclaim, and a capability-table retain/revoke
+  pairing test.
+- **M3.1b Kernel thread/run-queue model:** split thread objects from per-CPU run
+  queues, dynamic/configurable thread capacity, blocking/wakeup with explicit
+  reschedule, and stack/address-space reclaim with generation invalidation.
 - **M3.2 Capabilities and IPC:** per-process capability tables wired to objects;
   endpoints, notifications, shared-memory capabilities, rights/revocation and
   error mapping; inline small messages and shared-memory bulk transfers;
@@ -93,3 +97,4 @@ board support.
   objects need a deliberate slab/pool policy.
 - Keep arm64 first and all four targets compiling/booting; explicit feature
   skips are acceptable only when documented and reported.
+- 2026-12-17: M3.1a global object table: `ObjectId`, `ObjectKind`, `ObjectTable<N>`, generation checks, RefCount ownership, reclaim on last reference, and capability retain/revoke pairing tests. Clean-tree `make ci` passed in 122 s with 50 host tests.
