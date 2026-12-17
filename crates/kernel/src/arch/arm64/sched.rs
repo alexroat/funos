@@ -161,11 +161,15 @@ pub fn sched_wait_for_interrupt() {
     }
 }
 
-/// Timer IRQ path from the shared trap entry. Returns the frame to resume.
+/// Timer/SGI IRQ path from the shared trap entry. Returns the frame to resume.
 pub fn timer_interrupt(frame: usize) -> usize {
-    if timer::handle_timer_irq() {
-        crate::sched::on_timer(frame)
-    } else {
-        frame
+    let intid = timer::acknowledge_irq();
+    match intid {
+        timer::TIMER_IRQ => {
+            timer::rearm_local_timer();
+            crate::sched::on_timer(frame)
+        }
+        timer::RESCHEDULE_SGI => crate::smp::handle_ipi(frame),
+        _ => frame,
     }
 }

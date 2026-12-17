@@ -522,6 +522,18 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make ci`: exit 0 in 81 s (incremental full run), 94 host tests, and all
   target smokes including `smp-sched-smoke`.
 
+## M3.5c3 reschedule IPI evidence (2026-12-17)
+
+- `make smp-sched-smoke` with two vCPUs requires exactly `funos: smp ipi=1`;
+  with four vCPUs it requires `funos: smp ipi=3`, one handled SGI per remotely
+  created AP worker.
+- Remote thread creation and wake call `kick_cpu`; the target CPU handles the
+  SGI and reschedules without advancing its timer tick.
+- GIC/timer, AP online, per-CPU scheduler, init/shell, and task smokes remain
+  green. Host tests remain 94 (23 ABI + 71 kernel-core).
+- `make ci`: exit 0 in 63 s (incremental full run), 94 host tests, and exact
+  IPI-count markers.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

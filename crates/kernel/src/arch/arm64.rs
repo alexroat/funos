@@ -170,7 +170,9 @@ const AP_TIMER_OK_TICKS: u32 = 3;
 /// ticks. APs do not enter the scheduler yet.
 #[no_mangle]
 pub extern "C" fn arm64_ap_irq_dispatch(frame: *mut u64) -> *mut u64 {
-    if timer::handle_timer_irq() {
+    let intid = timer::acknowledge_irq();
+    if intid == timer::TIMER_IRQ {
+        timer::rearm_local_timer();
         if let Some(index) = crate::percpu::current_index() {
             let ticks = crate::percpu::note_timer_tick(index);
             if ticks == AP_TIMER_OK_TICKS {
@@ -181,6 +183,11 @@ pub extern "C" fn arm64_ap_irq_dispatch(frame: *mut u64) -> *mut u64 {
             {
                 return crate::sched::on_timer_cpu(index, frame as usize) as *mut u64;
             }
+        }
+    } else if intid == timer::RESCHEDULE_SGI {
+        #[cfg(feature = "sched-smoke")]
+        {
+            return crate::smp::handle_ipi(frame as usize) as *mut u64;
         }
     }
     frame
@@ -225,6 +232,11 @@ pub fn cpu_hardware_id() -> u64 {
 
 /// Start application processors after the boot CPU has installed the shared
 /// kernel page tables. APs mark themselves online and park in WFE for M3.5b.
+#[cfg(feature = "sched-smoke")]
+pub fn send_reschedule_ipi(cpu: usize) {
+    timer::send_reschedule_ipi(cpu);
+}
+
 pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
     if info.cpu_start != CpuStartMethod::Psci {
         return;

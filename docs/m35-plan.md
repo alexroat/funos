@@ -27,9 +27,9 @@ kernel lock; `-smp 1` still passes.
   global thread table + per-CPU run queues/current threads, owner-CPU pinning,
   AP idle threads, pinned AP workers, and scheduler locking documented. See
   ADR-0028.
-- **M3.5c3 Reschedule IPI and idle-target wakeup (next):** GIC SGI/reschedule
-  IPI, pending-IPI dispatch, cross-core wakeup latency reduction, and
-  `-smp 1/2/4` scheduler/user stress.
+- **M3.5c3 Reschedule IPI and idle-target wakeup (complete 2026-12-17):**
+  GIC SGI reschedule IPI, pending-IPI coalescing, remote create/wake kicks,
+  boot/AP IRQ classification, and exact IPI-count evidence. See ADR-0029.
 - **M3.5d x86_64 AP bring-up:** INIT/SIPI, LAPIC timer/IPI, per-CPU state.
 - **M3.5e arm32/x86_32 AP bring-up and per-CPU timer/scheduler.**
 - **M3.5f Cross-core TLB shootdown, IPC/wakeup migration, and concurrency
@@ -56,3 +56,7 @@ kernel lock; `-smp 1` still passes.
   workers run on CPU1..N; `make smp-sched-smoke` requires `sched worker` and
   `funos: smp sched ok` with 2/4 vCPUs. Host tests cover per-CPU scheduling.
   `make ci` passed in 81 s with 94 host tests.
+- M3.5c3: GIC SGI 0 carries reschedule IPIs; remote thread creation/wakeup posts
+  a pending bit and kicks an idle target. `make smp-sched-smoke` additionally
+  requires exact `funos: smp ipi=1` / `=3` markers. `make ci` passed in 63 s
+  with 94 host tests.

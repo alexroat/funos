@@ -334,12 +334,13 @@ $(SMP_SCHED_SMOKE_RUN_TARGETS): smp-sched-smoke-%: smp-sched-smoke-build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-sched-smoke \
 	        --smoke --smp 2 --timeout 15 \
 	        --expect "funos: smp sched starting" --expect "funos: cpu 1 sched worker" \
-	        --expect "funos: smp sched ok" --expect "funos: cpu 1 timer ok" \
-	        --expect "funos: smp online=2"
+	        --expect "funos: smp sched ok" --expect "funos: smp ipi=1" \
+	        --expect "funos: cpu 1 timer ok" --expect "funos: smp online=2"
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-sched-smoke \
 	        --smoke --smp 4 --timeout 15 \
 	        --expect "funos: cpu 3 sched worker" --expect "funos: smp sched ok" \
-	        --expect "funos: cpu 3 timer ok" --expect "funos: smp online=4"
+	        --expect "funos: smp ipi=3" --expect "funos: cpu 3 timer ok" \
+	        --expect "funos: smp online=4"
 
 
 ap-smoke: ap-smoke-arm64

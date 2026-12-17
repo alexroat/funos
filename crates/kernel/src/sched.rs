@@ -28,6 +28,12 @@ fn current_cpu() -> usize {
     crate::percpu::current_index().unwrap_or(0)
 }
 
+fn kick_cpu(cpu: usize) {
+    if cpu != current_cpu() && crate::percpu::is_online(cpu) {
+        let _ = crate::smp::send_reschedule_ipi(cpu);
+    }
+}
+
 /// Release the kernel-owned resources of a reclaimed thread after it has been
 /// switched out: its kernel stack and, for a user thread, its private user
 /// address space. The thread must not be the current thread when this runs.
@@ -95,6 +101,8 @@ pub fn create_thread_on(
         scheduler.mark_dead(id);
         return None;
     }
+    drop(scheduler);
+    kick_cpu(cpu);
     Some(id)
 }
 
@@ -170,6 +178,8 @@ pub fn create_user_thread_for_process_on(
         scheduler.mark_dead(id);
         return None;
     }
+    drop(scheduler);
+    kick_cpu(cpu);
     Some(id)
 }
 
@@ -223,7 +233,18 @@ pub fn current_thread() -> Option<ThreadId> {
 /// timer tick. Kernel object paths call this while IRQ-disabled.
 #[cfg(feature = "task-smoke")]
 pub fn wake_thread(id: ThreadId) -> bool {
-    SCHEDULER.lock().wake(id)
+    let target = {
+        let mut scheduler = SCHEDULER.lock();
+        let target = scheduler.cpu(id);
+        if !scheduler.wake(id) {
+            return false;
+        }
+        target
+    };
+    if let Some(cpu) = target {
+        kick_cpu(cpu);
+    }
+    true
 }
 
 /// Block the current thread on the executing CPU and switch to the next
@@ -386,14 +407,25 @@ pub fn on_timer(context: usize) -> usize {
 /// Timer preemption hook for a specific CPU. `context` is the address of that
 /// CPU's current thread trap frame. Returns the trap frame to resume.
 pub fn on_timer_cpu(cpu: usize, context: usize) -> usize {
+    switch_cpu(cpu, context, true)
+}
+
+/// Reschedule IPI hook: switch without advancing the timer tick.
+pub fn reschedule_cpu(cpu: usize, context: usize) -> usize {
+    switch_cpu(cpu, context, false)
+}
+
+fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {
     let (next_context, released) = {
         let mut scheduler = SCHEDULER.lock();
         let released = scheduler.reclaim_one_dead();
-        scheduler.tick(cpu);
-        #[cfg(feature = "task-tlb-smoke")]
-        if let Some(current) = scheduler.current(cpu) {
-            if let Some(root) = scheduler.address_space(current) {
-                crate::tlb_test::after_tick(root);
+        if count_tick {
+            scheduler.tick(cpu);
+            #[cfg(feature = "task-tlb-smoke")]
+            if let Some(current) = scheduler.current(cpu) {
+                if let Some(root) = scheduler.address_space(current) {
+                    crate::tlb_test::after_tick(root);
+                }
             }
         }
         let next = match scheduler.preempt(cpu, context) {
@@ -526,6 +558,10 @@ extern "C" fn smp_waiter(_arg: usize) {
         core::hint::spin_loop();
     }
     crate::console::print(format_args!("funos: smp sched ok\n"));
+    crate::console::print(format_args!(
+        "funos: smp ipi={}\n",
+        crate::smp::reschedule_ipi_count()
+    ));
 }
 
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]

@@ -3,10 +3,13 @@
 
 use core::arch::asm;
 
-const TIMER_IRQ: u32 = 30;
+pub const TIMER_IRQ: u32 = 30;
+pub const RESCHEDULE_SGI: u32 = 0;
 const GIC_SPURIOUS: u32 = 1023;
 
 const GICD_CTLR: u64 = 0x0000;
+#[cfg(feature = "sched-smoke")]
+const GICD_SGIR: u64 = 0x0f00;
 const GICD_ISENABLER0: u64 = 0x0100;
 const GICD_IGROUPR0: u64 = 0x0080;
 const GICD_IPRIORITYR: u64 = 0x0400;
@@ -47,7 +50,11 @@ pub fn init_distributor() {
 pub fn init_local_ppi() {
     write32(GICD_BASE + GICD_IGROUPR0, 0);
     write8(GICD_BASE + GICD_IPRIORITYR + TIMER_IRQ as u64, 0x80);
-    write32(GICD_BASE + GICD_ISENABLER0, 1 << TIMER_IRQ);
+    write8(GICD_BASE + GICD_IPRIORITYR + RESCHEDULE_SGI as u64, 0x80);
+    write32(
+        GICD_BASE + GICD_ISENABLER0,
+        (1 << TIMER_IRQ) | (1 << RESCHEDULE_SGI),
+    );
 }
 
 /// Enable this CPU's banked GICv2 CPU interface.
@@ -110,17 +117,34 @@ pub fn start_local_timer() {
     }
 }
 
-/// Acknowledge the current GIC interrupt and rearm the local timer.
-/// Returns true only when the acknowledged interrupt was the timer PPI.
-pub fn handle_timer_irq() -> bool {
+/// Acknowledge the current GIC interrupt, returning its ID. Spurious reads
+/// are returned without an EOI write.
+pub fn acknowledge_irq() -> u32 {
     let intid = read32(GICC_BASE + GICC_IAR);
     if intid == GIC_SPURIOUS {
-        return false;
+        return intid;
     }
     write32(GICC_BASE + GICC_EOIR, intid);
-    if intid != TIMER_IRQ {
-        return false;
-    }
+    intid
+}
+
+/// Rearm this CPU's local timer after acknowledging its PPI.
+pub fn rearm_local_timer() {
     timer_rearm();
-    true
+}
+
+/// Send a reschedule SGI to one CPU. SGIs are Group 0 and use the CPU
+/// interface ID equal to the BootInfo CPU index on QEMU virt.
+#[cfg(feature = "sched-smoke")]
+pub fn send_reschedule_ipi(target_cpu: usize) {
+    if target_cpu >= funos_abi::MAX_CPUS {
+        return;
+    }
+    let target = (1u32 << target_cpu) << 16;
+    write32(GICD_BASE + GICD_SGIR, target | RESCHEDULE_SGI);
+    // SAFETY: ensure the distributor write is visible before the caller
+    // continues; the target CPU's interrupt controller observes the SGI.
+    unsafe {
+        asm!("dsb ishst", options(nostack, preserves_flags));
+    }
 }

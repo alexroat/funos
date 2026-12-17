@@ -11,13 +11,14 @@ memory, blocking waits, initrd/static ELF loading, spawn/exec/wait, a minimal
 native runtime, a separate user-space console service, and a native serial
 shell. **M3.5 SMP gate is in progress**: M3.5a (CPU topology discovery and the
 2/4-vCPU QEMU matrix), M3.5b (per-CPU online state and arm64 PSCI AP bring-up),
-M3.5c1 (per-CPU timer/GIC and AP IRQ foundation), and M3.5c2 (per-CPU
-scheduler and current-thread state) are complete. On arm64, CPU1..3 execute the
-kernel trampoline, enable the shared kernel mapping, configure their banked
-GICv2 timer PPI, take local timer interrupts, run their own scheduler/run
-queues, and execute pinned worker threads. Reschedule IPIs, x86/arm32 AP
-bring-up, cross-core TLB shootdown, concurrency hardening, and SMP stress
-remain M3.5c3-M3.5g. M4a is blocked until the gate is green.
+M3.5c1 (per-CPU timer/GIC and AP IRQ foundation), M3.5c2 (per-CPU scheduler and
+current-thread state), and M3.5c3 (reschedule IPI and idle-target wakeup) are
+complete. On arm64, CPU1..3 execute the kernel trampoline, enable the shared
+kernel mapping, configure their banked GICv2 timer PPI, take local timer
+interrupts, run their own scheduler/run queues, execute pinned worker threads,
+and receive GIC SGI reschedule IPIs. x86/arm32 AP bring-up, cross-core TLB
+shootdown, concurrency hardening, and SMP stress remain M3.5d-M3.5g. M4a is
+blocked until the gate is green.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -109,6 +110,22 @@ is green.
 - Locking: the whole scheduler is still under one global `IrqLock` in this
   increment. Per-CPU state and AP execution are real, but decisions serialize
   across CPUs; the thread-table/runqueue lock split and reschedule IPI are open.
+
+## M3.5c3: reschedule IPI and idle-target wakeup (complete 2026-12-17)
+
+- GICv2 SGI 0 is the reschedule IPI. Each CPU enables the SGI in its banked
+  PPI/SGI setup; `GICD_SGIR` targets the CPU interface ID matching the BootInfo
+  CPU index.
+- The existing per-CPU pending-IPI router coalesces requests. Remote
+  `create_thread_on`, user-thread creation, and `wake_thread` kick an idle
+  target after releasing the scheduler lock; self-kicks are skipped.
+- Boot-CPU and AP IRQ entries classify timer PPIs and reschedule SGIs. A
+  reschedule SGI runs `sched::reschedule_cpu` without advancing the timer tick.
+- `make smp-sched-smoke` now requires exact `funos: smp ipi=1` (2 vCPUs) and
+  `funos: smp ipi=3` (4 vCPUs) markers, proving real SGI delivery.
+- The scheduler is still serialized by one global `IrqLock`; the lock split,
+  AP-to-boot IPI exercise, TLB/function-call IPIs, and x86/arm32 AP bring-up
+  remain.
 
 ## M3.0: native ABI and capability-table model (complete 2026-12-17)
 
@@ -677,12 +694,12 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 81 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 94 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, arm64 `smp-sched-smoke`, `ap-smoke`/`ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 63 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 94 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, arm64 `smp-sched-smoke`, `ap-smoke`/`ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | arm64 CPU1..3 execute the PSCI trampoline, print `funos: cpu N online` and `funos: cpu N timer ok`, and the boot CPU prints `funos: smp online=2/4 boot=0` and `funos: smp ap_timers=1/3` |
 | `make ap-init-smoke` | arm64 initrd/console/shell run with two vCPUs while CPU1 is online and taking timer interrupts; all init/shell markers still pass |
-| `make smp-sched-smoke` | arm64 APs run pinned workers on CPU1..N and CPU0's waiter prints `funos: smp sched ok` with `-smp 2` and `-smp 4` |
+| `make smp-sched-smoke` | arm64 APs run pinned workers on CPU1..N and CPU0's waiter prints `funos: smp sched ok` with exact `funos: smp ipi=1/3` markers with `-smp 2` and `-smp 4` |
 | `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
 | `make size-check` | 28,996 / 33,328 / 98,628 / 94,704 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
@@ -887,3 +904,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-17: M3.5b per-CPU online state and arm64 PSCI AP bring-up: online bitmask/boot index, secondary stacks and trampoline, HVC CPU_ON, shared-root MMU enable, online markers, and AP-init integration. `make ci` passed in 77 s with 90 host tests.
 - 2026-12-17: M3.5c1 per-CPU timer/GIC and AP IRQ foundation: shared timer module, banked PPI setup, AP vectors/IRQ frame, per-CPU tick state, and AP timer markers. `make ci` passed in 63 s with 90 host tests.
 - 2026-12-17: M3.5c2 per-CPU scheduler/current-thread state: global thread table + per-CPU run queues, owner-CPU pinning, AP idle threads, pinned AP workers, and `smp-sched-smoke`. Host tests increased to 94; `make ci` passed in 81 s.
+- 2026-12-17: M3.5c3 reschedule IPI: GIC SGI transport, pending-IPI routing, remote create/wake kicks, boot/AP IRQ classification, and exact IPI-count markers. `make ci` passed in 63 s with 94 host tests.
