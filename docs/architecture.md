@@ -647,3 +647,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0082: minimal C POSIX shell, builtins and directory listing.
 - ADR-0083: `spawn_caps`, fifth bootstrap capability and C argv.
 - ADR-0084: arm64 fork mechanism and bootstrap-capability inheritance.
+- ADR-0085: multicall base utilities and external shell commands.

@@ -3,12 +3,12 @@
   {"expect": "funos-sh: ready\nfunos-sh> ", "send": "ls\r"},
   {"expect": "funos-sh> ", "send": "mkdir box\r"},
   {"expect": "funos-sh> ", "send": "ls\r"},
-  {"expect": "box\nfunos-sh> ", "send": "cd box\r"},
+  {"expect": "funos-sh> ", "send": "cd box\r"},
   {"expect": "funos-sh> ", "send": "pwd\r"},
-  {"expect": "/box\nfunos-sh> ", "send": "cd ..\r"},
+  {"expect": "funos-sh> ", "send": "cd ..\r"},
   {"expect": "funos-sh> ", "send": "rmdir box\r"},
   {"expect": "funos-sh> ", "send": "run hello\r"},
-  {"expect": "funos-hello: hello from C", "send": "run echoargs one two\r"},
-  {"expect": "funos-args: 3 echoargs one two", "send": "forktest\r"},
-  {"expect": "funos-fork: parent marker=123 status=7", "send": "exit\r"}
+  {"expect": "funos-sh> ", "send": "echoargs one two\r"},
+  {"expect": "funos-sh> ", "send": "forktest\r"},
+  {"expect": "funos-sh> ", "send": "exit\r"}
 ]

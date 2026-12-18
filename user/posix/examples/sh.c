@@ -49,89 +49,73 @@ static int append_argument(char *buffer, size_t *length, size_t capacity,
     return 1;
 }
 
-static int run_builtin(const char *name, const char *arguments) {
-    if (strcmp(name, "echo") == 0) {
-        print_text(arguments);
-        print_text("\n");
-        return 0;
-    }
-    if (strcmp(name, "pwd") == 0) {
-        char cwd[64];
-        if (getcwd(cwd, sizeof(cwd)) == 0) {
-            command_error("pwd");
-            return 1;
+static int append_tokens(char *buffer, size_t *length, size_t capacity, char *text) {
+    while (*text != 0) {
+        while (*text == ' ') {
+            text++;
         }
-        print_text(cwd);
-        print_text("\n");
-        return 0;
+        if (*text == 0) {
+            break;
+        }
+        char *token = text;
+        while (*text != 0 && *text != ' ') {
+            text++;
+        }
+        if (!append_argument(buffer, length, capacity, token, (size_t)(text - token))) {
+            return 0;
+        }
     }
+    return 1;
+}
+
+static long spawn_with_argv(const char *image, const char *stream, size_t length) {
+    if (length == 0 || length > 7 * 52) {
+        return -1;
+    }
+    long argv_handle = funos_setup_argv(stream, (unsigned long)length);
+    if (argv_handle < 0) {
+        return -1;
+    }
+    unsigned long caps[5] = {
+        FUNOS_CAP_OUTPUT,
+        FUNOS_CAP_INPUT,
+        FUNOS_CAP_POSIX_REQUEST,
+        FUNOS_CAP_POSIX_REPLY,
+        (unsigned long)argv_handle,
+    };
+    long handle = funos_spawn_caps(image, caps, 5);
+    if (handle < 0) {
+        funos_release(argv_handle);
+        return -1;
+    }
+    long status = funos_wait(handle);
+    funos_release(handle);
+    funos_release(argv_handle);
+    return status;
+}
+
+static void run_external(const char *command, char *arguments) {
+    char argv_stream[256];
+    size_t argv_length = 0;
+    int ok = append_argument(argv_stream, &argv_length, sizeof(argv_stream), "u", 1);
+    if (ok) {
+        ok = append_argument(argv_stream, &argv_length, sizeof(argv_stream),
+                             command, strlen(command));
+    }
+    if (ok) {
+        ok = append_tokens(argv_stream, &argv_length, sizeof(argv_stream), arguments);
+    }
+    if (!ok || spawn_with_argv("u", argv_stream, argv_length) < 0) {
+        command_error(command);
+    }
+}
+
+static int run_builtin(const char *name, const char *arguments) {
     if (strcmp(name, "cd") == 0) {
         if (arguments[0] == 0 || chdir(arguments) != 0) {
             command_error("cd");
             return 1;
         }
-        return 0;
-    }
-    if (strcmp(name, "mkdir") == 0) {
-        if (arguments[0] == 0 || mkdir(arguments, 0755) != 0) {
-            command_error("mkdir");
-            return 1;
-        }
-        return 0;
-    }
-    if (strcmp(name, "rmdir") == 0) {
-        if (arguments[0] == 0 || rmdir(arguments) != 0) {
-            command_error("rmdir");
-            return 1;
-        }
-        return 0;
-    }
-    if (strcmp(name, "rm") == 0) {
-        if (arguments[0] == 0 || unlink(arguments) != 0) {
-            command_error("rm");
-            return 1;
-        }
-        return 0;
-    }
-    if (strcmp(name, "cat") == 0) {
-        if (arguments[0] == 0) {
-            command_error("cat");
-            return 1;
-        }
-        int fd = open(arguments, O_RDONLY);
-        if (fd < 0) {
-            command_error("cat");
-            return 1;
-        }
-        char buffer[64];
-        for (;;) {
-            ssize_t length = read(fd, buffer, sizeof(buffer));
-            if (length < 0) {
-                close(fd);
-                command_error("cat");
-                return 1;
-            }
-            if (length == 0) {
-                break;
-            }
-            write(1, buffer, (size_t)length);
-        }
-        close(fd);
-        return 0;
-    }
-    if (strcmp(name, "ls") == 0) {
-        const char *path = arguments[0] == 0 ? "." : arguments;
-        DIR *directory = opendir(path);
-        if (directory == 0) {
-            command_error("ls");
-            return 1;
-        }
-        struct dirent *entry;
-        while ((entry = readdir(directory)) != 0) {
-            print_text(entry->d_name);
-            print_text("\n");
-        }
-        closedir(directory);
         return 0;
     }
     if (strcmp(name, "run") == 0) {
@@ -159,45 +143,18 @@ static int run_builtin(const char *name, const char *arguments) {
         size_t argv_length = 0;
         int ok = append_argument(argv_stream, &argv_length, sizeof(argv_stream),
                                  image, strlen(image));
-        while (ok) {
-            while (*rest == ' ') {
-                rest++;
-            }
-            if (*rest == 0) {
-                break;
-            }
-            char *token = rest;
-            while (*rest != 0 && *rest != ' ') {
-                rest++;
-            }
-            ok = append_argument(argv_stream, &argv_length, sizeof(argv_stream),
-                                 token, (size_t)(rest - token));
+        if (ok) {
+            ok = append_tokens(argv_stream, &argv_length, sizeof(argv_stream), rest);
         }
         if (!ok) {
             command_error("run");
             return 1;
         }
-        long argv_handle = funos_setup_argv(argv_stream, (unsigned long)argv_length);
-        if (argv_handle < 0) {
+        long status = spawn_with_argv(image, argv_stream, argv_length);
+        if (status < 0) {
             command_error("run");
             return 1;
         }
-        unsigned long caps[5] = {
-            FUNOS_CAP_OUTPUT,
-            FUNOS_CAP_INPUT,
-            FUNOS_CAP_POSIX_REQUEST,
-            FUNOS_CAP_POSIX_REPLY,
-            (unsigned long)argv_handle,
-        };
-        long handle = funos_spawn_caps(image, caps, 5);
-        if (handle < 0) {
-            funos_release(argv_handle);
-            command_error("run");
-            return 1;
-        }
-        long status = funos_wait(handle);
-        funos_release(handle);
-        funos_release(argv_handle);
         print_text("funos-sh: exit ");
         print_decimal(status);
         print_text("\n");
@@ -227,8 +184,7 @@ static int run_builtin(const char *name, const char *arguments) {
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
-    command_error(name);
-    return 1;
+    return -1;
 }
 
 static int shell_exit(const char *name) {
@@ -237,7 +193,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "funos-sh builtins: help echo pwd cd ls cat mkdir rmdir rm run forktest exit\n";
+        "funos-sh builtins: help cd run forktest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
     print_text("funos-sh: ready\n");
     char line[128];
     for (;;) {
@@ -275,6 +231,9 @@ int main(void) {
                 arguments++;
             }
         }
-        run_builtin(command, arguments);
+        int result = run_builtin(command, arguments);
+        if (result == -1) {
+            run_external(command, arguments);
+        }
     }
 }

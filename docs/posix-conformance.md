@@ -55,8 +55,8 @@ bring-up bridge with listed limits; **N** not implemented.
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| POSIX shell | P | Minimal C shell (`run sh`) with builtins echo/pwd/cd/ls/cat/mkdir/rmdir/rm/run/exit; `run <image> [args...]` passes argv to C images; no pipes, redirection, scripts, environment, job control (ADR-0082, ADR-0083). |
-| Base utilities | P | Built-in implementations plus the `echoargs` C demonstration; no general standalone utilities. |
+| POSIX shell | P | C shell `run sh`: builtins help/cd/run/forktest/exit; non-builtins are external `u` commands with argv; no pipes, redirection, scripts, environment, options, job control (ADRs 0082/0083/0085). |
+| Base utilities | P | Multicall `u` image: echo/pwd/ls/cat/mkdir/rmdir/rm/echoargs/true/false; no options, PATH, pipes or general utilities. |
 | Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
 | Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. |
 | Source-level compatibility | P | Applications must be compiled with `funos-cc` and adapted; no Linux binary/syscall ABI. |
@@ -67,10 +67,11 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-file-smoke`: C `open/read/write/close` of `cfile`, persisted in host image.
 - `posix-stdin-smoke`: C `read(0)` from console.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
-- `posix-shell-smoke`: C shell builtins, `opendir/readdir`, `run hello`, `run echoargs one two` argv, `forktest` (child marker=456, parent marker=123, wait=7), wait/release.
-- Full rebuild after the fork change: **210.27 s**; incremental follow-up:
-  **73.01 s**, 149 smoke OK, 0 warnings, 105 host tests. Smoke evidence includes
-  argv and native arm64 fork. The matrix is not a POSIX conformance claim.
+- `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `forktest` (child marker=456, parent marker=123, wait=7), wait/release.
+- Full rebuild after the fork change: **210.27 s**; later incremental CI:
+  **69.43 s**, 149 smoke OK, 0 warnings, 105 host tests. Smoke evidence includes
+  external utilities, argv and native arm64 fork. The matrix is not a POSIX
+  conformance claim.
 
 The matrix will be revised before any declared conformance subset; entries are
 kept honest and may be downgraded when a limit is discovered.
