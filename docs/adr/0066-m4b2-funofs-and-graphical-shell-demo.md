@@ -72,6 +72,7 @@ and no file commands.
 - The graphical shell is a full-screen 80x30 terminal with an 8x16 font and
   scrollback, not a desktop environment, window manager or GUI toolkit.
 - The current board target remains Orange Pi Zero 3 / H618 64-bit. Network
-  (M4c), audio and H618 U-Boot/SPL/DTB/physical drivers are not implemented.
+  (M4c) began later with M4c.1 virtio-net ARP/ICMP (ADR-0067); DHCP/TCP/HTTP,
+  audio and H618 U-Boot/SPL/DTB/physical drivers are not implemented.
 - The interactive demo target is `make m4b-fs-demo`; it uses
   `out/arm64/fs-demo.img` and opens a QEMU window with the graphical shell.

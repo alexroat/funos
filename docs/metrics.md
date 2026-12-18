@@ -991,6 +991,21 @@ Observed markers (QEMU/TCG, one vCPU):
   (ADR-0063); QEMU arm64 virt is the pre-hardware path because QEMU has no H618
   model. H3 QEMU remains an arm32 board-like test.
 
+## M4c.1 virtio-net ARP/ICMP evidence (2026-12-18)
+
+- QEMU arm64 `virt` with user-mode networking (`-netdev user,id=funosnet
+  -device virtio-net-device,netdev=funosnet`): the init-spawned `net` service
+  reads MAC `52:54:00:12:34:56`, configures RX/TX queues, receives an ARP reply
+  from gateway MAC `52:55:0a:00:02:02`, and completes an ICMP echo request/reply
+  (`funos-net: arp ok`, `funos-net: icmp ok`, `funos-net: io ok`).
+- `make m4c-net-smoke` passes. Final `make ci`: exit 0 in 58.8 s (incremental),
+  0 warnings, 105 host tests, 141 smoke OK results including the new net smoke.
+- Limits: self-test only, no network API consumer, DHCP, DNS, UDP, TCP, HTTP,
+  IPv6 or socket layer; x86_64 net has transport support but no smoke; H618
+  GMAC/Ethernet and board clocks/PHY are not implemented.
+- Target note: current board target remains Orange Pi Zero 3 / H618 64-bit;
+  QEMU arm64 virt is the pre-hardware path; H3 remains an arm32 board-like test.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

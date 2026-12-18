@@ -147,8 +147,9 @@ impl Mmio {
     }
 
     /// Reset and negotiate the modern transport. Only `VIRTIO_F_VERSION_1`
-    /// is accepted; callers do not need device-specific feature bits.
-    pub fn initialize(&self, expected_device: u32) -> Result<()> {
+    /// and the requested low feature bits are accepted; requested bits the
+    /// device does not offer are ignored.
+    pub fn initialize_with_features(&self, expected_device: u32, features_low: u32) -> Result<()> {
         if self.magic() != MMIO_MAGIC {
             return Err(Error::BadMagic);
         }
@@ -164,7 +165,8 @@ impl Mmio {
         if features_high & VIRTIO_F_VERSION_1_HIGH_BIT == 0 {
             return Err(Error::Features);
         }
-        self.driver_features(0, 0);
+        let available_low = self.device_features(0);
+        self.driver_features(0, features_low & available_low);
         self.driver_features(1, VIRTIO_F_VERSION_1_HIGH_BIT);
         self.add_status(STATUS_FEATURES_OK);
         if self.status() & STATUS_FEATURES_OK == 0 {
@@ -323,7 +325,7 @@ impl Pci {
     }
 
     #[inline(never)]
-    fn initialize(&self) -> Result<()> {
+    fn initialize_with_features(&self, features_low: u32) -> Result<()> {
         self.reset();
         self.write8(
             PCI_COMMON_DEVICE_STATUS,
@@ -333,8 +335,10 @@ impl Pci {
         if self.read32(PCI_COMMON_DEVICE_FEATURE) & VIRTIO_F_VERSION_1_HIGH_BIT == 0 {
             return Err(Error::Features);
         }
+        self.write32(PCI_COMMON_DEVICE_FEATURE_SELECT, 0);
+        let available_low = self.read32(PCI_COMMON_DEVICE_FEATURE);
         self.write32(PCI_COMMON_GUEST_FEATURE_SELECT, 0);
-        self.write32(PCI_COMMON_GUEST_FEATURE, 0);
+        self.write32(PCI_COMMON_GUEST_FEATURE, features_low & available_low);
         self.write32(PCI_COMMON_GUEST_FEATURE_SELECT, 1);
         self.write32(PCI_COMMON_GUEST_FEATURE, VIRTIO_F_VERSION_1_HIGH_BIT);
         let status = self.read8(PCI_COMMON_DEVICE_STATUS) | STATUS_FEATURES_OK as u8;
@@ -422,17 +426,29 @@ pub enum Transport {
 
 impl Transport {
     pub fn mmio(base: u64, expected_device: u32) -> Result<Transport> {
+        Self::mmio_features(base, expected_device, 0)
+    }
+
+    pub fn mmio_features(base: u64, expected_device: u32, features_low: u32) -> Result<Transport> {
         let mmio = Mmio::new(base);
-        mmio.initialize(expected_device)?;
+        mmio.initialize_with_features(expected_device, features_low)?;
         Ok(Transport::Mmio(mmio))
     }
 
     pub fn pci(config: &PciConfig, expected_device: u32) -> Result<Transport> {
+        Self::pci_features(config, expected_device, 0)
+    }
+
+    pub fn pci_features(
+        config: &PciConfig,
+        expected_device: u32,
+        features_low: u32,
+    ) -> Result<Transport> {
         if config.device_id != expected_device {
             return Err(Error::BadDevice);
         }
         let pci = Pci::from_config(config);
-        pci.initialize()?;
+        pci.initialize_with_features(features_low)?;
         Ok(Transport::Pci(pci))
     }
 
@@ -604,12 +620,7 @@ impl VirtQueue {
         second_writable: bool,
         third_writable: bool,
     ) -> bool {
-        if self.in_flight
-            || self.qnum < 3
-            || first.len == 0
-            || second.len == 0
-            || third.len == 0
-        {
+        if self.in_flight || self.qnum < 3 || first.len == 0 || second.len == 0 || third.len == 0 {
             return false;
         }
         let second_flags = DESC_F_NEXT | if second_writable { DESC_F_WRITE } else { 0 };

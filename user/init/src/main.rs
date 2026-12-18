@@ -31,6 +31,7 @@ static NOTIFICATION_FAILED: &[u8] = b"funos-init: notification wait failed\n";
 static DEVICE_GPU_FOUND: &[u8] = b"funos-init: gpu device found\n";
 static DEVICE_INPUT_FOUND: &[u8] = b"funos-init: input device found\n";
 static DEVICE_BLOCK_FOUND: &[u8] = b"funos-init: block device found\n";
+static DEVICE_NET_FOUND: &[u8] = b"funos-init: net device found\n";
 static DEVICE_PROBE_DONE: &[u8] = b"funos-init: device probe done\n";
 static DEVICE_PROBE_FAILED: &[u8] = b"funos-init: device probe failed\n";
 static DMA_BUFFER_OK: &[u8] = b"funos-init: dma buffer mapping ok\n";
@@ -51,6 +52,8 @@ static BLOCK_NAME: &[u8] = b"block";
 static BLOCK_STARTED: &[u8] = b"funos-init: block started\n";
 static FS_NAME: &[u8] = b"fs";
 static FS_STARTED: &[u8] = b"funos-init: filesystem started\n";
+static NET_NAME: &[u8] = b"net";
+static NET_STARTED: &[u8] = b"funos-init: net started\n";
 static INPUT_NAME: &[u8] = b"input";
 static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
 static TERMINAL_NAME: &[u8] = b"terminal";
@@ -108,6 +111,7 @@ struct Devices {
     gpu: u32,
     input: u32,
     block: u32,
+    net: u32,
 }
 
 fn probe_devices() -> Option<Devices> {
@@ -156,6 +160,7 @@ fn probe_devices() -> Option<Devices> {
     let mut gpu = 0u32;
     let mut input = 0u32;
     let mut block = 0u32;
+    let mut net = 0u32;
     let mut probed = false;
     let mut irq_tested = false;
     let mut index = 0u32;
@@ -241,6 +246,9 @@ fn probe_devices() -> Option<Devices> {
         } else if id == 2 {
             block = handle;
             let _ = rt::write(DEVICE_BLOCK_FOUND);
+        } else if id == 1 {
+            net = handle;
+            let _ = rt::write(DEVICE_NET_FOUND);
         } else {
             let _ = rt::cap_revoke(handle);
         }
@@ -267,7 +275,12 @@ fn probe_devices() -> Option<Devices> {
         let _ = rt::write(DEVICE_IRQ_OK);
     }
     let _ = rt::write(DEVICE_PROBE_DONE);
-    Some(Devices { gpu, input, block })
+    Some(Devices {
+        gpu,
+        input,
+        block,
+        net,
+    })
 }
 
 fn test_buffers() -> bool {
@@ -566,6 +579,22 @@ pub extern "C" fn _start() -> ! {
     } else {
         0
     };
+    let mut net_control = 0u32;
+    let _net_service = if devices.net != 0 {
+        net_control = match rt::endpoint_create() {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(SPAWN_FAILED);
+                rt::exit(2);
+            }
+        };
+        let handle = spawn_required(NET_NAME, devices.net, net_control);
+        let _ = rt::write(NET_STARTED);
+        let _ = rt::cap_revoke(devices.net);
+        handle
+    } else {
+        0
+    };
     let mut display_control = 0u32;
     let _display = if devices.gpu != 0 {
         display_control = match rt::endpoint_create() {
@@ -618,6 +647,8 @@ pub extern "C" fn _start() -> ! {
             _input_service,
             _block_service,
             _filesystem_service,
+            _net_service,
+            net_control,
             block_request,
             block_reply,
             fs_request,

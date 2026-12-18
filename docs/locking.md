@@ -169,6 +169,12 @@ installation and adds no new lock ordering. The kernel's existing
 OBJECTS/CAPS/DEVICE_IRQS locks are unchanged. The current H618 target path is
 QEMU arm64 virt; H3 remains an arm32 board-like test.
 
+The M4c.1 net service adds no kernel lock. Init uses the existing device
+manager/Device capability path; virtio-net RX/TX queue handling, ARP and ICMP
+run entirely in the user-space service. The transport feature-negotiation
+helpers do not touch kernel locking. The QEMU user-mode NIC is a test harness,
+not a board driver.
+
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
 reference from the sender's capability table into the endpoint queue; receiving
@@ -213,12 +219,14 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 231.1 s (full rebuild), 0 warnings, 105 host tests, four
-  baseline kernel builds plus the arm32 H3 target, and the full smoke/SMP
-  matrix including QMP display/input/terminal/scrollback visual tests on arm64
-  and x86_64, the M4b block self-test, and the M4b.2 visual filesystem
-  save/cat/ls + reboot persistence test. The reopened M3.5 gate is closed by
+- `make ci`: exit 0 in 58.8 s (incremental; full M4b.2 rebuild was 231.1 s),
+  0 warnings, 105 host tests, four baseline kernel builds plus the arm32 H3
+  target, and the full smoke/SMP matrix including QMP
+  display/input/terminal/scrollback visual tests on arm64 and x86_64, the M4b
+  block self-test, the M4b.2 visual filesystem save/cat/ls + reboot persistence
+  test, and M4c.1 virtio-net ARP/ICMP. The reopened M3.5 gate is closed by
   ADR-0046. M4a is accepted by ADR-0057; post-acceptance remediation is
   ADR-0058..0061; H3 QEMU serial boot is ADR-0062; current H618 target and
   QEMU-first path are ADR-0063; M4b.1 block probe is ADR-0064; four-cap
-  unidirectional channels are ADR-0065; M4b.2 filesystem is ADR-0066.
+  unidirectional channels are ADR-0065; M4b.2 filesystem is ADR-0066; M4c.1
+network is ADR-0067.

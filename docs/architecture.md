@@ -258,8 +258,10 @@ the block Device to a block service, the block service serves sector I/O over
 separate request/reply endpoints, and a separate filesystem service mounts a
 persistent FUNOFS v1 format; the graphical terminal shell gets output, input,
 fs-request and fs-reply as its four bootstrap capabilities and exposes
-`ls`/`cat`/`save`/`rm` (ADR-0064..0066). Request/reply channels and the shared
-page capability are described in ADR-0065. A handle-based file API, network,
+`ls`/`cat`/`save`/`rm` (ADR-0064..0066). A separate net service owns virtio-net
+and has completed ARP/ICMP over QEMU user-mode networking (ADR-0067).
+Request/reply channels and the shared page capability are described in
+ADR-0065. A handle-based file API, network,
 audio, H618 U-Boot/SPL/DTB and physical drivers remain. The arm32 H3/Orange Pi
 PC QEMU machine remains a completed board-like test (ADR-0062).
 
@@ -273,6 +275,7 @@ init
  ├─ display: Device, display-control
  ├─ input:   Device, input-events
  ├─ terminal: input-events, display-control, fs-request, fs-reply
+ ├─ net:      Device, control (M4c.1 ARP/ICMP self-test so far)
  └─ shell:  console/terminal output, input, fs-request, fs-reply
 ```
 
@@ -605,3 +608,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0064: M4b.1 virtio-blk block-service probe.
 - ADR-0065: four bootstrap capabilities and unidirectional service channels.
 - ADR-0066: M4b.2 FUNOFS persistent filesystem and graphical shell.
+- ADR-0067: M4c.1 virtio-net service with ARP/ICMP.

@@ -91,6 +91,7 @@ def qemu_command(
     qmp_socket=None,
     gpu_only=False,
     block=None,
+    net=False,
 ):
     info = TARGETS[target]
     extra = []
@@ -128,6 +129,23 @@ def qemu_command(
             ]
         else:
             raise ValueError("--block is supported for arm64 and x86_64 only")
+    if net:
+        if target == "arm64":
+            extra += [
+                "-netdev",
+                "user,id=funosnet",
+                "-device",
+                "virtio-net-device,netdev=funosnet",
+            ]
+        elif target == "x86_64":
+            extra += [
+                "-netdev",
+                "user,id=funosnet",
+                "-device",
+                "virtio-net-pci,netdev=funosnet",
+            ]
+        else:
+            raise ValueError("--net is supported for arm64 and x86_64 only")
     if qmp_socket:
         extra += ["-qmp", "unix:{},server=on,wait=off".format(qmp_socket)]
     if initrd:
@@ -464,6 +482,7 @@ def run_checked(
     expect_screen=None,
     gpu_only=False,
     block=None,
+    net=False,
 ):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
@@ -485,7 +504,7 @@ def run_checked(
         qmp_socket = os.path.join(qmp_dir, "qmp.sock")
     try:
         command = qemu_command(
-            target, kernel, initrd, smp, visual, qmp_socket, gpu_only, block
+            target, kernel, initrd, smp, visual, qmp_socket, gpu_only, block, net
         )
     except ValueError as error:
         if qmp_dir:
@@ -688,6 +707,11 @@ def main():
         help="attach a raw virtio-blk disk image (arm64/x86_64)",
     )
     parser.add_argument(
+        "--net",
+        action="store_true",
+        help="attach a QEMU user-mode virtio-net NIC (arm64/x86_64)",
+    )
+    parser.add_argument(
         "--qmp-screendump",
         help="capture a QMP screendump to this path after markers succeed",
     )
@@ -757,6 +781,7 @@ def main():
             visual=args.visual,
             gpu_only=args.gpu_only,
             block=args.block,
+            net=args.net,
             initrd=args.initrd,
         )
         os.execvp(command[0], command)
@@ -840,6 +865,7 @@ def main():
         expect_screen,
         args.gpu_only,
         args.block,
+        args.net,
     )
 
     if args.metrics_file:
@@ -858,6 +884,7 @@ def main():
                         visual=args.visual,
                         gpu_only=args.gpu_only,
                         block=args.block,
+                        net=args.net,
                     )
                 ),
             ),
