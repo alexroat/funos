@@ -1,18 +1,18 @@
 [workspace]
 
 [package]
-name = "funos-input-service"
+name = "capax-input-service"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
 [[bin]]
-name = "funos-input-service"
+name = "capax-input-service"
 path = "src/main.rs"
 
 [dependencies]
-funos-runtime = { path = "../runtime" }
-funos-virtio = { path = "../virtio" }
+capax-runtime = { path = "../runtime" }
+capax-virtio = { path = "../virtio" }
 
 [profile.release]
 opt-level = "s"

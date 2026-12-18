@@ -80,11 +80,11 @@ NET_IMAGE_ARM64 := out/arm64/net.elf
 AUDIO_IMAGE_ARM64 := out/arm64/audio.elf
 AUDIO_BACKEND ?= coreaudio
 H618_DIR := out/h618
-H618_KERNEL_ELF := $(H618_DIR)/funos.elf
-H618_KERNEL_BIN := $(H618_DIR)/funos.bin
+H618_KERNEL_ELF := $(H618_DIR)/capax.elf
+H618_KERNEL_BIN := $(H618_DIR)/capax.bin
 H618_SERIAL_DTB_DIR := $(H618_DIR)/serial-dtb
-H618_SERIAL_KERNEL_ELF := $(H618_DIR)/funos-init.elf
-H618_SERIAL_KERNEL_BIN := $(H618_DIR)/funos-init.bin
+H618_SERIAL_KERNEL_ELF := $(H618_DIR)/capax-init.elf
+H618_SERIAL_KERNEL_BIN := $(H618_DIR)/capax-init.bin
 H618_SERIAL_INITRD := $(H618_DIR)/initrd.img
 H618_SERIAL_BOOT_CMD := $(H618_DIR)/boot-serial.cmd
 H618_SERIAL_BOOT_SCR := $(H618_DIR)/boot-serial.scr
@@ -155,228 +155,228 @@ check-toolchain:
 	@sh tools/check-toolchain.sh
 
 # Build the offline rust-src + compiler_builtins sysroot once per target.
-target/sysroot/%-funos/.stamp: tools/build-sysroot.sh tools/check-toolchain.sh \
-                               targets/%-funos.json $(CB_SOURCES)
-	@sh tools/build-sysroot.sh $*-funos targets/$*-funos.json
+target/sysroot/%-capax/.stamp: tools/build-sysroot.sh tools/check-toolchain.sh \
+                               targets/%-capax.json $(CB_SOURCES)
+	@sh tools/build-sysroot.sh $*-capax targets/$*-capax.json
 	@touch $@
 
-$(BUILD_TARGETS): build-%: target/sysroot/%-funos/.stamp targets/%.ld
+$(BUILD_TARGETS): build-%: target/sysroot/%-capax/.stamp targets/%.ld
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target targets/$*-funos.json \
-	        -p funos-kernel --target-dir target/build/$*; \
-	    cp target/build/$*/$*-funos/release/funos-kernel out/$*/funos-kernel
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target targets/$*-capax.json \
+	        -p capax-kernel --target-dir target/build/$*; \
+	    cp target/build/$*/$*-capax/release/capax-kernel out/$*/capax-kernel
 
 # Test-only images that panic after the boot summary, used to exercise the
 # shared panic handler path.
-$(PANIC_TARGETS): panic-%: target/sysroot/%-funos/.stamp targets/%.ld
+$(PANIC_TARGETS): panic-%: target/sysroot/%-capax/.stamp targets/%.ld
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features panic-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-panic; \
-	    cp target/build/$*-panic/$*-funos/release/funos-kernel out/$*/funos-kernel-panic
+	    cp target/build/$*-panic/$*-capax/release/capax-kernel out/$*/capax-kernel-panic
 
 smoke: $(SMOKE_TARGETS)
 
 $(SMOKE_TARGETS): smoke-%: build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel --smoke
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel --smoke
 
 smoke-panic: $(SMOKE_PANIC_TARGETS)
 
 $(SMOKE_PANIC_TARGETS): smoke-panic-%: panic-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-panic --smoke-panic
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-panic --smoke-panic
 
 user-smoke: $(USER_SMOKE_RUN_TARGETS)
 
 $(USER_SMOKE_BUILD_TARGETS): user-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features user-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-user; \
-	    cp target/build/$*-user/$*-funos/release/funos-kernel out/$*/funos-kernel-user-smoke
+	    cp target/build/$*-user/$*-capax/release/capax-kernel out/$*/capax-kernel-user-smoke
 
 $(USER_SMOKE_RUN_TARGETS): user-smoke-%: user-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-user-smoke \
-	        --smoke --expect "funos: user guards=ok" \
-	        --expect "funos-user: hello" --expect "funos: user exit code=42"
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-user-smoke \
+	        --smoke --expect "capax: user guards=ok" \
+	        --expect "capax-user: hello" --expect "capax: user exit code=42"
 
 user-fault-smoke: $(USER_FAULT_SMOKE_RUN_TARGETS)
 
 $(USER_FAULT_SMOKE_BUILD_TARGETS): user-fault-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features user-fault-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-user-fault; \
-	    cp target/build/$*-user-fault/$*-funos/release/funos-kernel out/$*/funos-kernel-user-fault-smoke
+	    cp target/build/$*-user-fault/$*-capax/release/capax-kernel out/$*/capax-kernel-user-fault-smoke
 
 $(USER_FAULT_SMOKE_RUN_TARGETS): user-fault-smoke-%: user-fault-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-user-fault-smoke \
-	        --smoke --expect "funos: user guards=ok" \
-	        --expect "funos-user: about to fault" \
-	        --expect "funos: user exception" \
-	        --expect "funos: user write-protection fault" \
-	        --expect "funos: user fault handled"
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-user-fault-smoke \
+	        --smoke --expect "capax: user guards=ok" \
+	        --expect "capax-user: about to fault" \
+	        --expect "capax: user exception" \
+	        --expect "capax: user write-protection fault" \
+	        --expect "capax: user fault handled"
 
 sched-smoke: $(SCHED_SMOKE_RUN_TARGETS)
 
 $(SCHED_SMOKE_BUILD_TARGETS): sched-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features sched-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-sched; \
-	    cp target/build/$*-sched/$*-funos/release/funos-kernel out/$*/funos-kernel-sched-smoke
+	    cp target/build/$*-sched/$*-capax/release/capax-kernel out/$*/capax-kernel-sched-smoke
 
 $(SCHED_SMOKE_RUN_TARGETS): sched-smoke-%: sched-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-sched-smoke \
-	        --smoke --expect "funos: sched starting" \
-	        --expect "funos: sched worker=2" --expect "funos: sched preempt ok" \
-	        --expect "funos: sched idle" \
-	        --require-regex 'funos: sched idle ticks=[1-9][0-9]*'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-sched-smoke \
+	        --smoke --expect "capax: sched starting" \
+	        --expect "capax: sched worker=2" --expect "capax: sched preempt ok" \
+	        --expect "capax: sched idle" \
+	        --require-regex 'capax: sched idle ticks=[1-9][0-9]*'
 
 task-smoke: $(TASK_SMOKE_RUN_TARGETS)
 
 $(TASK_SMOKE_BUILD_TARGETS): task-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task; \
-	    cp target/build/$*-task/$*-funos/release/funos-kernel out/$*/funos-kernel-task-smoke
+	    cp target/build/$*-task/$*-capax/release/capax-kernel out/$*/capax-kernel-task-smoke
 
 $(TASK_SMOKE_RUN_TARGETS): task-smoke-%: task-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-smoke \
-	        --smoke --expect "funos: capability self-test ok" \
-	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: process self-test ok" \
-	        --expect "funos: shared-memory self-test ok" --expect "funos: task starting" \
-	        --expect "funos-user: hello" --expect "funos: task exit code=42" \
-	        --expect "funos: task idle" \
-	        --require-regex 'funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-smoke \
+	        --smoke --expect "capax: capability self-test ok" \
+	        --expect "capax: ipc self-test ok" --expect "capax: vm self-test ok" \
+	        --expect "capax: process self-test ok" \
+	        --expect "capax: shared-memory self-test ok" --expect "capax: task starting" \
+	        --expect "capax-user: hello" --expect "capax: task exit code=42" \
+	        --expect "capax: task idle" \
+	        --require-regex 'capax: task idle ticks=[0-9]+'
 
 task-fault-smoke: $(TASK_FAULT_SMOKE_RUN_TARGETS)
 
 $(TASK_FAULT_SMOKE_BUILD_TARGETS): task-fault-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-fault-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task-fault; \
-	    cp target/build/$*-task-fault/$*-funos/release/funos-kernel out/$*/funos-kernel-task-fault-smoke
+	    cp target/build/$*-task-fault/$*-capax/release/capax-kernel out/$*/capax-kernel-task-fault-smoke
 
 task-guard-smoke: $(TASK_GUARD_SMOKE_RUN_TARGETS)
 
 $(TASK_GUARD_SMOKE_BUILD_TARGETS): task-guard-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-guard-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task-guard; \
-	    cp target/build/$*-task-guard/$*-funos/release/funos-kernel out/$*/funos-kernel-task-guard-smoke
+	    cp target/build/$*-task-guard/$*-capax/release/capax-kernel out/$*/capax-kernel-task-guard-smoke
 
 $(TASK_GUARD_SMOKE_RUN_TARGETS): task-guard-smoke-%: task-guard-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-guard-smoke \
-	        --smoke --expect "funos: task starting" \
-	        --expect "funos-user: about to guard fault" \
-	        --expect "funos: user guard-page fault" \
-	        --expect "funos: task fault terminated" \
-	        --expect "funos: task idle" \
-	        --require-regex 'funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-guard-smoke \
+	        --smoke --expect "capax: task starting" \
+	        --expect "capax-user: about to guard fault" \
+	        --expect "capax: user guard-page fault" \
+	        --expect "capax: task fault terminated" \
+	        --expect "capax: task idle" \
+	        --require-regex 'capax: task idle ticks=[0-9]+'
 
 task-stress-smoke: $(TASK_STRESS_SMOKE_RUN_TARGETS)
 
 $(TASK_STRESS_SMOKE_BUILD_TARGETS): task-stress-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-stress-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task-stress; \
-	    cp target/build/$*-task-stress/$*-funos/release/funos-kernel out/$*/funos-kernel-task-stress-smoke
+	    cp target/build/$*-task-stress/$*-capax/release/capax-kernel out/$*/capax-kernel-task-stress-smoke
 
 $(TASK_STRESS_SMOKE_RUN_TARGETS): task-stress-smoke-%: task-stress-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-stress-smoke \
-	        --smoke --expect "funos: stress starting" \
-	        --expect "funos-user: about to guard fault" --expect "funos-user: hello" \
-	        --expect "funos: task idle" \
-	        --require-regex '(?s)(?:.*?funos-user: about to guard fault){4}' \
-	        --require-regex '(?s)(?:.*?funos: task fault terminated){4}' \
-	        --require-regex '(?s)(?:.*?funos-user: hello){4}' \
-	        --require-regex '(?s)(?:.*?funos: task exit code=42){4}' \
-	        --require-regex 'funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-stress-smoke \
+	        --smoke --expect "capax: stress starting" \
+	        --expect "capax-user: about to guard fault" --expect "capax-user: hello" \
+	        --expect "capax: task idle" \
+	        --require-regex '(?s)(?:.*?capax-user: about to guard fault){4}' \
+	        --require-regex '(?s)(?:.*?capax: task fault terminated){4}' \
+	        --require-regex '(?s)(?:.*?capax-user: hello){4}' \
+	        --require-regex '(?s)(?:.*?capax: task exit code=42){4}' \
+	        --require-regex 'capax: task idle ticks=[0-9]+'
 
 task-tlb-smoke: $(TASK_TLB_SMOKE_RUN_TARGETS)
 
 $(TASK_TLB_SMOKE_BUILD_TARGETS): task-tlb-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-tlb-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task-tlb; \
-	    cp target/build/$*-task-tlb/$*-funos/release/funos-kernel out/$*/funos-kernel-task-tlb-smoke
+	    cp target/build/$*-task-tlb/$*-capax/release/capax-kernel out/$*/capax-kernel-task-tlb-smoke
 
 $(TASK_TLB_SMOKE_RUN_TARGETS): task-tlb-smoke-%: task-tlb-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-tlb-smoke \
-	        --smoke --expect "funos: task tlb starting" \
-	        --expect "funos-user: timer loop" --expect "funos: tlb shootdown" \
-	        --expect "funos: tlb fault observed" \
-	        --expect "funos: task fault terminated" --expect "funos: task idle" \
-	        --require-regex '(?s)funos: tlb shootdown.*funos: tlb fault observed.*funos: task fault terminated.*funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-tlb-smoke \
+	        --smoke --expect "capax: task tlb starting" \
+	        --expect "capax-user: timer loop" --expect "capax: tlb shootdown" \
+	        --expect "capax: tlb fault observed" \
+	        --expect "capax: task fault terminated" --expect "capax: task idle" \
+	        --require-regex '(?s)capax: tlb shootdown.*capax: tlb fault observed.*capax: task fault terminated.*capax: task idle ticks=[0-9]+'
 
 task-ipc-smoke: $(TASK_IPC_SMOKE_RUN_TARGETS)
 
 $(TASK_IPC_SMOKE_BUILD_TARGETS): task-ipc-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-ipc-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task-ipc; \
-	    cp target/build/$*-task-ipc/$*-funos/release/funos-kernel out/$*/funos-kernel-task-ipc-smoke
+	    cp target/build/$*-task-ipc/$*-capax/release/capax-kernel out/$*/capax-kernel-task-ipc-smoke
 
 $(TASK_IPC_SMOKE_RUN_TARGETS): task-ipc-smoke-%: task-ipc-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-ipc-smoke \
-	        --smoke --expect "funos: capability self-test ok" \
-	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: process self-test ok" \
-	        --expect "funos: shared-memory self-test ok" --expect "funos: task starting" \
-	        --expect "funos-user: ipc ok" --expect "funos: task exit code=42" \
-	        --expect "funos: task idle" \
-	        --require-regex 'funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-ipc-smoke \
+	        --smoke --expect "capax: capability self-test ok" \
+	        --expect "capax: ipc self-test ok" --expect "capax: vm self-test ok" \
+	        --expect "capax: process self-test ok" \
+	        --expect "capax: shared-memory self-test ok" --expect "capax: task starting" \
+	        --expect "capax-user: ipc ok" --expect "capax: task exit code=42" \
+	        --expect "capax: task idle" \
+	        --require-regex 'capax: task idle ticks=[0-9]+'
 
 smp-smoke: $(SMP_SMOKE_RUN_TARGETS)
 
@@ -387,217 +387,217 @@ smp-user-smoke: $(SMP_USER_SMOKE_RUN_TARGETS)
 $(SMP_USER_SMOKE_BUILD_TARGETS): smp-user-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features smp-user-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-smp-user; \
-	    cp target/build/$*-smp-user/$*-funos/release/funos-kernel out/$*/funos-kernel-smp-user-smoke
+	    cp target/build/$*-smp-user/$*-capax/release/capax-kernel out/$*/capax-kernel-smp-user-smoke
 
 $(SMP_USER_SMOKE_RUN_TARGETS): smp-user-smoke-%: smp-user-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-user-smoke \
-	        --smoke --smp 2 --timeout 15 --expect "funos: smp user starting" \
-	        --require-regex '(?s)(?:.*funos-user: hello){2}' \
-	        --require-regex '(?s)(?:.*funos: task exit code=42){2}'
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-user-smoke \
-	        --smoke --smp 4 --timeout 15 --expect "funos: smp user starting" \
-	        --require-regex '(?s)(?:.*funos-user: hello){4}' \
-	        --require-regex '(?s)(?:.*funos: task exit code=42){4}'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-user-smoke \
+	        --smoke --smp 2 --timeout 15 --expect "capax: smp user starting" \
+	        --require-regex '(?s)(?:.*capax-user: hello){2}' \
+	        --require-regex '(?s)(?:.*capax: task exit code=42){2}'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-user-smoke \
+	        --smoke --smp 4 --timeout 15 --expect "capax: smp user starting" \
+	        --require-regex '(?s)(?:.*capax-user: hello){4}' \
+	        --require-regex '(?s)(?:.*capax: task exit code=42){4}'
 
 smp-irq-tlb-smoke: $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS)
 
 $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS): smp-irq-tlb-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features smp-irq-tlb-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-smp-irq-tlb; \
-	    cp target/build/$*-smp-irq-tlb/$*-funos/release/funos-kernel out/$*/funos-kernel-smp-irq-tlb-smoke
+	    cp target/build/$*-smp-irq-tlb/$*-capax/release/capax-kernel out/$*/capax-kernel-smp-irq-tlb-smoke
 
 $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS): smp-irq-tlb-smoke-%: smp-irq-tlb-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-irq-tlb-smoke \
-	        --smoke --smp 2 --timeout 20 --expect "funos: smp irq tlb stress starting" \
-	        --require-regex 'funos: smp irq tlb stress ok rounds=64 cpus=2 ipi=[1-9][0-9]*'
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-irq-tlb-smoke \
-	        --smoke --smp 4 --timeout 20 --expect "funos: smp irq tlb stress starting" \
-	        --require-regex 'funos: smp irq tlb stress ok rounds=64 cpus=4 ipi=[1-9][0-9]*'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-irq-tlb-smoke \
+	        --smoke --smp 2 --timeout 20 --expect "capax: smp irq tlb stress starting" \
+	        --require-regex 'capax: smp irq tlb stress ok rounds=64 cpus=2 ipi=[1-9][0-9]*'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-irq-tlb-smoke \
+	        --smoke --smp 4 --timeout 20 --expect "capax: smp irq tlb stress starting" \
+	        --require-regex 'capax: smp irq tlb stress ok rounds=64 cpus=4 ipi=[1-9][0-9]*'
 
 smp-tlb-multi-smoke: $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS)
 
 $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS): smp-tlb-multi-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features smp-tlb-multi-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-smp-tlb-multi; \
-	    cp target/build/$*-smp-tlb-multi/$*-funos/release/funos-kernel out/$*/funos-kernel-smp-tlb-multi-smoke
+	    cp target/build/$*-smp-tlb-multi/$*-capax/release/capax-kernel out/$*/capax-kernel-smp-tlb-multi-smoke
 
 $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS): smp-tlb-multi-smoke-%: smp-tlb-multi-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-tlb-multi-smoke \
-	        --smoke --smp 2 --timeout 20 --expect "funos: smp tlb multi stress starting" \
-	        --require-regex 'funos: smp tlb multi stress ok rounds=64 cpus=2 initiators=2 shoots=128 ipi=[1-9][0-9]*'
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-tlb-multi-smoke \
-	        --smoke --smp 4 --timeout 20 --expect "funos: smp tlb multi stress starting" \
-	        --require-regex 'funos: smp tlb multi stress ok rounds=64 cpus=4 initiators=4 shoots=256 ipi=[1-9][0-9]*'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-tlb-multi-smoke \
+	        --smoke --smp 2 --timeout 20 --expect "capax: smp tlb multi stress starting" \
+	        --require-regex 'capax: smp tlb multi stress ok rounds=64 cpus=2 initiators=2 shoots=128 ipi=[1-9][0-9]*'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-tlb-multi-smoke \
+	        --smoke --smp 4 --timeout 20 --expect "capax: smp tlb multi stress starting" \
+	        --require-regex 'capax: smp tlb multi stress ok rounds=64 cpus=4 initiators=4 shoots=256 ipi=[1-9][0-9]*'
 
 smp-exec-smoke: $(SMP_EXEC_SMOKE_RUN_TARGETS)
 
 $(SMP_EXEC_SMOKE_BUILD_TARGETS): smp-exec-smoke-build-%: build-% $(INITRD_IMAGE_ARM64)
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features smp-exec-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-smp-exec; \
-	    cp target/build/$*-smp-exec/$*-funos/release/funos-kernel out/$*/funos-kernel-smp-exec-smoke
+	    cp target/build/$*-smp-exec/$*-capax/release/capax-kernel out/$*/capax-kernel-smp-exec-smoke
 
 $(SMP_EXEC_SMOKE_RUN_TARGETS): smp-exec-smoke-%: smp-exec-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-exec-smoke \
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-exec-smoke \
 	        --smoke --initrd out/arm64/initrd.img --smp 2 --timeout 20 \
-	        --expect "funos: smp exec starting" \
-	        --require-regex '(?s)(?:.*funos-execstress: start){4}' \
-	        --require-regex '(?s)(?:.*funos-child: hello){4}' \
-	        --require-regex '(?s)(?:.*funos: task exit code=7){4}'
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-exec-smoke \
+	        --expect "capax: smp exec starting" \
+	        --require-regex '(?s)(?:.*capax-execstress: start){4}' \
+	        --require-regex '(?s)(?:.*capax-child: hello){4}' \
+	        --require-regex '(?s)(?:.*capax: task exit code=7){4}'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-exec-smoke \
 	        --smoke --initrd out/arm64/initrd.img --smp 4 --timeout 20 \
-	        --expect "funos: smp exec starting" \
-	        --require-regex '(?s)(?:.*funos-execstress: start){8}' \
-	        --require-regex '(?s)(?:.*funos-child: hello){8}' \
-	        --require-regex '(?s)(?:.*funos: task exit code=7){8}'
+	        --expect "capax: smp exec starting" \
+	        --require-regex '(?s)(?:.*capax-execstress: start){8}' \
+	        --require-regex '(?s)(?:.*capax-child: hello){8}' \
+	        --require-regex '(?s)(?:.*capax: task exit code=7){8}'
 
 smp-ipc-smoke: $(SMP_IPC_SMOKE_RUN_TARGETS)
 
 $(SMP_IPC_SMOKE_BUILD_TARGETS): smp-ipc-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features smp-ipc-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-smp-ipc; \
-	    cp target/build/$*-smp-ipc/$*-funos/release/funos-kernel out/$*/funos-kernel-smp-ipc-smoke
+	    cp target/build/$*-smp-ipc/$*-capax/release/capax-kernel out/$*/capax-kernel-smp-ipc-smoke
 
 $(SMP_IPC_SMOKE_RUN_TARGETS): smp-ipc-smoke-%: smp-ipc-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-ipc-smoke \
-	        --smoke --smp 2 --timeout 15 --expect "funos: smp ipc starting" \
-	        --expect "funos: smp ipc signal cpu=1" \
-	        --expect "funos-user: smp ipc ok" --expect "funos: task exit code=42" \
-	        --require-regex '(?s)funos: smp ipc signal cpu=1.*funos-user: smp ipc ok.*funos: task exit code=42'
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-ipc-smoke \
-	        --smoke --smp 4 --timeout 15 --expect "funos: smp ipc starting" \
-	        --expect "funos: smp ipc signal cpu=1" \
-	        --expect "funos-user: smp ipc ok" --expect "funos: task exit code=42" \
-	        --require-regex '(?s)funos: smp ipc signal cpu=1.*funos-user: smp ipc ok.*funos: task exit code=42'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-ipc-smoke \
+	        --smoke --smp 2 --timeout 15 --expect "capax: smp ipc starting" \
+	        --expect "capax: smp ipc signal cpu=1" \
+	        --expect "capax-user: smp ipc ok" --expect "capax: task exit code=42" \
+	        --require-regex '(?s)capax: smp ipc signal cpu=1.*capax-user: smp ipc ok.*capax: task exit code=42'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-ipc-smoke \
+	        --smoke --smp 4 --timeout 15 --expect "capax: smp ipc starting" \
+	        --expect "capax: smp ipc signal cpu=1" \
+	        --expect "capax-user: smp ipc ok" --expect "capax: task exit code=42" \
+	        --require-regex '(?s)capax: smp ipc signal cpu=1.*capax-user: smp ipc ok.*capax: task exit code=42'
 
 smp-tlb-smoke: $(SMP_TLB_SMOKE_RUN_TARGETS)
 
 $(SMP_TLB_SMOKE_RUN_TARGETS): smp-tlb-smoke-%: task-tlb-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-tlb-smoke \
-	        --smoke --smp 2 --timeout 20 --expect "funos: task tlb starting" \
-	        --expect "funos-user: timer loop" --expect "funos: tlb shootdown" \
-	        --expect "funos: tlb fault observed" --expect "funos: task fault terminated" \
-	        --expect "funos: task idle" \
-	        --require-regex '(?s)funos: tlb shootdown.*funos: tlb fault observed.*funos: task fault terminated.*funos: task idle ticks=[0-9]+'
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-tlb-smoke \
-	        --smoke --smp 4 --timeout 20 --expect "funos: task tlb starting" \
-	        --expect "funos-user: timer loop" --expect "funos: tlb shootdown" \
-	        --expect "funos: tlb fault observed" --expect "funos: task fault terminated" \
-	        --expect "funos: task idle" \
-	        --require-regex '(?s)funos: tlb shootdown.*funos: tlb fault observed.*funos: task fault terminated.*funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-tlb-smoke \
+	        --smoke --smp 2 --timeout 20 --expect "capax: task tlb starting" \
+	        --expect "capax-user: timer loop" --expect "capax: tlb shootdown" \
+	        --expect "capax: tlb fault observed" --expect "capax: task fault terminated" \
+	        --expect "capax: task idle" \
+	        --require-regex '(?s)capax: tlb shootdown.*capax: tlb fault observed.*capax: task fault terminated.*capax: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-tlb-smoke \
+	        --smoke --smp 4 --timeout 20 --expect "capax: task tlb starting" \
+	        --expect "capax-user: timer loop" --expect "capax: tlb shootdown" \
+	        --expect "capax: tlb fault observed" --expect "capax: task fault terminated" \
+	        --expect "capax: task idle" \
+	        --require-regex '(?s)capax: tlb shootdown.*capax: tlb fault observed.*capax: task fault terminated.*capax: task idle ticks=[0-9]+'
 
 $(SMP_SCHED_SMOKE_BUILD_TARGETS): smp-sched-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features smp-sched-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-smp-sched; \
-	    cp target/build/$*-smp-sched/$*-funos/release/funos-kernel out/$*/funos-kernel-smp-sched-smoke
+	    cp target/build/$*-smp-sched/$*-capax/release/capax-kernel out/$*/capax-kernel-smp-sched-smoke
 
 $(SMP_SCHED_SMOKE_RUN_TARGETS): smp-sched-smoke-%: smp-sched-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-sched-smoke \
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-sched-smoke \
 	        --smoke --smp 2 --timeout 15 \
-	        --expect "funos: smp sched starting" --expect "funos: cpu 1 sched worker" \
-	        --expect "funos: smp sched ok" --expect "funos: smp ipi=1" \
-	        --expect "funos: cpu 1 timer ok" --expect "funos: smp online=2" \
-	        --expect "funos: smp tlb ok"
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-smp-sched-smoke \
+	        --expect "capax: smp sched starting" --expect "capax: cpu 1 sched worker" \
+	        --expect "capax: smp sched ok" --expect "capax: smp ipi=1" \
+	        --expect "capax: cpu 1 timer ok" --expect "capax: smp online=2" \
+	        --expect "capax: smp tlb ok"
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-smp-sched-smoke \
 	        --smoke --smp 4 --timeout 15 \
-	        --expect "funos: cpu 3 sched worker" --expect "funos: smp sched ok" \
-	        --expect "funos: smp ipi=3" --expect "funos: cpu 3 timer ok" \
-	        --expect "funos: smp online=4" --expect "funos: smp tlb ok"
+	        --expect "capax: cpu 3 sched worker" --expect "capax: smp sched ok" \
+	        --expect "capax: smp ipi=3" --expect "capax: cpu 3 timer ok" \
+	        --expect "capax: smp online=4" --expect "capax: smp tlb ok"
 
 
 ap-smoke: ap-smoke-arm64 ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32
 
 ap-smoke-x86_32: build-x86_32
-	@$(PYTHON) tools/qemu.py --target x86_32 --kernel out/x86_32/funos-kernel \
-	        --smoke --smp 2 --timeout 15 --expect "funos: cpu 1 online" \
-	        --expect "funos: smp online=2"
-	@$(PYTHON) tools/qemu.py --target x86_32 --kernel out/x86_32/funos-kernel \
-	        --smoke --smp 4 --timeout 15 --expect "funos: cpu 3 online" \
-	        --expect "funos: smp online=4"
+	@$(PYTHON) tools/qemu.py --target x86_32 --kernel out/x86_32/capax-kernel \
+	        --smoke --smp 2 --timeout 15 --expect "capax: cpu 1 online" \
+	        --expect "capax: smp online=2"
+	@$(PYTHON) tools/qemu.py --target x86_32 --kernel out/x86_32/capax-kernel \
+	        --smoke --smp 4 --timeout 15 --expect "capax: cpu 3 online" \
+	        --expect "capax: smp online=4"
 
 ap-smoke-arm32: build-arm32
-	@$(PYTHON) tools/qemu.py --target arm32 --kernel out/arm32/funos-kernel \
-	        --smoke --smp 2 --timeout 15 --expect "funos: cpu 1 online" \
-	        --expect "funos: smp online=2"
-	@$(PYTHON) tools/qemu.py --target arm32 --kernel out/arm32/funos-kernel \
-	        --smoke --smp 4 --timeout 15 --expect "funos: cpu 3 online" \
-	        --expect "funos: smp online=4"
+	@$(PYTHON) tools/qemu.py --target arm32 --kernel out/arm32/capax-kernel \
+	        --smoke --smp 2 --timeout 15 --expect "capax: cpu 1 online" \
+	        --expect "capax: smp online=2"
+	@$(PYTHON) tools/qemu.py --target arm32 --kernel out/arm32/capax-kernel \
+	        --smoke --smp 4 --timeout 15 --expect "capax: cpu 3 online" \
+	        --expect "capax: smp online=4"
 
 ap-smoke-x86_64: build-x86_64
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel \
-	        --smoke --smp 2 --timeout 15 --expect "funos: cpu 1 online" \
-	        --expect "funos: smp online=2"
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel \
-	        --smoke --smp 4 --timeout 15 --expect "funos: cpu 3 online" \
-	        --expect "funos: smp online=4"
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel \
+	        --smoke --smp 2 --timeout 15 --expect "capax: cpu 1 online" \
+	        --expect "capax: smp online=2"
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel \
+	        --smoke --smp 4 --timeout 15 --expect "capax: cpu 3 online" \
+	        --expect "capax: smp online=4"
 
 ap-smoke-arm64: build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel \
-	        --smoke --smp 2 --expect "funos: cpu 1 online" \
-	        --expect "funos: cpu 1 timer ok" --expect "funos: smp online=2" \
-	        --expect "funos: smp ap_timers=1"
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel \
-	        --smoke --smp 4 --expect "funos: cpu 3 online" \
-	        --expect "funos: cpu 3 timer ok" --expect "funos: smp online=4" \
-	        --expect "funos: smp ap_timers=3"
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel \
+	        --smoke --smp 2 --expect "capax: cpu 1 online" \
+	        --expect "capax: cpu 1 timer ok" --expect "capax: smp online=2" \
+	        --expect "capax: smp ap_timers=1"
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel \
+	        --smoke --smp 4 --expect "capax: cpu 3 online" \
+	        --expect "capax: cpu 3 timer ok" --expect "capax: smp online=4" \
+	        --expect "capax: smp ap_timers=3"
 
 ap-init-smoke: ap-init-smoke-arm64
 
 ap-init-smoke-arm64: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --smp 2 --timeout 15 \
-	        --expect "funos: cpu 1 online" --expect "funos: cpu 1 timer ok" \
-	        --expect "funos: smp online=2" --expect "funos: smp ap_timers=1" \
-	        --expect "funos-init: shared memory ok" \
-	        --expect "funos-init: capability transfer ok" \
-	        --expect "funos-init: device manager started" \
-	        --expect "funos-dmanager: ready" \
-	        --expect "funos-init: device probe done" \
-	        --expect "funos-init: device irq path ok" \
-	        --expect "funos-init: dma buffer mapping ok" \
-	        --expect "funos-init: surface mapping ok" --expect "funos> "
+	        --expect "capax: cpu 1 online" --expect "capax: cpu 1 timer ok" \
+	        --expect "capax: smp online=2" --expect "capax: smp ap_timers=1" \
+	        --expect "capax-init: shared memory ok" \
+	        --expect "capax-init: capability transfer ok" \
+	        --expect "capax-init: device manager started" \
+	        --expect "capax-dmanager: ready" \
+	        --expect "capax-init: device probe done" \
+	        --expect "capax-init: device irq path ok" \
+	        --expect "capax-init: dma buffer mapping ok" \
+	        --expect "capax-init: surface mapping ok" --expect "capax> "
 
 
 $(SMP_SMOKE_RUN_TARGETS): smp-smoke-%: build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel \
-	        --smoke --smp 2 --expect "funos: cpus=2" --expect "funos: cpu[1] id=0x1"
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel \
-	        --smoke --smp 4 --expect "funos: cpus=4" --expect "funos: cpu[3] id=0x3"
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel \
+	        --smoke --smp 2 --expect "capax: cpus=2" --expect "capax: cpu[1] id=0x1"
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel \
+	        --smoke --smp 4 --expect "capax: cpus=4" --expect "capax: cpu[3] id=0x3"
 
 init-image-arm64: $(INIT_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64)
 
@@ -609,60 +609,60 @@ initrd-image-x86_64: $(INITRD_IMAGE_X86_64)
 # Only the serial init/shell dependency set is built until the x86_64 visual
 # services are ported.
 define build_x86_64_user
-out/x86_64/$(1).elf: target/sysroot/x86_64-user-funos/.stamp targets/x86_64-user.ld \
+out/x86_64/$(1).elf: target/sysroot/x86_64-user-capax/.stamp targets/x86_64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/$(2)/Cargo.toml user/$(2)/src/main.rs
 	@mkdir -p out/x86_64 target/build/user-$(2)-x86_64
 	@set -eu; \
 	    cd $(ROOT)/user/$(2) && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_X86_64_USER_FUNOS_RUSTFLAGS="--sysroot $(ROOT)/target/sysroot/x86_64-user-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64-user.ld" \
-	    cargo build --release --quiet --target $(ROOT)/targets/x86_64-user-funos.json \
+	    CARGO_TARGET_X86_64_USER_CAPAX_RUSTFLAGS="--sysroot $(ROOT)/target/sysroot/x86_64-user-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64-user.ld" \
+	    cargo build --release --quiet --target $(ROOT)/targets/x86_64-user-capax.json \
 	        --target-dir $(ROOT)/target/build/user-$(2)-x86_64; \
-	    cp $(ROOT)/target/build/user-$(2)-x86_64/x86_64-user-funos/release/$(3) $(ROOT)/out/x86_64/$(1).elf
+	    cp $(ROOT)/target/build/user-$(2)-x86_64/x86_64-user-capax/release/$(3) $(ROOT)/out/x86_64/$(1).elf
 endef
-$(eval $(call build_x86_64_user,init,init,funos-init))
-$(eval $(call build_x86_64_user,child,child,funos-child))
-$(eval $(call build_x86_64_user,console,console-service,funos-console-service))
-$(eval $(call build_x86_64_user,shell,shell,funos-shell))
-$(eval $(call build_x86_64_user,shared,shared,funos-shared))
-$(eval $(call build_x86_64_user,notifier,notifier,funos-notifier))
-$(eval $(call build_x86_64_user,device-manager,device-manager,funos-device-manager))
-$(eval $(call build_x86_64_user,execstress,execstress,funos-execstress))
+$(eval $(call build_x86_64_user,init,init,capax-init))
+$(eval $(call build_x86_64_user,child,child,capax-child))
+$(eval $(call build_x86_64_user,console,console-service,capax-console-service))
+$(eval $(call build_x86_64_user,shell,shell,capax-shell))
+$(eval $(call build_x86_64_user,shared,shared,capax-shared))
+$(eval $(call build_x86_64_user,notifier,notifier,capax-notifier))
+$(eval $(call build_x86_64_user,device-manager,device-manager,capax-device-manager))
+$(eval $(call build_x86_64_user,execstress,execstress,capax-execstress))
 
-$(DISPLAY_IMAGE_X86_64): target/sysroot/x86_64-user-funos/.stamp targets/x86_64-user.ld \
+$(DISPLAY_IMAGE_X86_64): target/sysroot/x86_64-user-capax/.stamp targets/x86_64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/virtio/Cargo.toml user/virtio/src/lib.rs \
                     user/display/Cargo.toml user/display/src/main.rs
 	@mkdir -p out/x86_64 target/build/user-display-x86_64
 	@set -eu; \
 	    cd $(ROOT)/user/display && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_X86_64_USER_FUNOS_RUSTFLAGS="--sysroot $(ROOT)/target/sysroot/x86_64-user-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64-user.ld" \
-	    cargo build --release --quiet --target $(ROOT)/targets/x86_64-user-funos.json \
+	    CARGO_TARGET_X86_64_USER_CAPAX_RUSTFLAGS="--sysroot $(ROOT)/target/sysroot/x86_64-user-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64-user.ld" \
+	    cargo build --release --quiet --target $(ROOT)/targets/x86_64-user-capax.json \
 	        --target-dir $(ROOT)/target/build/user-display-x86_64; \
-	    cp $(ROOT)/target/build/user-display-x86_64/x86_64-user-funos/release/funos-display-service $(ROOT)/out/x86_64/display.elf
+	    cp $(ROOT)/target/build/user-display-x86_64/x86_64-user-capax/release/capax-display-service $(ROOT)/out/x86_64/display.elf
 
-$(INPUT_IMAGE_X86_64): target/sysroot/x86_64-user-funos/.stamp targets/x86_64-user.ld \
+$(INPUT_IMAGE_X86_64): target/sysroot/x86_64-user-capax/.stamp targets/x86_64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/virtio/Cargo.toml user/virtio/src/lib.rs \
                     user/input/Cargo.toml user/input/src/main.rs
 	@mkdir -p out/x86_64 target/build/user-input-x86_64
 	@set -eu; \
 	    cd $(ROOT)/user/input && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_X86_64_USER_FUNOS_RUSTFLAGS="--sysroot $(ROOT)/target/sysroot/x86_64-user-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64-user.ld" \
-	    cargo build --release --quiet --target $(ROOT)/targets/x86_64-user-funos.json \
+	    CARGO_TARGET_X86_64_USER_CAPAX_RUSTFLAGS="--sysroot $(ROOT)/target/sysroot/x86_64-user-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64-user.ld" \
+	    cargo build --release --quiet --target $(ROOT)/targets/x86_64-user-capax.json \
 	        --target-dir $(ROOT)/target/build/user-input-x86_64; \
-	    cp $(ROOT)/target/build/user-input-x86_64/x86_64-user-funos/release/funos-input-service $(ROOT)/out/x86_64/input.elf
+	    cp $(ROOT)/target/build/user-input-x86_64/x86_64-user-capax/release/capax-input-service $(ROOT)/out/x86_64/input.elf
 
-$(TERMINAL_IMAGE_X86_64): target/sysroot/x86_64-user-funos/.stamp targets/x86_64-user.ld \
+$(TERMINAL_IMAGE_X86_64): target/sysroot/x86_64-user-capax/.stamp targets/x86_64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/terminal/Cargo.toml user/terminal/src/main.rs user/terminal/src/font8x16.rs
 	@mkdir -p out/x86_64 target/build/user-terminal-x86_64
 	@set -eu; \
 	    cd $(ROOT)/user/terminal && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_X86_64_USER_FUNOS_RUSTFLAGS="--sysroot $(ROOT)/target/sysroot/x86_64-user-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64-user.ld" \
-	    cargo build --release --quiet --target $(ROOT)/targets/x86_64-user-funos.json \
+	    CARGO_TARGET_X86_64_USER_CAPAX_RUSTFLAGS="--sysroot $(ROOT)/target/sysroot/x86_64-user-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64-user.ld" \
+	    cargo build --release --quiet --target $(ROOT)/targets/x86_64-user-capax.json \
 	        --target-dir $(ROOT)/target/build/user-terminal-x86_64; \
-	    cp $(ROOT)/target/build/user-terminal-x86_64/x86_64-user-funos/release/funos-terminal-service $(ROOT)/out/x86_64/terminal.elf
+	    cp $(ROOT)/target/build/user-terminal-x86_64/x86_64-user-capax/release/capax-terminal-service $(ROOT)/out/x86_64/terminal.elf
 
 $(INITRD_IMAGE_X86_64): $(INIT_IMAGE_X86_64) $(CHILD_IMAGE_X86_64) $(CONSOLE_IMAGE_X86_64) $(SHELL_IMAGE_X86_64) $(SHARED_IMAGE_X86_64) $(NOTIFIER_IMAGE_X86_64) $(DEVICE_MANAGER_IMAGE_X86_64) $(EXECSTRESS_IMAGE_X86_64) $(DISPLAY_IMAGE_X86_64) $(INPUT_IMAGE_X86_64) $(TERMINAL_IMAGE_X86_64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/x86_64/initrd.img \
@@ -674,116 +674,116 @@ $(INITRD_IMAGE_X86_64): $(INIT_IMAGE_X86_64) $(CHILD_IMAGE_X86_64) $(CONSOLE_IMA
 	        display=$(ROOT)/out/x86_64/display.elf input=$(ROOT)/out/x86_64/input.elf \
 	        terminal=$(ROOT)/out/x86_64/terminal.elf
 
-h3-smoke-build: target/sysroot/arm32-funos/.stamp targets/arm32.ld
+h3-smoke-build: target/sysroot/arm32-capax/.stamp targets/arm32.ld
 	@mkdir -p out/arm32 target/build/arm32-h3
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm32-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm32.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm32-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm32.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM32_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --features board-h3 --target targets/arm32-funos.json \
-	        -p funos-kernel --target-dir target/build/arm32-h3; \
-	    cp target/build/arm32-h3/arm32-funos/release/funos-kernel out/arm32/funos-kernel-h3
+	    CARGO_TARGET_ARM32_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features board-h3 --target targets/arm32-capax.json \
+	        -p capax-kernel --target-dir target/build/arm32-h3; \
+	    cp target/build/arm32-h3/arm32-capax/release/capax-kernel out/arm32/capax-kernel-h3
 
 h3-smoke: h3-smoke-build
-	@$(PYTHON) tools/qemu.py --target arm32-h3 --kernel out/arm32/funos-kernel-h3 \
-	        --smoke --timeout 10 --expect "funos: arch=arm32 protocol=unknown" \
-	        --expect "funos: memory_regions=2 usable_bytes=1071644672 modules=0" \
-	        --expect "funos: cpus=1 start=unknown" \
-	        --expect "funos: boot OK" --expect "funos: mmu=wx" \
-	        --expect "funos: smp online=1 boot=0"
+	@$(PYTHON) tools/qemu.py --target arm32-h3 --kernel out/arm32/capax-kernel-h3 \
+	        --smoke --timeout 10 --expect "capax: arch=arm32 protocol=unknown" \
+	        --expect "capax: memory_regions=2 usable_bytes=1071644672 modules=0" \
+	        --expect "capax: cpus=1 start=unknown" \
+	        --expect "capax: boot OK" --expect "capax: mmu=wx" \
+	        --expect "capax: smp online=1 boot=0"
 
 init-smoke-build-x86_64: build-x86_64 $(INITRD_IMAGE_X86_64)
 	@mkdir -p out/x86_64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/x86_64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/x86_64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/x86_64.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_X86_64_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_X86_64_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features init-smoke \
-	        --target targets/x86_64-funos.json -p funos-kernel \
+	        --target targets/x86_64-capax.json -p capax-kernel \
 	        --target-dir target/build/x86_64-init; \
-	    cp target/build/x86_64-init/x86_64-funos/release/funos-kernel out/x86_64/funos-kernel-init-smoke
+	    cp target/build/x86_64-init/x86_64-capax/release/capax-kernel out/x86_64/capax-kernel-init-smoke
 
 init-smoke-x86_64: init-smoke-build-x86_64
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel-init-smoke \
 	        --smoke --initrd out/x86_64/initrd.img --timeout 30 \
-	        --expect "funos: capability self-test ok" \
-	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: capability-transfer self-test ok" \
-	        --expect "funos: device self-test ok" \
-	        --expect "funos: dma self-test ok" \
-	        --expect "funos: process self-test ok" \
-	        --expect "funos: shared-memory self-test ok" --expect "funos: init starting" \
-	        --expect "funos-init: hello" --expect "funos-init: shared memory ok" \
-	        --expect "funos-init: spawned child" \
-	        --expect "funos-init: notification wait ok" \
-	        --expect "funos-init: capability transfer ok" \
-	        --expect "funos-init: device manager started" \
-	        --expect "funos-dmanager: ready" \
-	        --expect "funos-init: device probe done" \
-	        --expect "funos-init: dma buffer mapping ok" \
-	        --expect "funos-init: surface mapping ok" \
-	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
-	        --expect "funos: task exit code=7" \
-	        --expect "funos-init: services started" \
-	        --expect "funos-console: ready" --expect "funos-shell: ready" \
-	        --expect "funos> "
+	        --expect "capax: capability self-test ok" \
+	        --expect "capax: ipc self-test ok" --expect "capax: vm self-test ok" \
+	        --expect "capax: capability-transfer self-test ok" \
+	        --expect "capax: device self-test ok" \
+	        --expect "capax: dma self-test ok" \
+	        --expect "capax: process self-test ok" \
+	        --expect "capax: shared-memory self-test ok" --expect "capax: init starting" \
+	        --expect "capax-init: hello" --expect "capax-init: shared memory ok" \
+	        --expect "capax-init: spawned child" \
+	        --expect "capax-init: notification wait ok" \
+	        --expect "capax-init: capability transfer ok" \
+	        --expect "capax-init: device manager started" \
+	        --expect "capax-dmanager: ready" \
+	        --expect "capax-init: device probe done" \
+	        --expect "capax-init: dma buffer mapping ok" \
+	        --expect "capax-init: surface mapping ok" \
+	        --expect "capax-child: hello" --expect "capax-init: child exit=7" \
+	        --expect "capax: task exit code=7" \
+	        --expect "capax-init: services started" \
+	        --expect "capax-console: ready" --expect "capax-shell: ready" \
+	        --expect "capax> "
 
 shell-smoke-x86_64: init-smoke-build-x86_64
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel-init-smoke \
 	        --smoke --initrd out/x86_64/initrd.img --script tools/shell-smoke.json \
 	        --timeout 15 \
-	        --expect "funos: boot OK" --expect "funos: init starting" \
-	        --expect "funos-init: hello" --expect "funos-init: spawned child" \
-	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
-	        --expect "funos-init: services started" --expect "funos-console: ready" \
-	        --expect "funos-shell: ready" \
+	        --expect "capax: boot OK" --expect "capax: init starting" \
+	        --expect "capax-init: hello" --expect "capax-init: spawned child" \
+	        --expect "capax-child: hello" --expect "capax-init: child exit=7" \
+	        --expect "capax-init: services started" --expect "capax-console: ready" \
+	        --expect "capax-shell: ready" \
 	        --expect "commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit" \
 	        --expect "hello-shell" --expect "exit 7" \
-	        --expect "funos-shell: bye" --expect "funos-init: shell exit=42" \
-	        --expect "funos: task exit code=42" --expect "funos: task exit code=0"
+	        --expect "capax-shell: bye" --expect "capax-init: shell exit=42" \
+	        --expect "capax: task exit code=42" --expect "capax: task exit code=0"
 
 m4a-probe-smoke-x86_64: init-smoke-build-x86_64
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/x86_64/initrd.img --timeout 20 \
-	        --expect "funos: devices=2 virtio_mmio=0" \
-	        --expect "funos-init: gpu device found" \
-	        --expect "funos-init: input device found" \
-	        --expect "funos-init: device irq path ok" \
-	        --expect "funos-init: dma buffer mapping ok" \
-	        --expect "funos-init: surface mapping ok" \
-	        --expect "funos-init: display started" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: terminal started" \
-	        --expect "funos-display: start" \
-	        --expect "funos-display: virtio pci ok" \
-	        --expect "funos-display: irq ok" \
-	        --expect "funos-display: test pattern ready" \
-	        --expect "funos-display: surface shared" \
-	        --expect "funos-input: start" \
-	        --expect "funos-input: virtio pci ok" \
-	        --expect "funos-input: ready" \
-	        --expect "funos-terminal: start" \
-	        --expect "funos-terminal: ready" \
-	        --expect "funos-terminal: out funos-shell: ready"
+	        --expect "capax: devices=2 virtio_mmio=0" \
+	        --expect "capax-init: gpu device found" \
+	        --expect "capax-init: input device found" \
+	        --expect "capax-init: device irq path ok" \
+	        --expect "capax-init: dma buffer mapping ok" \
+	        --expect "capax-init: surface mapping ok" \
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: terminal started" \
+	        --expect "capax-display: start" \
+	        --expect "capax-display: virtio pci ok" \
+	        --expect "capax-display: irq ok" \
+	        --expect "capax-display: test pattern ready" \
+	        --expect "capax-display: surface shared" \
+	        --expect "capax-input: start" \
+	        --expect "capax-input: virtio pci ok" \
+	        --expect "capax-input: ready" \
+	        --expect "capax-terminal: start" \
+	        --expect "capax-terminal: ready" \
+	        --expect "capax-terminal: out capax-shell: ready"
 
 m4a-display-smoke-x86_64: init-smoke-build-x86_64
 	@rm -f out/x86_64/display.ppm
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel-init-smoke \
 	        --smoke --gpu-only --initrd out/x86_64/initrd.img --timeout 20 \
-	        --expect "funos-init: gpu device found" \
-	        --expect "funos-init: device irq path ok" \
-	        --expect "funos-init: display started" \
-	        --expect "funos-display: start" \
-	        --expect "funos-display: virtio pci ok" \
-	        --expect "funos-display: queue ok" \
-	        --expect "funos-display: irq ok" \
-	        --expect "funos-display: display info 640x480" \
-	        --expect "funos-display: resource ok" \
-	        --expect "funos-display: backing ok" \
-	        --expect "funos-display: scanout ok" \
-	        --expect "funos-display: transfer ok" \
-	        --expect "funos-display: flush ok" \
-	        --expect "funos-display: test pattern ready" \
+	        --expect "capax-init: gpu device found" \
+	        --expect "capax-init: device irq path ok" \
+	        --expect "capax-init: display started" \
+	        --expect "capax-display: start" \
+	        --expect "capax-display: virtio pci ok" \
+	        --expect "capax-display: queue ok" \
+	        --expect "capax-display: irq ok" \
+	        --expect "capax-display: display info 640x480" \
+	        --expect "capax-display: resource ok" \
+	        --expect "capax-display: backing ok" \
+	        --expect "capax-display: scanout ok" \
+	        --expect "capax-display: transfer ok" \
+	        --expect "capax-display: flush ok" \
+	        --expect "capax-display: test pattern ready" \
 	        --qmp-screendump out/x86_64/display.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 10,10,ff0000 \
@@ -792,252 +792,252 @@ m4a-display-smoke-x86_64: init-smoke-build-x86_64
 	        --expect-pixel 630,470,ffffff
 
 m4a-input-smoke-x86_64: init-smoke-build-x86_64
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/x86_64/initrd.img --timeout 20 \
 	        --script tools/input-smoke.json \
-	        --expect "funos-init: input device found" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: terminal started" \
-	        --expect "funos-input: start" \
-	        --expect "funos-input: virtio pci ok" \
-	        --expect "funos-input: queue ok" \
-	        --expect "funos-input: ready" \
-	        --expect "funos-input: irq ok" \
-	        --expect "funos-input: key type=1 code=30 value=1" \
-	        --expect "funos-input: key type=1 code=30 value=0"
+	        --expect "capax-init: input device found" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: terminal started" \
+	        --expect "capax-input: start" \
+	        --expect "capax-input: virtio pci ok" \
+	        --expect "capax-input: queue ok" \
+	        --expect "capax-input: ready" \
+	        --expect "capax-input: irq ok" \
+	        --expect "capax-input: key type=1 code=30 value=1" \
+	        --expect "capax-input: key type=1 code=30 value=0"
 
 m4a-terminal-smoke-x86_64: init-smoke-build-x86_64
 	@rm -f out/x86_64/terminal.ppm
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/x86_64/initrd.img --timeout 30 \
 	        --script tools/terminal-smoke.json \
-	        --expect "funos-init: display started" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: terminal started" \
-	        --expect "funos-terminal: start" \
-	        --expect "funos-terminal: surface 640x480" \
-	        --expect "funos-terminal: ready" \
-	        --expect "funos-terminal: out funos-shell: ready" \
-	        --expect "funos-terminal: out funos> help" \
-	        --expect "funos-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit" \
-	        --expect "funos-terminal: out funos> echo hi" \
-	        --expect "funos-terminal: out hi" \
-	        --expect "funos-terminal: out funos> echo Hello, World!" \
-	        --expect "funos-terminal: out Hello, World!" \
-	        --require-regex '(?s)(?:.*funos-terminal: prompt){4}' \
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: terminal started" \
+	        --expect "capax-terminal: start" \
+	        --expect "capax-terminal: surface 640x480" \
+	        --expect "capax-terminal: ready" \
+	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-terminal: out capax> help" \
+	        --expect "capax-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit" \
+	        --expect "capax-terminal: out capax> echo hi" \
+	        --expect "capax-terminal: out hi" \
+	        --expect "capax-terminal: out capax> echo Hello, World!" \
+	        --expect "capax-terminal: out Hello, World!" \
+	        --require-regex '(?s)(?:.*capax-terminal: prompt){4}' \
 	        --qmp-screendump out/x86_64/terminal.ppm \
 	        --expect-screen 640x480 \
-	        --expect-pixel 2,0,ffffff \
+	        --expect-pixel 2,4,ffffff \
 	        --expect-pixel 630,470,000000
 
 initrd-image-arm64: $(INITRD_IMAGE_ARM64)
 
-$(INIT_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(INIT_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/init/Cargo.toml user/init/src/main.rs
 	@mkdir -p out/arm64 target/build/user-init-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/init && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-init-arm64; \
-	    cp $(ROOT)/target/build/user-init-arm64/arm64-funos/release/funos-init $(ROOT)/out/arm64/init.elf
+	    cp $(ROOT)/target/build/user-init-arm64/arm64-capax/release/capax-init $(ROOT)/out/arm64/init.elf
 
-$(INIT_DESKTOP_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(INIT_DESKTOP_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/init/Cargo.toml user/init/src/main.rs
 	@mkdir -p out/arm64 target/build/user-init-desktop-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/init && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --features desktop-ui --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features desktop-ui --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-init-desktop-arm64; \
-	    cp $(ROOT)/target/build/user-init-desktop-arm64/arm64-funos/release/funos-init $(ROOT)/out/arm64/init-desktop.elf
+	    cp $(ROOT)/target/build/user-init-desktop-arm64/arm64-capax/release/capax-init $(ROOT)/out/arm64/init-desktop.elf
 
-$(CHILD_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(CHILD_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/child/Cargo.toml user/child/src/main.rs
 	@mkdir -p out/arm64 target/build/user-child-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/child && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-child-arm64; \
-	    cp $(ROOT)/target/build/user-child-arm64/arm64-funos/release/funos-child $(ROOT)/out/arm64/child.elf
+	    cp $(ROOT)/target/build/user-child-arm64/arm64-capax/release/capax-child $(ROOT)/out/arm64/child.elf
 
-$(CONSOLE_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(CONSOLE_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/console-service/Cargo.toml user/console-service/src/main.rs
 	@mkdir -p out/arm64 target/build/user-console-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/console-service && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-console-arm64; \
-	    cp $(ROOT)/target/build/user-console-arm64/arm64-funos/release/funos-console-service $(ROOT)/out/arm64/console.elf
+	    cp $(ROOT)/target/build/user-console-arm64/arm64-capax/release/capax-console-service $(ROOT)/out/arm64/console.elf
 
-$(SHELL_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(SHELL_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/shell/Cargo.toml user/shell/src/main.rs
 	@mkdir -p out/arm64 target/build/user-shell-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/shell && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-shell-arm64; \
-	    cp $(ROOT)/target/build/user-shell-arm64/arm64-funos/release/funos-shell $(ROOT)/out/arm64/shell.elf
+	    cp $(ROOT)/target/build/user-shell-arm64/arm64-capax/release/capax-shell $(ROOT)/out/arm64/shell.elf
 
-$(SHARED_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(SHARED_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/shared/Cargo.toml user/shared/src/main.rs
 	@mkdir -p out/arm64 target/build/user-shared-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/shared && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-shared-arm64; \
-	    cp $(ROOT)/target/build/user-shared-arm64/arm64-funos/release/funos-shared $(ROOT)/out/arm64/shared.elf
+	    cp $(ROOT)/target/build/user-shared-arm64/arm64-capax/release/capax-shared $(ROOT)/out/arm64/shared.elf
 
-$(NOTIFIER_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(NOTIFIER_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/notifier/Cargo.toml user/notifier/src/main.rs
 	@mkdir -p out/arm64 target/build/user-notifier-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/notifier && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-notifier-arm64; \
-	    cp $(ROOT)/target/build/user-notifier-arm64/arm64-funos/release/funos-notifier $(ROOT)/out/arm64/notifier.elf
+	    cp $(ROOT)/target/build/user-notifier-arm64/arm64-capax/release/capax-notifier $(ROOT)/out/arm64/notifier.elf
 
-$(EXECSTRESS_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(EXECSTRESS_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/execstress/Cargo.toml user/execstress/src/main.rs
 	@mkdir -p out/arm64 target/build/user-execstress-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/execstress && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-execstress-arm64; \
-	    cp $(ROOT)/target/build/user-execstress-arm64/arm64-funos/release/funos-execstress $(ROOT)/out/arm64/execstress.elf
+	    cp $(ROOT)/target/build/user-execstress-arm64/arm64-capax/release/capax-execstress $(ROOT)/out/arm64/execstress.elf
 
-$(DISPLAY_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(DISPLAY_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/virtio/Cargo.toml user/virtio/src/lib.rs \
                     user/display/Cargo.toml user/display/src/main.rs
 	@mkdir -p out/arm64 target/build/user-display-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/display && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-display-arm64; \
-	    cp $(ROOT)/target/build/user-display-arm64/arm64-funos/release/funos-display-service $(ROOT)/out/arm64/display.elf
+	    cp $(ROOT)/target/build/user-display-arm64/arm64-capax/release/capax-display-service $(ROOT)/out/arm64/display.elf
 
-$(INPUT_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(INPUT_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/virtio/Cargo.toml user/virtio/src/lib.rs \
                     user/input/Cargo.toml user/input/src/main.rs
 	@mkdir -p out/arm64 target/build/user-input-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/input && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-input-arm64; \
-	    cp $(ROOT)/target/build/user-input-arm64/arm64-funos/release/funos-input-service $(ROOT)/out/arm64/input.elf
+	    cp $(ROOT)/target/build/user-input-arm64/arm64-capax/release/capax-input-service $(ROOT)/out/arm64/input.elf
 
-$(TERMINAL_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(TERMINAL_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/terminal/Cargo.toml user/terminal/src/main.rs user/terminal/src/font8x16.rs
 	@mkdir -p out/arm64 target/build/user-terminal-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/terminal && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-terminal-arm64; \
-	    cp $(ROOT)/target/build/user-terminal-arm64/arm64-funos/release/funos-terminal-service $(ROOT)/out/arm64/terminal.elf
+	    cp $(ROOT)/target/build/user-terminal-arm64/arm64-capax/release/capax-terminal-service $(ROOT)/out/arm64/terminal.elf
 
-$(DESKTOP_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(DESKTOP_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/terminal/Cargo.toml user/terminal/src/main.rs user/terminal/src/font8x16.rs
 	@mkdir -p out/arm64 target/build/user-desktop-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/terminal && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --features desktop --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features desktop --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-desktop-arm64; \
-	    cp $(ROOT)/target/build/user-desktop-arm64/arm64-funos/release/funos-terminal-service $(ROOT)/out/arm64/desktop.elf
+	    cp $(ROOT)/target/build/user-desktop-arm64/arm64-capax/release/capax-terminal-service $(ROOT)/out/arm64/desktop.elf
 
-$(DEVICE_MANAGER_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(DEVICE_MANAGER_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/device-manager/Cargo.toml user/device-manager/src/main.rs
 	@mkdir -p out/arm64 target/build/user-device-manager-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/device-manager && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-device-manager-arm64; \
-	    cp $(ROOT)/target/build/user-device-manager-arm64/arm64-funos/release/funos-device-manager $(ROOT)/out/arm64/device-manager.elf
+	    cp $(ROOT)/target/build/user-device-manager-arm64/arm64-capax/release/capax-device-manager $(ROOT)/out/arm64/device-manager.elf
 
-$(BLOCK_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(BLOCK_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/virtio/Cargo.toml user/virtio/src/lib.rs \
                     user/block-service/Cargo.toml user/block-service/src/main.rs
 	@mkdir -p out/arm64 target/build/user-block-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/block-service && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-block-arm64; \
-	    cp $(ROOT)/target/build/user-block-arm64/arm64-funos/release/funos-block-service $(ROOT)/out/arm64/block.elf
+	    cp $(ROOT)/target/build/user-block-arm64/arm64-capax/release/capax-block-service $(ROOT)/out/arm64/block.elf
 
-$(FS_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(FS_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/fs-service/Cargo.toml user/fs-service/src/main.rs
 	@mkdir -p out/arm64 target/build/user-fs-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/fs-service && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-fs-arm64; \
-	    cp $(ROOT)/target/build/user-fs-arm64/arm64-funos/release/funos-fs-service $(ROOT)/out/arm64/fs.elf
+	    cp $(ROOT)/target/build/user-fs-arm64/arm64-capax/release/capax-fs-service $(ROOT)/out/arm64/fs.elf
 
-$(NET_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(NET_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/virtio/Cargo.toml user/virtio/src/lib.rs \
                     user/net-service/Cargo.toml user/net-service/src/main.rs
 	@mkdir -p out/arm64 target/build/user-net-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/net-service && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-net-arm64; \
-	    cp $(ROOT)/target/build/user-net-arm64/arm64-funos/release/funos-net-service $(ROOT)/out/arm64/net.elf
+	    cp $(ROOT)/target/build/user-net-arm64/arm64-capax/release/capax-net-service $(ROOT)/out/arm64/net.elf
 
-$(AUDIO_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(AUDIO_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/virtio/Cargo.toml user/virtio/src/lib.rs \
                     user/audio-service/Cargo.toml user/audio-service/src/main.rs
 	@mkdir -p out/arm64 target/build/user-audio-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/audio-service && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-audio-arm64; \
-	    cp $(ROOT)/target/build/user-audio-arm64/arm64-funos/release/funos-audio-service $(ROOT)/out/arm64/audio.elf
+	    cp $(ROOT)/target/build/user-audio-arm64/arm64-capax/release/capax-audio-service $(ROOT)/out/arm64/audio.elf
 
 $(BLOCK_DISK_ARM64):
 	@mkdir -p out/arm64
@@ -1048,19 +1048,19 @@ desktop-smoke: desktop-smoke-arm64
 desktop-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@rm -f out/arm64/desktop.img out/arm64/desktop.ppm
 	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/desktop.img","wb"); f.truncate(1048576); f.close()'
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd-desktop.img --block out/arm64/desktop.img \
 	        --timeout 35 --script tools/desktop-smoke.json \
-	        --expect "funos-init: display started" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: desktop started" \
-	        --expect "funos-fs: mounted" \
-	        --expect "funos-fs: ready" \
-	        --expect "funos-terminal: ready" \
-	        --expect "funos-terminal: out funos-shell: ready" \
-	        --expect "funos-terminal: out saved" \
-	        --expect "funos-terminal: out world" \
-	        --expect "funos-terminal: out hello" \
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: desktop started" \
+	        --expect "capax-fs: mounted" \
+	        --expect "capax-fs: ready" \
+	        --expect "capax-terminal: ready" \
+	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-terminal: out saved" \
+	        --expect "capax-terminal: out world" \
+	        --expect "capax-terminal: out hello" \
 	        --qmp-screendump out/arm64/desktop.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 320,10,16212f \
@@ -1073,15 +1073,15 @@ desktop-mouse-smoke: desktop-mouse-smoke-arm64
 desktop-mouse-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@rm -f out/arm64/desktop-mouse.img out/arm64/desktop-mouse.ppm
 	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/desktop-mouse.img","wb"); f.truncate(1048576); f.close()'
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --mouse --initrd out/arm64/initrd-desktop.img --block out/arm64/desktop-mouse.img \
 	        --timeout 35 --script tools/desktop-mouse-smoke.json \
-	        --expect "funos-init: input device found" \
-	        --expect "funos-init: second input device found" \
-	        --expect "funos-init: pointer input started" \
-	        --expect "funos-terminal: ready" \
-	        --expect "funos-terminal: out mouse" \
-	        --expect "funos-terminal: out funos-sh: ready" \
+	        --expect "capax-init: input device found" \
+	        --expect "capax-init: second input device found" \
+	        --expect "capax-init: pointer input started" \
+	        --expect "capax-terminal: ready" \
+	        --expect "capax-terminal: out mouse" \
+	        --expect "capax-terminal: out capax-sh: ready" \
 	        --qmp-screendump out/arm64/desktop-mouse.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 320,10,16212f \
@@ -1094,72 +1094,72 @@ desktop-posix-smoke: desktop-posix-smoke-arm64
 desktop-posix-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@rm -f out/arm64/desktop-posix.img
 	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/desktop-posix.img","wb"); f.truncate(1048576); f.close()'
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd-desktop.img --block out/arm64/desktop-posix.img \
 	        --timeout 35 --script tools/desktop-posix-smoke.json \
-	        --expect "funos-init: display started" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: desktop started" \
-	        --expect "funos-fs: mounted" \
-	        --expect "funos-fs: ready" \
-	        --expect "funos-terminal: ready" \
-	        --expect "funos-terminal: out funos-shell: ready" \
-	        --expect "funos-terminal: out funos> posix" \
-	        --expect "funos-terminal: out funos-sh: ready" \
-	        --expect "funos-terminal: out funos-sh> /" \
-	        --expect "funos-args: 3 echoargs one two" \
-	        --expect "funos: task exit code=0"
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: desktop started" \
+	        --expect "capax-fs: mounted" \
+	        --expect "capax-fs: ready" \
+	        --expect "capax-terminal: ready" \
+	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-terminal: out capax> posix" \
+	        --expect "capax-terminal: out capax-sh: ready" \
+	        --expect "capax-terminal: out capax-sh> /" \
+	        --expect "capax-args: 3 echoargs one two" \
+	        --expect "capax: task exit code=0"
 
 desktop-demo: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@mkdir -p out/arm64
 	@if [ ! -f out/arm64/desktop-demo.img ]; then $(PYTHON) -c 'f=open("$(ROOT)/out/arm64/desktop-demo.img","wb"); f.truncate(1048576); f.close()'; fi
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --initrd out/arm64/initrd-desktop.img --block out/arm64/desktop-demo.img --visual --mouse --interactive
 
 m4c-audio-smoke: m4c-audio-smoke-arm64
 
 m4c-audio-smoke-arm64: init-smoke-build-arm64
 	@rm -f out/arm64/audio-tone.wav
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --audio --audio-backend 'wav,path=out/arm64/audio-tone.wav' --timeout 25 \
-	        --expect "funos-init: audio device found" \
-	        --expect "funos-init: audio started" \
-	        --expect "funos-audio: start" \
-	        --expect "funos-audio: virtio mmio ok" \
-	        --expect "funos-audio: streams 2" \
-	        --expect "funos-audio: queues ok" \
-	        --expect "funos-audio: params ok" \
-	        --expect "funos-audio: prepare ok" \
-	        --expect "funos-audio: start ok" \
-	        --expect "funos-audio: tone ok" \
-	        --expect "funos-audio: stop ok" \
-	        --expect "funos-audio: release ok" \
-	        --expect "funos-audio: ready"
-	@$(PYTHON) -c 'import wave,struct; w=wave.open("$(ROOT)/out/arm64/audio-tone.wav","rb"); assert w.getnchannels()==2 and w.getsampwidth()==2, (w.getnchannels(),w.getsampwidth()); data=w.readframes(w.getnframes()); samples=struct.unpack("<%dh" % (len(data)//2), data); assert w.getnframes()>10000 and max(samples)>1000 and min(samples)<-1000, (w.getnframes(),min(samples),max(samples)); print("funos-audio: wav host verify ok", w.getnframes(), "frames")'
+	        --expect "capax-init: audio device found" \
+	        --expect "capax-init: audio started" \
+	        --expect "capax-audio: start" \
+	        --expect "capax-audio: virtio mmio ok" \
+	        --expect "capax-audio: streams 2" \
+	        --expect "capax-audio: queues ok" \
+	        --expect "capax-audio: params ok" \
+	        --expect "capax-audio: prepare ok" \
+	        --expect "capax-audio: start ok" \
+	        --expect "capax-audio: tone ok" \
+	        --expect "capax-audio: stop ok" \
+	        --expect "capax-audio: release ok" \
+	        --expect "capax-audio: ready"
+	@$(PYTHON) -c 'import wave,struct; w=wave.open("$(ROOT)/out/arm64/audio-tone.wav","rb"); assert w.getnchannels()==2 and w.getsampwidth()==2, (w.getnchannels(),w.getsampwidth()); data=w.readframes(w.getnframes()); samples=struct.unpack("<%dh" % (len(data)//2), data); assert w.getnframes()>10000 and max(samples)>1000 and min(samples)<-1000, (w.getnframes(),min(samples),max(samples)); print("capax-audio: wav host verify ok", w.getnframes(), "frames")'
 
 m4c-audio-demo: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --initrd out/arm64/initrd.img --audio --audio-backend $(AUDIO_BACKEND) --interactive
 
 m4c-net-smoke: m4c-net-smoke-arm64
 
 m4c-net-smoke-arm64: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --net --timeout 20 \
-	        --expect "funos-init: net device found" \
-	        --expect "funos-init: net started" \
-	        --expect "funos-net: start" \
-	        --expect "funos-net: virtio mmio ok" \
-	        --expect "funos-net: rx/tx queues ok" \
-	        --expect "funos-net: mac " \
-	        --expect "funos-net: arp ok" \
-	        --expect "funos-net: icmp ok" \
-	        --expect "funos-net: io ok"
+	        --expect "capax-init: net device found" \
+	        --expect "capax-init: net started" \
+	        --expect "capax-net: start" \
+	        --expect "capax-net: virtio mmio ok" \
+	        --expect "capax-net: rx/tx queues ok" \
+	        --expect "capax-net: mac " \
+	        --expect "capax-net: arp ok" \
+	        --expect "capax-net: icmp ok" \
+	        --expect "capax-net: io ok"
 
 m4b-fs-demo: init-smoke-build-arm64
 	@mkdir -p out/arm64
 	@if [ ! -f out/arm64/fs-demo.img ]; then $(PYTHON) -c 'f=open("$(ROOT)/out/arm64/fs-demo.img","wb"); f.truncate(1048576); f.close()'; fi
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --initrd out/arm64/initrd.img --block out/arm64/fs-demo.img --visual --interactive
 
 m4b-fs-smoke: m4b-fs-smoke-arm64
@@ -1167,85 +1167,85 @@ m4b-fs-smoke: m4b-fs-smoke-arm64
 m4b-fs-smoke-arm64: init-smoke-build-arm64
 	@rm -f out/arm64/block.img out/arm64/fs-terminal.ppm
 	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/block.img","wb"); f.truncate(1048576); f.close()'
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block.img \
 	        --timeout 35 --script tools/fs-terminal-smoke.json \
-	        --expect "funos-init: display started" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: terminal started" \
-	        --expect "funos-fs: mounted" \
-	        --expect "funos-fs: ready" \
-	        --expect "funos-terminal: ready" \
-	        --expect "funos-terminal: out funos-shell: ready" \
-	        --expect "funos-terminal: out saved" \
-	        --expect "funos-terminal: out world" \
-	        --expect "funos-terminal: out hello" \
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: terminal started" \
+	        --expect "capax-fs: mounted" \
+	        --expect "capax-fs: ready" \
+	        --expect "capax-terminal: ready" \
+	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-terminal: out saved" \
+	        --expect "capax-terminal: out world" \
+	        --expect "capax-terminal: out hello" \
 	        --qmp-screendump out/arm64/fs-terminal.ppm \
 	        --expect-screen 640x480 \
-	        --expect-pixel 2,0,ffffff \
+	        --expect-pixel 2,4,ffffff \
 	        --expect-pixel 630,470,000000
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block.img \
 	        --timeout 35 --script tools/fs-terminal-reboot.json \
-	        --expect "funos-fs: mounted" \
-	        --expect "funos-terminal: out funos-shell: ready" \
-	        --expect "funos-terminal: out world" \
-	        --expect "funos-terminal: out hello"
-	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/block.img","rb").read(); assert d[0:8] == b"FUNOFS02", d[0:8]; assert b"world\n" in d; print("funos-fs: host image verify ok")'
+	        --expect "capax-fs: mounted" \
+	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-terminal: out world" \
+	        --expect "capax-terminal: out hello"
+	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/block.img","rb").read(); assert d[0:8] == b"CAPAXFS2", d[0:8]; assert b"world\n" in d; print("capax-fs: host image verify ok")'
 
 m4b-block-smoke: m4b-block-smoke-arm64
 
 m4b-block-smoke-arm64: init-smoke-build-arm64 $(BLOCK_DISK_ARM64)
 	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/block.img","wb"); f.truncate(1048576); f.close()'
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/block.img \
-	        --timeout 20 --expect "funos-init: block device found" \
-	        --expect "funos-init: block started" \
-	        --expect "funos-block: start" \
-	        --expect "funos-block: virtio mmio ok" \
-	        --expect "funos-block: queue ok" \
-	        --expect "funos-block: capacity 2048" \
-	        --expect "funos-block: write ok" \
-	        --expect "funos-block: read ok" \
-	        --expect "funos-block: io ok" \
-	        --expect "funos-block: ready"
-	@$(PYTHON) -c 'off=2047*512; d=open("$(ROOT)/out/arm64/block.img","rb").read(off+16); exp=bytes(((i & 0xff) ^ 0x5a) for i in range(16)); assert d[off:off+16] == exp, d[off:off+16].hex(); print("funos-block: host image verify ok")'
+	        --timeout 20 --expect "capax-init: block device found" \
+	        --expect "capax-init: block started" \
+	        --expect "capax-block: start" \
+	        --expect "capax-block: virtio mmio ok" \
+	        --expect "capax-block: queue ok" \
+	        --expect "capax-block: capacity 2048" \
+	        --expect "capax-block: write ok" \
+	        --expect "capax-block: read ok" \
+	        --expect "capax-block: io ok" \
+	        --expect "capax-block: ready"
+	@$(PYTHON) -c 'off=2047*512; d=open("$(ROOT)/out/arm64/block.img","rb").read(off+16); exp=bytes(((i & 0xff) ^ 0x5a) for i in range(16)); assert d[off:off+16] == exp, d[off:off+16].hex(); print("capax-block: host image verify ok")'
 
-$(POSIX_UTIL_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/string.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/sys/stat.h user/posix/examples/u.c targets/arm64-user-c.ld
+$(POSIX_UTIL_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/string.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/sys/stat.h user/posix/examples/u.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
-	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/u.c
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/u.c
 
-$(POSIX_SHELL_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/funos.h user/posix/include/string.h user/posix/examples/sh.c targets/arm64-user-c.ld
+$(POSIX_SHELL_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/capax.h user/posix/include/string.h user/posix/examples/sh.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
-	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/sh.c
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/sh.c
 
-$(POSIX_DIR_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/sys/stat.h user/posix/examples/dir.c targets/arm64-user-c.ld
+$(POSIX_DIR_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/sys/stat.h user/posix/examples/dir.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
-	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/dir.c
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/dir.c
 
-$(POSIX_STDIN_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/stdin.c targets/arm64-user-c.ld
+$(POSIX_STDIN_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/stdin.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
-	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/stdin.c
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/stdin.c
 
-$(POSIX_CFILE_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/examples/file.c targets/arm64-user-c.ld
+$(POSIX_CFILE_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/examples/file.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
-	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/file.c
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/file.c
 
-$(POSIX_SERVICE_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+$(POSIX_SERVICE_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/posix-service/Cargo.toml user/posix-service/src/main.rs
 	@mkdir -p out/arm64 target/build/user-posix-arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/posix-service && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-posix-arm64; \
-	    cp $(ROOT)/target/build/user-posix-arm64/arm64-funos/release/funos-posix-service $(ROOT)/out/arm64/posix.elf
+	    cp $(ROOT)/target/build/user-posix-arm64/arm64-capax/release/capax-posix-service $(ROOT)/out/arm64/posix.elf
 
-$(POSIX_HELLO_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/hello.c targets/arm64-user-c.ld
+$(POSIX_HELLO_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/hello.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
-	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/hello.c
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/hello.c
 
 $(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
@@ -1292,35 +1292,35 @@ initrd-desktop: initrd-desktop-image-arm64
 
 initrd-desktop-image-arm64: $(INITRD_DESKTOP_IMAGE_ARM64)
 
-h618-build: target/sysroot/arm64-funos/.stamp targets/arm64.ld
+h618-build: target/sysroot/arm64-capax/.stamp targets/arm64.ld
 	@mkdir -p $(H618_DIR)
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --features board-h618 --target $(ROOT)/targets/arm64-funos.json \
-	        -p funos-kernel --target-dir $(ROOT)/target/build/h618; \
-	    cp target/build/h618/arm64-funos/release/funos-kernel $(H618_DIR)/funos.elf
-	@$(PYTHON) tools/h618/elf_to_bin.py --input $(H618_DIR)/funos.elf --output $(H618_DIR)/funos.bin
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features board-h618 --target $(ROOT)/targets/arm64-capax.json \
+	        -p capax-kernel --target-dir $(ROOT)/target/build/h618; \
+	    cp target/build/h618/arm64-capax/release/capax-kernel $(H618_DIR)/capax.elf
+	@$(PYTHON) tools/h618/elf_to_bin.py --input $(H618_DIR)/capax.elf --output $(H618_DIR)/capax.bin
 	@for size in 1g 2g 4g; do \
-	    $(DTC) -I dts -O dtb -o $(H618_DIR)/funos-h618-$$size.dtb -i tools/h618 tools/h618/funos-h618-$$size.dts; \
+	    $(DTC) -I dts -O dtb -o $(H618_DIR)/capax-h618-$$size.dtb -i tools/h618 tools/h618/capax-h618-$$size.dts; \
 	done
 	@cp tools/h618/boot.cmd $(H618_DIR)/boot.cmd
 	@cp tools/h618/boot.scr $(H618_DIR)/boot.scr
 
-h618-serial-build: target/sysroot/arm64-funos/.stamp targets/arm64.ld $(H618_INITRD)
+h618-serial-build: target/sysroot/arm64-capax/.stamp targets/arm64.ld $(H618_INITRD)
 	@mkdir -p $(H618_DIR) $(H618_SERIAL_DTB_DIR)
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --features board-h618,init-smoke --target $(ROOT)/targets/arm64-funos.json \
-	        -p funos-kernel --target-dir $(ROOT)/target/build/h618-init; \
-	    cp target/build/h618-init/arm64-funos/release/funos-kernel $(H618_SERIAL_KERNEL_ELF)
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features board-h618,init-smoke --target $(ROOT)/targets/arm64-capax.json \
+	        -p capax-kernel --target-dir $(ROOT)/target/build/h618-init; \
+	    cp target/build/h618-init/arm64-capax/release/capax-kernel $(H618_SERIAL_KERNEL_ELF)
 	@$(PYTHON) tools/h618/elf_to_bin.py --input $(H618_SERIAL_KERNEL_ELF) --output $(H618_SERIAL_KERNEL_BIN)
 	@$(PYTHON) -c 'src=open("$(H618_INITRD)","rb").read(); assert len(src)<=0x40000; open("$(H618_SERIAL_INITRD)","wb").write(src+b"\0"*(0x40000-len(src)))'
 	@for size in 1g 2g 4g; do \
-	    $(DTC) -I dts -O dtb -o $(H618_SERIAL_DTB_DIR)/funos-h618-$$size.dtb -i tools/h618 tools/h618/funos-h618-serial-$$size.dts; \
+	    $(DTC) -I dts -O dtb -o $(H618_SERIAL_DTB_DIR)/capax-h618-$$size.dtb -i tools/h618 tools/h618/capax-h618-serial-$$size.dts; \
 	done
 	@cp tools/h618/boot-serial.cmd $(H618_SERIAL_BOOT_CMD)
 	@cp tools/h618/boot-serial.scr $(H618_SERIAL_BOOT_SCR)
@@ -1334,12 +1334,12 @@ h618-serial-sd: h618-serial-check h618-firmware
 	@$(PYTHON) tools/h618/make_sd_image.py --uboot out/h618/firmware/u-boot-sunxi-with-spl.bin \
 	        --kernel $(H618_SERIAL_KERNEL_BIN) --dtb-dir $(H618_SERIAL_DTB_DIR) \
 	        --bootscr $(H618_SERIAL_BOOT_SCR) --initrd $(H618_SERIAL_INITRD) \
-	        --output out/h618/funos-h618-serial-sd.img
+	        --output out/h618/capax-h618-serial-sd.img
 
 h618-sd: h618-check h618-firmware
 	@$(PYTHON) tools/h618/make_sd_image.py --uboot out/h618/firmware/u-boot-sunxi-with-spl.bin \
-	        --kernel out/h618/funos.bin --dtb-dir out/h618 --bootscr out/h618/boot.scr \
-	        --output out/h618/funos-h618-sd.img
+	        --kernel out/h618/capax.bin --dtb-dir out/h618 --bootscr out/h618/boot.scr \
+	        --output out/h618/capax-h618-sd.img
 
 h618-firmware:
 	@H618_FIRMWARE_WORK=$(ROOT)/target/h618/firmware $(ROOT)/tools/h618/build_firmware.sh
@@ -1351,37 +1351,37 @@ h618-check: h618-build
 m4a-probe-smoke: m4a-probe-smoke-arm64
 
 m4a-probe-smoke-arm64: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --timeout 15 \
-	        --expect "funos-init: device probe done" \
-	        --expect "funos-init: gpu device found" \
-	        --expect "funos-init: input device found" \
-	        --expect "funos-init: device irq path ok" \
-	        --expect "funos-init: dma buffer mapping ok" \
-	        --expect "funos-init: surface mapping ok" \
-	        --expect "funos-init: display started" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: terminal started"
+	        --expect "capax-init: device probe done" \
+	        --expect "capax-init: gpu device found" \
+	        --expect "capax-init: input device found" \
+	        --expect "capax-init: device irq path ok" \
+	        --expect "capax-init: dma buffer mapping ok" \
+	        --expect "capax-init: surface mapping ok" \
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: terminal started"
 
 m4a-display-smoke: m4a-display-smoke-arm64
 
 m4a-display-smoke-arm64: init-smoke-build-arm64
 	@rm -f out/arm64/display.ppm
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --gpu-only --initrd out/arm64/initrd.img --timeout 20 \
-	        --expect "funos-init: gpu device found" \
-	        --expect "funos-init: display started" \
-	        --expect "funos-display: start" \
-	        --expect "funos-display: virtio mmio ok" \
-	        --expect "funos-display: queue ok" \
-	        --expect "funos-display: irq ok" \
-	        --expect "funos-display: display info 640x480" \
-	        --expect "funos-display: resource ok" \
-	        --expect "funos-display: backing ok" \
-	        --expect "funos-display: scanout ok" \
-	        --expect "funos-display: transfer ok" \
-	        --expect "funos-display: flush ok" \
-	        --expect "funos-display: test pattern ready" \
+	        --expect "capax-init: gpu device found" \
+	        --expect "capax-init: display started" \
+	        --expect "capax-display: start" \
+	        --expect "capax-display: virtio mmio ok" \
+	        --expect "capax-display: queue ok" \
+	        --expect "capax-display: irq ok" \
+	        --expect "capax-display: display info 640x480" \
+	        --expect "capax-display: resource ok" \
+	        --expect "capax-display: backing ok" \
+	        --expect "capax-display: scanout ok" \
+	        --expect "capax-display: transfer ok" \
+	        --expect "capax-display: flush ok" \
+	        --expect "capax-display: test pattern ready" \
 	        --qmp-screendump out/arm64/display.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 10,10,ff0000 \
@@ -1392,44 +1392,44 @@ m4a-display-smoke-arm64: init-smoke-build-arm64
 m4a-input-smoke: m4a-input-smoke-arm64
 
 m4a-input-smoke-arm64: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --timeout 20 \
 	        --script tools/input-smoke.json \
-	        --expect "funos-init: input device found" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: terminal started" \
-	        --expect "funos-input: start" \
-	        --expect "funos-input: virtio mmio ok" \
-	        --expect "funos-input: queue ok" \
-	        --expect "funos-input: ready" \
-	        --expect "funos-input: irq ok" \
-	        --expect "funos-input: key type=1 code=30 value=1" \
-	        --expect "funos-input: key type=1 code=30 value=0"
+	        --expect "capax-init: input device found" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: terminal started" \
+	        --expect "capax-input: start" \
+	        --expect "capax-input: virtio mmio ok" \
+	        --expect "capax-input: queue ok" \
+	        --expect "capax-input: ready" \
+	        --expect "capax-input: irq ok" \
+	        --expect "capax-input: key type=1 code=30 value=1" \
+	        --expect "capax-input: key type=1 code=30 value=0"
 
 m4a-terminal-smoke: m4a-terminal-smoke-arm64
 
 m4a-terminal-smoke-arm64: init-smoke-build-arm64
 	@rm -f out/arm64/terminal.ppm
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --timeout 30 \
 	        --script tools/terminal-smoke.json \
-	        --expect "funos-init: display started" \
-	        --expect "funos-init: input started" \
-	        --expect "funos-init: terminal started" \
-	        --expect "funos-terminal: start" \
-	        --expect "funos-terminal: surface 640x480" \
-	        --expect "funos-terminal: ready" \
-	        --expect "funos-terminal: out funos-shell: ready" \
-	        --expect "funos-terminal: out funos> help" \
-	        --expect "funos-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit" \
-	        --expect "funos-terminal: out funos> echo hi" \
-	        --expect "funos-terminal: out hi" \
-	        --expect "funos-terminal: out funos> echo Hello, World!" \
-	        --expect "funos-terminal: out Hello, World!" \
-	        --require-regex '(?s)(?:.*funos-terminal: prompt){4}' \
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: terminal started" \
+	        --expect "capax-terminal: start" \
+	        --expect "capax-terminal: surface 640x480" \
+	        --expect "capax-terminal: ready" \
+	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-terminal: out capax> help" \
+	        --expect "capax-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit" \
+	        --expect "capax-terminal: out capax> echo hi" \
+	        --expect "capax-terminal: out hi" \
+	        --expect "capax-terminal: out capax> echo Hello, World!" \
+	        --expect "capax-terminal: out Hello, World!" \
+	        --require-regex '(?s)(?:.*capax-terminal: prompt){4}' \
 	        --qmp-screendump out/arm64/terminal.ppm \
 	        --expect-screen 640x480 \
-	        --expect-pixel 2,0,ffffff \
+	        --expect-pixel 2,4,ffffff \
 	        --expect-pixel 630,470,000000
 
 init-smoke: init-smoke-arm64
@@ -1437,56 +1437,56 @@ init-smoke: init-smoke-arm64
 init-smoke-build-arm64: build-arm64 $(INITRD_IMAGE_ARM64)
 	@mkdir -p out/arm64
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features init-smoke \
-	        --target targets/arm64-funos.json -p funos-kernel \
+	        --target targets/arm64-capax.json -p capax-kernel \
 	        --target-dir target/build/arm64-init; \
-	    cp target/build/arm64-init/arm64-funos/release/funos-kernel out/arm64/funos-kernel-init-smoke
+	    cp target/build/arm64-init/arm64-capax/release/capax-kernel out/arm64/capax-kernel-init-smoke
 
 init-smoke-arm64: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img \
-	        --expect "funos: capability self-test ok" \
-	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
-	        --expect "funos: capability-transfer self-test ok" \
-	        --expect "funos: device self-test ok" \
-	        --expect "funos: dma self-test ok" \
-	        --expect "funos: device irq self-test ok" \
-	        --expect "funos: process self-test ok" \
-	        --expect "funos: shared-memory self-test ok" --expect "funos: init starting" \
-	        --expect "funos-init: hello" --expect "funos-init: shared memory ok" \
-	        --expect "funos-init: spawned child" \
-	        --expect "funos-init: notification wait ok" \
-	        --expect "funos-init: capability transfer ok" \
-	        --expect "funos-init: device manager started" \
-	        --expect "funos-dmanager: ready" \
-	        --expect "funos-init: device probe done" \
-	        --expect "funos-init: device irq path ok" \
-	        --expect "funos-init: dma buffer mapping ok" \
-	        --expect "funos-init: surface mapping ok" \
-	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
-	        --expect "funos: task exit code=7" \
-	        --expect "funos-init: services started" \
-	        --expect "funos-console: ready" --expect "funos-shell: ready" \
-	        --expect "funos> "
+	        --expect "capax: capability self-test ok" \
+	        --expect "capax: ipc self-test ok" --expect "capax: vm self-test ok" \
+	        --expect "capax: capability-transfer self-test ok" \
+	        --expect "capax: device self-test ok" \
+	        --expect "capax: dma self-test ok" \
+	        --expect "capax: device irq self-test ok" \
+	        --expect "capax: process self-test ok" \
+	        --expect "capax: shared-memory self-test ok" --expect "capax: init starting" \
+	        --expect "capax-init: hello" --expect "capax-init: shared memory ok" \
+	        --expect "capax-init: spawned child" \
+	        --expect "capax-init: notification wait ok" \
+	        --expect "capax-init: capability transfer ok" \
+	        --expect "capax-init: device manager started" \
+	        --expect "capax-dmanager: ready" \
+	        --expect "capax-init: device probe done" \
+	        --expect "capax-init: device irq path ok" \
+	        --expect "capax-init: dma buffer mapping ok" \
+	        --expect "capax-init: surface mapping ok" \
+	        --expect "capax-child: hello" --expect "capax-init: child exit=7" \
+	        --expect "capax: task exit code=7" \
+	        --expect "capax-init: services started" \
+	        --expect "capax-console: ready" --expect "capax-shell: ready" \
+	        --expect "capax> "
 
 shell-smoke: shell-smoke-arm64
 
 shell-smoke-arm64: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --script tools/shell-smoke.json \
 	        --timeout 15 \
-	        --expect "funos: boot OK" --expect "funos: init starting" \
-	        --expect "funos-init: hello" --expect "funos-init: spawned child" \
-	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
-	        --expect "funos-init: services started" --expect "funos-console: ready" \
-	        --expect "funos-shell: ready" \
+	        --expect "capax: boot OK" --expect "capax: init starting" \
+	        --expect "capax-init: hello" --expect "capax-init: spawned child" \
+	        --expect "capax-child: hello" --expect "capax-init: child exit=7" \
+	        --expect "capax-init: services started" --expect "capax-console: ready" \
+	        --expect "capax-shell: ready" \
 	        --expect "commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit" \
 	        --expect "hello-shell" --expect "exit 7" \
-	        --expect "funos-shell: bye" --expect "funos-init: shell exit=42" \
-	        --expect "funos: task exit code=42" --expect "funos: task exit code=0"
+	        --expect "capax-shell: bye" --expect "capax-init: shell exit=42" \
+	        --expect "capax: task exit code=42" --expect "capax: task exit code=0"
 
 posix-hello-build: $(POSIX_HELLO_ELF)
 	@echo "posix-hello: built $(POSIX_HELLO_ELF)"
@@ -1494,12 +1494,12 @@ posix-hello-build: $(POSIX_HELLO_ELF)
 posix-hello-smoke: posix-hello-smoke-arm64
 
 posix-hello-smoke-arm64: init-smoke-build-arm64 $(POSIX_HELLO_ELF)
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --script tools/posix-hello-smoke.json \
 	        --timeout 15 \
-	        --expect "funos: boot OK" --expect "funos-init: services started" \
-	        --expect "funos-console: ready" --expect "funos-shell: ready" \
-	        --expect "funos-hello: hello from C" --expect "exit 0"
+	        --expect "capax: boot OK" --expect "capax-init: services started" \
+	        --expect "capax-console: ready" --expect "capax-shell: ready" \
+	        --expect "capax-hello: hello from C" --expect "exit 0"
 
 posix-file-build: $(POSIX_CFILE_ELF)
 	@echo "posix-file: built $(POSIX_CFILE_ELF)"
@@ -1509,22 +1509,22 @@ posix-file-smoke: posix-file-smoke-arm64
 posix-file-smoke-arm64: init-smoke-build-arm64 $(POSIX_CFILE_ELF)
 	@rm -f out/arm64/posix-file.img
 	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/posix-file.img","wb"); f.truncate(1048576); f.close()'
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-file.img \
 	        --timeout 20 --script tools/posix-file-smoke.json \
-	        --expect "funos-fs: mounted" --expect "funos-fs: ready" \
-	        --expect "funos-console: ready" --expect "funos-shell: ready" \
-	        --expect "funos-cfile: read: funos-cfile: written from C" --expect "exit 0"
-	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/posix-file.img","rb").read(); assert d[0:8] == b"FUNOFS02", d[0:8]; assert b"written from C\n" in d; print("funos-cfile: host image verify ok")'
+	        --expect "capax-fs: mounted" --expect "capax-fs: ready" \
+	        --expect "capax-console: ready" --expect "capax-shell: ready" \
+	        --expect "capax-cfile: read: capax-cfile: written from C" --expect "exit 0"
+	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/posix-file.img","rb").read(); assert d[0:8] == b"CAPAXFS2", d[0:8]; assert b"written from C\n" in d; print("capax-cfile: host image verify ok")'
 
 posix-stdin-smoke: posix-stdin-smoke-arm64
 
 posix-stdin-smoke-arm64: init-smoke-build-arm64 $(POSIX_STDIN_ELF)
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --script tools/posix-stdin-smoke.json \
 	        --timeout 15 \
-	        --expect "funos-console: ready" --expect "funos-shell: ready" \
-	        --expect "funos-stdin: ready" --expect "funos-stdin: got: hello from stdin" \
+	        --expect "capax-console: ready" --expect "capax-shell: ready" \
+	        --expect "capax-stdin: ready" --expect "capax-stdin: got: hello from stdin" \
 	        --expect "exit 0"
 
 posix-dir-smoke: posix-dir-smoke-arm64
@@ -1532,170 +1532,170 @@ posix-dir-smoke: posix-dir-smoke-arm64
 posix-dir-smoke-arm64: init-smoke-build-arm64 $(POSIX_DIR_ELF)
 	@rm -f out/arm64/posix-dir.img
 	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/posix-dir.img","wb"); f.truncate(1048576); f.close()'
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-dir.img \
 	        --timeout 20 --script tools/posix-dir-smoke.json \
-	        --expect "funos-fs: mounted" --expect "funos-posix: ready" \
-	        --expect "funos-shell: ready" --expect "funos-dir: cwd /cdir" \
-	        --expect "funos-dir: ok" --expect "exit 0"
+	        --expect "capax-fs: mounted" --expect "capax-posix: ready" \
+	        --expect "capax-shell: ready" --expect "capax-dir: cwd /cdir" \
+	        --expect "capax-dir: ok" --expect "exit 0"
 
 posix-shell-smoke: posix-shell-smoke-arm64
 
 posix-shell-smoke-arm64: init-smoke-build-arm64 $(POSIX_SHELL_ELF)
 	@rm -f out/arm64/posix-shell.img
 	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/posix-shell.img","wb"); f.truncate(1048576); f.close()'
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-shell.img \
 	        --timeout 25 --script tools/posix-shell-smoke.json \
-	        --expect "funos-posix: ready" --expect "funos-shell: ready" \
-	        --expect "funos-sh: ready" --expect "funos-hello: hello from C" \
-	        --expect "funos-args: 3 echoargs one two" \
-	        --expect "funos-args: 3 echoargs exec ok" --expect "funos-exec: ok" \
-	        --expect "funos-shmem: child wrote" --expect "funos-shmem: shared-ok" \
-	        --expect "funos-fork: child marker=456" \
-	        --expect "funos-fork: parent marker=123 status=7" \
-	        --expect "funos-fork: cwd-ok" --expect "funos-fork: memory-ok" \
+	        --expect "capax-posix: ready" --expect "capax-shell: ready" \
+	        --expect "capax-sh: ready" --expect "capax-hello: hello from C" \
+	        --expect "capax-args: 3 echoargs one two" \
+	        --expect "capax-args: 3 echoargs exec ok" --expect "capax-exec: ok" \
+	        --expect "capax-shmem: child wrote" --expect "capax-shmem: shared-ok" \
+	        --expect "capax-fork: child marker=456" \
+	        --expect "capax-fork: parent marker=123 status=7" \
+	        --expect "capax-fork: cwd-ok" --expect "capax-fork: memory-ok" \
 	        --expect "exit 0"
 
 exec-smoke-x86_64: init-smoke-build-x86_64
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel-init-smoke \
 	        --smoke --initrd out/x86_64/initrd.img --script tools/exec-smoke.json \
 	        --timeout 15 \
-	        --expect "funos: boot OK" --expect "funos: init starting" \
-	        --expect "funos-init: services started" --expect "funos-console: ready" \
-	        --expect "funos-shell: ready" --expect "funos-child: hello" \
-	        --expect "funos-init: shell exit=7" --expect "funos: task exit code=7" \
-	        --expect "funos: task exit code=0"
+	        --expect "capax: boot OK" --expect "capax: init starting" \
+	        --expect "capax-init: services started" --expect "capax-console: ready" \
+	        --expect "capax-shell: ready" --expect "capax-child: hello" \
+	        --expect "capax-init: shell exit=7" --expect "capax: task exit code=7" \
+	        --expect "capax: task exit code=0"
 
 m4a-terminal-scrollback-smoke: m4a-terminal-scrollback-smoke-arm64
 
 m4a-terminal-scrollback-smoke-arm64: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --timeout 30 \
 	        --script tools/scrollback-smoke.json \
-	        --expect "funos-init: device manager started" \
-	        --expect "funos-dmanager: ready" \
-	        --expect "funos-terminal: out scroll-ready" \
-	        --expect "funos-terminal: scrollback up" \
-	        --expect "funos-terminal: scrollback down"
+	        --expect "capax-init: device manager started" \
+	        --expect "capax-dmanager: ready" \
+	        --expect "capax-terminal: out scroll-ready" \
+	        --expect "capax-terminal: scrollback up" \
+	        --expect "capax-terminal: scrollback down"
 
 m4a-terminal-scrollback-smoke-x86_64: init-smoke-build-x86_64
-	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/x86_64/initrd.img --timeout 30 \
 	        --script tools/scrollback-smoke.json \
-	        --expect "funos-init: device manager started" \
-	        --expect "funos-dmanager: ready" \
-	        --expect "funos-terminal: out scroll-ready" \
-	        --expect "funos-terminal: scrollback up" \
-	        --expect "funos-terminal: scrollback down"
+	        --expect "capax-init: device manager started" \
+	        --expect "capax-dmanager: ready" \
+	        --expect "capax-terminal: out scroll-ready" \
+	        --expect "capax-terminal: scrollback up" \
+	        --expect "capax-terminal: scrollback down"
 
 exec-smoke: exec-smoke-arm64
 
 exec-smoke-arm64: init-smoke-build-arm64
-	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --script tools/exec-smoke.json \
 	        --timeout 15 \
-	        --expect "funos: boot OK" --expect "funos: init starting" \
-	        --expect "funos-init: services started" --expect "funos-console: ready" \
-	        --expect "funos-shell: ready" --expect "funos-child: hello" \
-	        --expect "funos-init: shell exit=7" --expect "funos: task exit code=7" \
-	        --expect "funos: task exit code=0"
+	        --expect "capax: boot OK" --expect "capax: init starting" \
+	        --expect "capax-init: services started" --expect "capax-console: ready" \
+	        --expect "capax-shell: ready" --expect "capax-child: hello" \
+	        --expect "capax-init: shell exit=7" --expect "capax: task exit code=7" \
+	        --expect "capax: task exit code=0"
 
 task-timer-smoke: $(TASK_TIMER_SMOKE_RUN_TARGETS)
 
 $(TASK_TIMER_SMOKE_BUILD_TARGETS): task-timer-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-timer-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task-timer; \
-	    cp target/build/$*-task-timer/$*-funos/release/funos-kernel out/$*/funos-kernel-task-timer-smoke
+	    cp target/build/$*-task-timer/$*-capax/release/capax-kernel out/$*/capax-kernel-task-timer-smoke
 
 $(TASK_TIMER_SMOKE_RUN_TARGETS): task-timer-smoke-%: task-timer-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-timer-smoke \
-	        --smoke --expect "funos: task timer starting" \
-	        --expect "funos-user: timer loop" --expect "funos: timer worker" \
-	        --expect "funos: task exit code=42" --expect "funos: task idle" \
-	        --require-regex '(?s)funos: timer worker.*funos: task exit code=42.*funos: task idle ticks=[1-9][0-9]*'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-timer-smoke \
+	        --smoke --expect "capax: task timer starting" \
+	        --expect "capax-user: timer loop" --expect "capax: timer worker" \
+	        --expect "capax: task exit code=42" --expect "capax: task idle" \
+	        --require-regex '(?s)capax: timer worker.*capax: task exit code=42.*capax: task idle ticks=[1-9][0-9]*'
 
 task-multi-smoke: $(TASK_MULTI_SMOKE_RUN_TARGETS)
 
 $(TASK_MULTI_SMOKE_BUILD_TARGETS): task-multi-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-multi-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task-multi; \
-	    cp target/build/$*-task-multi/$*-funos/release/funos-kernel out/$*/funos-kernel-task-multi-smoke
+	    cp target/build/$*-task-multi/$*-capax/release/capax-kernel out/$*/capax-kernel-task-multi-smoke
 
 $(TASK_MULTI_SMOKE_RUN_TARGETS): task-multi-smoke-%: task-multi-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-multi-smoke \
-	        --smoke --expect "funos: task multi starting" \
-	        --expect "funos-user: about to guard fault" \
-	        --expect "funos: user guard-page fault" \
-	        --expect "funos: task fault terminated" \
-	        --expect "funos-user: hello" --expect "funos: task exit code=42" \
-	        --expect "funos: task idle" \
-	        --require-regex 'funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-multi-smoke \
+	        --smoke --expect "capax: task multi starting" \
+	        --expect "capax-user: about to guard fault" \
+	        --expect "capax: user guard-page fault" \
+	        --expect "capax: task fault terminated" \
+	        --expect "capax-user: hello" --expect "capax: task exit code=42" \
+	        --expect "capax: task idle" \
+	        --require-regex 'capax: task idle ticks=[0-9]+'
 
 task-badptr-smoke: $(TASK_BADPTR_SMOKE_RUN_TARGETS)
 
 $(TASK_BADPTR_SMOKE_BUILD_TARGETS): task-badptr-smoke-build-%: build-%
 	@mkdir -p out/$*
 	@set -eu; \
-	    flags="--sysroot $(ROOT)/target/sysroot/$*-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
+	    flags="--sysroot $(ROOT)/target/sysroot/$*-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/$*.ld"; \
 	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
-	    CARGO_TARGET_$(call uc,$*)_FUNOS_RUSTFLAGS="$$flags" \
+	    CARGO_TARGET_$(call uc,$*)_CAPAX_RUSTFLAGS="$$flags" \
 	    cargo build --release --quiet --features task-badptr-smoke \
-	        --target targets/$*-funos.json -p funos-kernel \
+	        --target targets/$*-capax.json -p capax-kernel \
 	        --target-dir target/build/$*-task-badptr; \
-	    cp target/build/$*-task-badptr/$*-funos/release/funos-kernel out/$*/funos-kernel-task-badptr-smoke
+	    cp target/build/$*-task-badptr/$*-capax/release/capax-kernel out/$*/capax-kernel-task-badptr-smoke
 
 $(TASK_BADPTR_SMOKE_RUN_TARGETS): task-badptr-smoke-%: task-badptr-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-badptr-smoke \
-	        --smoke --expect "funos: task starting" \
-	        --expect "funos-user: about to bad pointer" \
-	        --expect "funos: task exit code=7" \
-	        --expect "funos: task idle" \
-	        --require-regex 'funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-badptr-smoke \
+	        --smoke --expect "capax: task starting" \
+	        --expect "capax-user: about to bad pointer" \
+	        --expect "capax: task exit code=7" \
+	        --expect "capax: task idle" \
+	        --require-regex 'capax: task idle ticks=[0-9]+'
 
 $(TASK_FAULT_SMOKE_RUN_TARGETS): task-fault-smoke-%: task-fault-smoke-build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel-task-fault-smoke \
-	        --smoke --expect "funos: task starting" \
-	        --expect "funos-user: about to fault" \
-	        --expect "funos: user write-protection fault" \
-	        --expect "funos: task fault terminated" \
-	        --expect "funos: task idle" \
-	        --require-regex 'funos: task idle ticks=[0-9]+'
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel-task-fault-smoke \
+	        --smoke --expect "capax: task starting" \
+	        --expect "capax-user: about to fault" \
+	        --expect "capax: user write-protection fault" \
+	        --expect "capax: task fault terminated" \
+	        --expect "capax: task idle" \
+	        --require-regex 'capax: task idle ticks=[0-9]+'
 
 run: run-x86_64
 
 $(RUN_TARGETS): run-%: build-%
-	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel --interactive
+	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/capax-kernel --interactive
 
 test-host:
-	@CARGO_NET_OFFLINE=true cargo test --quiet --target-dir target/host -p funos-abi -p funos-kernel-core
+	@CARGO_NET_OFFLINE=true cargo test --quiet --target-dir target/host -p capax-abi -p capax-kernel-core
 
 # A missing marker must make the QEMU harness fail; this exercises the timeout
 # and failure path without touching the kernel images.
 runner-self-test: build-x86_64
-	@if $(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel \
-	        --smoke --timeout 1 --expect "funos: deliberately-missing-marker" \
+	@if $(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel \
+	        --smoke --timeout 1 --expect "capax: deliberately-missing-marker" \
 	        >/dev/null 2>&1; then \
-	    echo "funos: runner self-test failed (missing marker was accepted)" >&2; \
+	    echo "capax: runner self-test failed (missing marker was accepted)" >&2; \
 	    exit 1; \
 	fi
-	@echo "funos: runner self-test ok (missing marker rejected on timeout)"
+	@echo "capax: runner self-test ok (missing marker rejected on timeout)"
 
 clippy:
 	@CARGO_NET_OFFLINE=true cargo clippy --quiet --target-dir target/host \
-	    -p funos-abi -p funos-kernel-core --all-targets -- -D warnings
+	    -p capax-abi -p capax-kernel-core --all-targets -- -D warnings
 
 fmt:
 	@cargo fmt --all
@@ -1710,7 +1710,7 @@ metrics: build
 	@rm -rf target/metrics && mkdir -p target/metrics
 	@for target in $(TARGETS); do \
 	    for run in 1 2 3 4 5; do \
-	        $(PYTHON) tools/qemu.py --target $$target --kernel out/$$target/funos-kernel \
+	        $(PYTHON) tools/qemu.py --target $$target --kernel out/$$target/capax-kernel \
 	            --smoke --metrics-file target/metrics/$$target-$$run.json > /dev/null || exit 1; \
 	    done; \
 	done

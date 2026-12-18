@@ -8,21 +8,21 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
-use funos_virtio::{Buffer, PciConfig, Transport, VirtQueue};
+use capax_runtime as rt;
+use capax_virtio::{Buffer, PciConfig, Transport, VirtQueue};
 
-static START: &[u8] = b"funos-block: start\n";
-static MAPPED: &[u8] = b"funos-block: device mapped\n";
-static MMIO_OK: &[u8] = b"funos-block: virtio mmio ok\n";
-static PCI_OK: &[u8] = b"funos-block: virtio pci ok\n";
-static QUEUE_OK: &[u8] = b"funos-block: queue ok\n";
-static CAPACITY_PREFIX: &[u8] = b"funos-block: capacity ";
-static WRITE_OK: &[u8] = b"funos-block: write ok\n";
-static READ_OK: &[u8] = b"funos-block: read ok\n";
-static IO_OK: &[u8] = b"funos-block: io ok\n";
-static ATTACHED: &[u8] = b"funos-block: attached\n";
-static READY: &[u8] = b"funos-block: ready\n";
-static FAILED: &[u8] = b"funos-block: failed\n";
+static START: &[u8] = b"capax-block: start\n";
+static MAPPED: &[u8] = b"capax-block: device mapped\n";
+static MMIO_OK: &[u8] = b"capax-block: virtio mmio ok\n";
+static PCI_OK: &[u8] = b"capax-block: virtio pci ok\n";
+static QUEUE_OK: &[u8] = b"capax-block: queue ok\n";
+static CAPACITY_PREFIX: &[u8] = b"capax-block: capacity ";
+static WRITE_OK: &[u8] = b"capax-block: write ok\n";
+static READ_OK: &[u8] = b"capax-block: read ok\n";
+static IO_OK: &[u8] = b"capax-block: io ok\n";
+static ATTACHED: &[u8] = b"capax-block: attached\n";
+static READY: &[u8] = b"capax-block: ready\n";
+static FAILED: &[u8] = b"capax-block: failed\n";
 
 const BLOCK_DEVICE_ID: u32 = 2;
 const QUEUE_NUM: u16 = 8;

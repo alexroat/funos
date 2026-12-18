@@ -14,11 +14,11 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
+use capax_runtime as rt;
 
-static START: &[u8] = b"funos-posix: start\n";
-static READY: &[u8] = b"funos-posix: ready\n";
-static FAILED: &[u8] = b"funos-posix: failed\n";
+static START: &[u8] = b"capax-posix: start\n";
+static READY: &[u8] = b"capax-posix: ready\n";
+static FAILED: &[u8] = b"capax-posix: failed\n";
 
 const FS_PATH_OFFSET: usize = 2048;
 const MAX_APP_FDS: usize = 16;

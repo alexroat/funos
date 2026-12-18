@@ -1,11 +1,11 @@
 [workspace]
 
 [package]
-name = "funos-virtio"
+name = "capax-virtio"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
 [lib]
-name = "funos_virtio"
+name = "capax_virtio"
 path = "src/lib.rs"

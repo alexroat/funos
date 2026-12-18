@@ -19,9 +19,9 @@ mod multiboot2;
 mod pvh;
 
 #[cfg(not(all(target_arch = "arm", feature = "board-h3")))]
-use funos_abi::Arch;
+use capax_abi::Arch;
 #[cfg(not(all(target_arch = "arm", feature = "board-h3")))]
-use funos_abi::BootInfo;
+use capax_abi::BootInfo;
 
 #[cfg(target_arch = "x86_64")]
 /// Parse the x86_64 handoff. Multiboot2 is selected by the magic value in EAX
@@ -50,7 +50,7 @@ pub unsafe fn parse_x86_64(magic: u32, info_addr: u64) -> BootInfo {
         }
     }
 
-    BootInfo::new(Arch::X86_64, funos_abi::BootProtocol::Unknown)
+    BootInfo::new(Arch::X86_64, capax_abi::BootProtocol::Unknown)
 }
 
 #[cfg(target_arch = "x86")]
@@ -72,7 +72,7 @@ pub unsafe fn parse_x86_32(magic: u32, info_addr: u64) -> BootInfo {
         // at the EBX pointer.
         return unsafe { multiboot1::parse(info_addr, Arch::X86_32) };
     }
-    BootInfo::new(Arch::X86_32, funos_abi::BootProtocol::Unknown)
+    BootInfo::new(Arch::X86_32, capax_abi::BootProtocol::Unknown)
 }
 
 #[cfg(all(
@@ -87,7 +87,7 @@ pub unsafe fn parse_x86_32(magic: u32, info_addr: u64) -> BootInfo {
 /// no DTB was supplied.
 pub unsafe fn parse_arm(dtb_addr: u64, arch: Arch) -> BootInfo {
     if dtb_addr == 0 {
-        return BootInfo::new(arch, funos_abi::BootProtocol::Unknown);
+        return BootInfo::new(arch, capax_abi::BootProtocol::Unknown);
     }
     // SAFETY: ARM direct boot supplies a readable device tree blob at this
     // address; the parser bounds its reads using the blob header.

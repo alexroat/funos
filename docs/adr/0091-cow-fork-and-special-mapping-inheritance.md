@@ -42,11 +42,11 @@ shared/device mappings must remain inherited rather than silently disappear.
 ## Evidence
 
 - C-shell smoke: `forktest` now also checks a global memory probe; child writes
-  its copy, parent retains its pre-fork value → `funos-fork: memory-ok`, alongside
+  its copy, parent retains its pre-fork value → `capax-fork: memory-ok`, alongside
   the existing marker/cwd checks.
 - `shmemtest` creates and maps a shared page, forks, the child writes and exits,
-  and the parent observes the child's value → `funos-shmem: child wrote` and
-  `funos-shmem: shared-ok`.
+  and the parent observes the child's value → `capax-shmem: child wrote` and
+  `capax-shmem: shared-ok`.
 - All POSIX file/dir/stdin/hello/shell smokes, H618 reduced-initrd check and the
   native/desktop/SMP CI targets pass. Full rebuild CI: 144.63 s, 149 smoke,
   0 warnings, 105 host tests; incremental follow-up: 101.81 s, 149 smoke.

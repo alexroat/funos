@@ -3,11 +3,11 @@
 
 int main(void) {
     const char path[] = "cfile";
-    const char contents[] = "funos-cfile: written from C\n";
-    const char open_error[] = "funos-cfile: open failed\n";
-    const char write_error[] = "funos-cfile: write failed\n";
-    const char read_error[] = "funos-cfile: read failed\n";
-    const char prefix[] = "funos-cfile: read: ";
+    const char contents[] = "capax-cfile: written from C\n";
+    const char open_error[] = "capax-cfile: open failed\n";
+    const char write_error[] = "capax-cfile: write failed\n";
+    const char read_error[] = "capax-cfile: read failed\n";
+    const char prefix[] = "capax-cfile: read: ";
 
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) {

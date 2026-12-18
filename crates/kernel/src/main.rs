@@ -1,4 +1,4 @@
-//! funos microkernel entry and M1 boot summary.
+//! capax microkernel entry and M1 boot summary.
 //!
 //! M1 only establishes boot, early serial output, a normalized boot summary,
 //! and a panic path. Scheduler, isolation, capabilities, and services begin in
@@ -57,7 +57,7 @@ mod tlb;
 #[cfg(feature = "task-tlb-smoke")]
 mod tlb_test;
 
-use funos_abi::{BootInfo, BootModule, DeviceKind};
+use capax_abi::{BootInfo, BootModule, DeviceKind};
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
@@ -65,40 +65,40 @@ fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
 
     // The panic handler must not itself panic. Writes to the UART are polled
     // and infallible from the kernel's point of view.
-    let _ = console::Writer.write_fmt(format_args!("\nfunos: PANIC: {}\nfunos: HALT\n", info));
+    let _ = console::Writer.write_fmt(format_args!("\ncapax: PANIC: {}\ncapax: HALT\n", info));
     arch::halt_forever()
 }
 
 fn kernel_main(info: BootInfo) -> ! {
     // The serial UART is initialized by the arch entry before any parser runs,
     // so this banner is reachable even when boot information is malformed.
-    console::print(format_args!("\nfunos: booting\n"));
+    console::print(format_args!("\ncapax: booting\n"));
     console::print(format_args!(
-        "funos: arch={} protocol={}\n",
+        "capax: arch={} protocol={}\n",
         info.arch.as_str(),
         info.protocol.as_str()
     ));
     console::print(format_args!(
-        "funos: memory_regions={} usable_bytes={} modules={}\n",
+        "capax: memory_regions={} usable_bytes={} modules={}\n",
         info.memory_map_len,
         info.usable_memory_bytes(),
         info.modules_len
     ));
     console::print(format_args!(
-        "funos: cpus={} start={}\n",
+        "capax: cpus={} start={}\n",
         info.cpus().len(),
         info.cpu_start.as_str()
     ));
     for (index, cpu) in info.cpus().iter().enumerate() {
         console::print(format_args!(
-            "funos: cpu[{}] id={:#x}\n",
+            "capax: cpu[{}] id={:#x}\n",
             index, cpu.hardware_id
         ));
     }
 
     for (index, region) in info.memory().iter().enumerate() {
         console::print(format_args!(
-            "funos: mem[{}] base={:#x} len={:#x} kind={}\n",
+            "capax: mem[{}] base={:#x} len={:#x} kind={}\n",
             index,
             region.base,
             region.len,
@@ -112,25 +112,25 @@ fn kernel_main(info: BootInfo) -> ! {
 
     match info.dtb {
         Some(dtb) => console::print(format_args!(
-            "funos: dtb address={:#x} len={:#x}\n",
+            "capax: dtb address={:#x} len={:#x}\n",
             dtb.address, dtb.len
         )),
-        None => console::print(format_args!("funos: dtb=none\n")),
+        None => console::print(format_args!("capax: dtb=none\n")),
     }
 
     match info.framebuffer {
         Some(fb) => console::print(format_args!(
-            "funos: framebuffer address={:#x} width={} height={} pitch={} bpp={} kind={:?}\n",
+            "capax: framebuffer address={:#x} width={} height={} pitch={} bpp={} kind={:?}\n",
             fb.address, fb.width, fb.height, fb.pitch, fb.bpp, fb.kind
         )),
-        None => console::print(format_args!("funos: framebuffer=none\n")),
+        None => console::print(format_args!("capax: framebuffer=none\n")),
     }
 
     if info.command_line.is_empty() {
-        console::print(format_args!("funos: cmdline=\"\"\n"));
+        console::print(format_args!("capax: cmdline=\"\"\n"));
     } else {
         console::print(format_args!(
-            "funos: cmdline=\"{}\"\n",
+            "capax: cmdline=\"{}\"\n",
             info.command_line.as_str()
         ));
     }
@@ -142,13 +142,13 @@ fn kernel_main(info: BootInfo) -> ! {
         }
     }
     console::print(format_args!(
-        "funos: devices={} virtio_mmio={}\n",
+        "capax: devices={} virtio_mmio={}\n",
         info.devices().len(),
         virtio_mmio
     ));
     if let Some(device) = info.devices().first() {
         console::print(format_args!(
-            "funos: device[0] kind={} base={:#x} len={:#x} irq={}\n",
+            "capax: device[0] kind={} base={:#x} len={:#x} irq={}\n",
             device.kind.as_str(),
             device.mmio_base,
             device.mmio_len,
@@ -158,13 +158,13 @@ fn kernel_main(info: BootInfo) -> ! {
 
     if info.truncated() {
         console::print(format_args!(
-            "funos: boot-info truncated memory_map={} modules={} devices={} cpus={}\n",
+            "capax: boot-info truncated memory_map={} modules={} devices={} cpus={}\n",
             info.memory_map_truncated,
             info.modules_truncated,
             info.devices_truncated,
             info.cpus_truncated
         ));
-        panic!("funos: boot information was truncated");
+        panic!("capax: boot information was truncated");
     }
 
     memory::init(&info);
@@ -178,15 +178,15 @@ fn kernel_main(info: BootInfo) -> ! {
     arch::protect_kernel_memory(&info);
     percpu::init(&info);
 
-    console::print(format_args!("funos: boot OK\n"));
+    console::print(format_args!("capax: boot OK\n"));
     arch::start_secondary_cpus(&info);
     console::print(format_args!(
-        "funos: smp online={} boot={}\n",
+        "capax: smp online={} boot={}\n",
         percpu::online_count(),
         percpu::boot_index()
     ));
     console::print(format_args!(
-        "funos: smp ap_timers={}\n",
+        "capax: smp ap_timers={}\n",
         percpu::timer_ok_count()
     ));
 
@@ -195,9 +195,9 @@ fn kernel_main(info: BootInfo) -> ! {
         crate::process::init(&info);
         crate::syscall::self_test();
         if !crate::arch::vm_teardown_self_test() {
-            panic!("funos: VM teardown self-test failed");
+            panic!("capax: VM teardown self-test failed");
         }
-        console::print(format_args!("funos: vm self-test ok\n"));
+        console::print(format_args!("capax: vm self-test ok\n"));
     }
 
     #[cfg(all(
@@ -214,7 +214,7 @@ fn kernel_main(info: BootInfo) -> ! {
                 crate::arch::run_init_smoke()
             }
             None => {
-                console::print(format_args!("funos: initrd module missing\n"));
+                console::print(format_args!("capax: initrd module missing\n"));
                 panic!("init-smoke requires an initrd boot module");
             }
         }
@@ -234,7 +234,7 @@ fn kernel_main(info: BootInfo) -> ! {
                 crate::arch::run_init_smoke()
             }
             None => {
-                console::print(format_args!("funos: initrd module missing\n"));
+                console::print(format_args!("capax: initrd module missing\n"));
                 panic!("init-smoke requires an initrd boot module");
             }
         }
@@ -246,7 +246,7 @@ fn kernel_main(info: BootInfo) -> ! {
         not(any(target_arch = "aarch64", target_arch = "x86_64"))
     ))]
     {
-        console::print(format_args!("funos: init-smoke is arm64/x86_64-only\n"));
+        console::print(format_args!("capax: init-smoke is arm64/x86_64-only\n"));
         arch::halt_forever()
     }
 
@@ -265,7 +265,7 @@ fn kernel_main(info: BootInfo) -> ! {
                 crate::arch::run_smp_exec_smoke()
             }
             None => {
-                console::print(format_args!("funos: initrd module missing\n"));
+                console::print(format_args!("capax: initrd module missing\n"));
                 panic!("smp-exec-smoke requires an initrd boot module");
             }
         }
@@ -278,14 +278,14 @@ fn kernel_main(info: BootInfo) -> ! {
         not(target_arch = "aarch64")
     ))]
     {
-        console::print(format_args!("funos: smp-exec-smoke is arm64-only\n"));
+        console::print(format_args!("capax: smp-exec-smoke is arm64-only\n"));
         arch::halt_forever()
     }
 
     #[cfg(feature = "panic-smoke")]
     {
-        console::print(format_args!("funos: panic smoke requested\n"));
-        panic!("funos panic-smoke test");
+        console::print(format_args!("capax: panic smoke requested\n"));
+        panic!("capax panic-smoke test");
     }
 
     #[cfg(all(
@@ -448,7 +448,7 @@ fn kernel_main(info: BootInfo) -> ! {
 
 fn print_boot_module(index: usize, module: &BootModule) {
     console::print(format_args!(
-        "funos: module[{}] start={:#x} len={:#x}\n",
+        "capax: module[{}] start={:#x} len={:#x}\n",
         index, module.start, module.len
     ));
 }

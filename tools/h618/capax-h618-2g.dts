@@ -1,5 +1,5 @@
 /dts-v1/;
-/include/ "funos-h618-base.dtsi"
+/include/ "capax-h618-base.dtsi"
 / {
 	memory@40000000 {
 		device_type = "memory";

@@ -13,8 +13,8 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use funos_abi::MAX_CPUS;
-use funos_kernel_core::sync::{SpinLock, SpinLockGuard};
+use capax_abi::MAX_CPUS;
+use capax_kernel_core::sync::{SpinLock, SpinLockGuard};
 
 static LOCK: SpinLock<()> = SpinLock::new(());
 static ROOT: AtomicUsize = AtomicUsize::new(0);
@@ -158,7 +158,7 @@ pub fn self_test() -> bool {
     let online = crate::percpu::online_count();
     let stats = shootdown(root, 0x1000, 4096);
     crate::console::print(format_args!(
-        "funos: smp tlb acks={} matched={} mask={:#x} online={}\n",
+        "capax: smp tlb acks={} matched={} mask={:#x} online={}\n",
         stats.acks, stats.matched, stats.matched_mask, online
     ));
     stats.acks == online && stats.matched == online

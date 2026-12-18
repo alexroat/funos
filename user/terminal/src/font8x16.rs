@@ -1,4 +1,4 @@
-//! 8x16 ASCII bitmap glyphs for the funos terminal.
+//! 8x16 ASCII bitmap glyphs for the capax terminal.
 //!
 //! Derived from `font8x8` by Daniel Hepper (https://github.com/dhepper/font8x8),
 //! which is released into the public domain and based on public-domain IBM VGA

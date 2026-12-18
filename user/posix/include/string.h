@@ -1,5 +1,5 @@
-#ifndef FUNOS_STRING_H
-#define FUNOS_STRING_H
+#ifndef CAPAX_STRING_H
+#define CAPAX_STRING_H
 
 #include <stddef.h>
 

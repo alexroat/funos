@@ -35,17 +35,17 @@ EMAC, USB EHCI, HDMI/LCD display models and an audio model.
    GIC share a section on H3, so the device-section mapper accepts an already
    mapped device section rather than requiring two distinct sections.
 5. **QEMU runner and CI.** Add the `arm32-h3` QEMU target:
-   `-M orangepi-pc -cpu cortex-a7 -m 1G`, kernel `out/arm32/funos-kernel-h3`,
+   `-M orangepi-pc -cpu cortex-a7 -m 1G`, kernel `out/arm32/capax-kernel-h3`,
    and a `h3-smoke` target. The runner's smoke requirement uses the target's
    `arch=arm32` name independently from the target key. CI includes `h3-smoke`.
 
 ## Verification
 
-- `make h3-smoke`: boot markers on QEMU `orangepi-pc`, `funos: boot OK`,
-  `funos: mmu=wx`, `funos: cpus=1 start=unknown`, 1 GiB synthetic RAM, serial
+- `make h3-smoke`: boot markers on QEMU `orangepi-pc`, `capax: boot OK`,
+  `capax: mmu=wx`, `capax: cpus=1 start=unknown`, 1 GiB synthetic RAM, serial
   output via H3 UART0.
 - Final `make ci`: exit 0 in 169.5 s, 0 warnings, 105 host tests, all four
-  baseline kernel builds, 137 `funos-smoke: OK` results including
+  baseline kernel builds, 137 `capax-smoke: OK` results including
   `arm32-h3` (around 146 ms in the CI run).
 - QEMU H3 device models are visible (UART, GIC, CCU, SD host, EMAC, USB,
   HDMI/LCD, audio), but no H3 driver is started beyond the serial console.

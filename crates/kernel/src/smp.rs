@@ -1,6 +1,6 @@
 //! Inter-processor interrupt routing for the SMP gate.
 //!
-//! The pending-bit router lives in `funos_kernel_core::smp`; this module sends
+//! The pending-bit router lives in `capax_kernel_core::smp`; this module sends
 //! arm64 SGIs and turns a reschedule IPI into a per-CPU preemption.
 
 #[cfg(any(
@@ -11,7 +11,7 @@
 ))]
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use funos_kernel_core::smp::{CpuId, IpiKind, PendingIpis};
+use capax_kernel_core::smp::{CpuId, IpiKind, PendingIpis};
 
 static PENDING: PendingIpis = PendingIpis::new();
 #[cfg(any(

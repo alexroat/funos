@@ -10,7 +10,7 @@
 M4b needs several independent service conversations: the filesystem talks to the
 block service, the shell talks to the filesystem, and the terminal has to pass
 the filesystem channels to the shell. The first implementation used one shared
-endpoint for both directions of a conversation. In funos an endpoint has one
+endpoint for both directions of a conversation. In capax an endpoint has one
 receive queue, so a service that sends a request and then waits for a reply can
 dequeue its own request. The M4b.2 mount failed exactly this way: the filesystem
 service received its own `MSG_BLOCK_ATTACH` capability message and could not

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the minimal no_std sysroot for one funos target.
+# Build the minimal no_std sysroot for one capax target.
 #
 # We cannot use the prebuilt host std for cross targets and do not want to
 # require network access or commit multi-megabyte core rlibs. This script
@@ -25,11 +25,11 @@ core_source="$sysroot/lib/rustlib/src/rust/library/core/src/lib.rs"
 compiler_builtins="$root/vendor/compiler_builtins/src/lib.rs"
 
 if [ ! -f "$core_source" ]; then
-    echo "funos: rust-src not installed; missing $core_source" >&2
+    echo "capax: rust-src not installed; missing $core_source" >&2
     exit 1
 fi
 if [ ! -f "$compiler_builtins" ]; then
-    echo "funos: missing vendored compiler_builtins at $compiler_builtins" >&2
+    echo "capax: missing vendored compiler_builtins at $compiler_builtins" >&2
     exit 1
 fi
 
@@ -41,7 +41,7 @@ common="$common -C codegen-units=1 -C strip=symbols -Z force-unstable-if-unmarke
 rm -rf "$out"
 mkdir -p "$libdir"
 
-printf 'funos: compiling core for %s\n' "$target"
+printf 'capax: compiling core for %s\n' "$target"
 RUSTC_BOOTSTRAP=1 rustc \
     --crate-name core --edition=2021 "$core_source" \
     $common --target "$spec" --out-dir "$libdir"
@@ -52,12 +52,12 @@ RUSTC_BOOTSTRAP=1 rustc \
 builtins_cfgs="--cfg feature=\"compiler-builtins\" --cfg feature=\"default\""
 builtins_cfgs="$builtins_cfgs --cfg feature=\"mem\" --cfg feature=\"unstable\""
 case "$target" in
-    x86_32-funos|x86_64-funos|x86_64-user-funos|arm64-funos)
+    x86_32-capax|x86_64-capax|x86_64-user-capax|arm64-capax)
         builtins_cfgs="$builtins_cfgs --cfg feature=\"mem-unaligned\""
         ;;
 esac
 
-printf 'funos: compiling compiler_builtins for %s\n' "$target"
+printf 'capax: compiling compiler_builtins for %s\n' "$target"
 # shellcheck disable=SC2086
 RUSTC_BOOTSTRAP=1 rustc \
     --crate-name compiler_builtins \
@@ -67,8 +67,8 @@ RUSTC_BOOTSTRAP=1 rustc \
     "$compiler_builtins"
 
 if [ ! -f "$libdir/libcore.rlib" ] || [ ! -f "$libdir/libcompiler_builtins.rlib" ]; then
-    echo "funos: sysroot build did not produce expected rlibs in $libdir" >&2
+    echo "capax: sysroot build did not produce expected rlibs in $libdir" >&2
     exit 1
 fi
 
-printf 'funos: sysroot ready for %s\n' "$target"
+printf 'capax: sysroot ready for %s\n' "$target"

@@ -5,11 +5,11 @@
 //! companion Multiboot1 header and parses its information structure into the
 //! same normalized `BootInfo`.
 
-use funos_abi::{Arch, BootInfo, BootModule, BootProtocol, MemoryKind, MemoryRegion};
+use capax_abi::{Arch, BootInfo, BootModule, BootProtocol, MemoryKind, MemoryRegion};
 
 pub const MAGIC: u32 = 0x2bad_b002;
 
-const MAX_CMDLINE: usize = funos_abi::MAX_CMDLINE;
+const MAX_CMDLINE: usize = capax_abi::MAX_CMDLINE;
 
 // Multiboot1 information-structure offsets.
 const INFO_FLAGS: u64 = 0;
@@ -64,11 +64,11 @@ pub unsafe fn parse(info_addr: u64, arch: Arch) -> BootInfo {
         let count = unsafe { read_u32(info_addr + INFO_MODS_COUNT) };
         // SAFETY: bootloader-provided module count/table.
         let table = unsafe { read_u32(info_addr + INFO_MODS_ADDR) } as u64;
-        if count > funos_abi::MAX_BOOT_MODULES as u32 {
+        if count > capax_abi::MAX_BOOT_MODULES as u32 {
             info.note_module_truncation();
         }
-        let count = if count > funos_abi::MAX_BOOT_MODULES as u32 {
-            funos_abi::MAX_BOOT_MODULES as u32
+        let count = if count > capax_abi::MAX_BOOT_MODULES as u32 {
+            capax_abi::MAX_BOOT_MODULES as u32
         } else {
             count
         };

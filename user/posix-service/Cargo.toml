@@ -1,17 +1,17 @@
 [workspace]
 
 [package]
-name = "funos-posix-service"
+name = "capax-posix-service"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
 [[bin]]
-name = "funos-posix-service"
+name = "capax-posix-service"
 path = "src/main.rs"
 
 [dependencies]
-funos-runtime = { path = "../runtime" }
+capax-runtime = { path = "../runtime" }
 
 [profile.release]
 opt-level = "s"

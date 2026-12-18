@@ -9,66 +9,66 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
+use capax_runtime as rt;
 
-static HELLO: &[u8] = b"funos-init: hello\n";
+static HELLO: &[u8] = b"capax-init: hello\n";
 static CHILD_NAME: &[u8] = b"child";
 static CONSOLE_NAME: &[u8] = b"console";
 static SHELL_NAME: &[u8] = b"shell";
-static SPAWNED_CHILD: &[u8] = b"funos-init: spawned child\n";
-static CHILD_EXIT: &[u8] = b"funos-init: child exit=7\n";
-static SPAWN_FAILED: &[u8] = b"funos-init: spawn failed\n";
-static UNEXPECTED: &[u8] = b"funos-init: unexpected status\n";
-static SERVICES: &[u8] = b"funos-init: services started\n";
-static SHELL_EXIT: &[u8] = b"funos-init: shell exit=";
+static SPAWNED_CHILD: &[u8] = b"capax-init: spawned child\n";
+static CHILD_EXIT: &[u8] = b"capax-init: child exit=7\n";
+static SPAWN_FAILED: &[u8] = b"capax-init: spawn failed\n";
+static UNEXPECTED: &[u8] = b"capax-init: unexpected status\n";
+static SERVICES: &[u8] = b"capax-init: services started\n";
+static SHELL_EXIT: &[u8] = b"capax-init: shell exit=";
 static SHARED_NAME: &[u8] = b"shared";
-static SHARED_OK: &[u8] = b"funos-init: shared memory ok\n";
-static SHARED_FAILED: &[u8] = b"funos-init: shared memory failed\n";
+static SHARED_OK: &[u8] = b"capax-init: shared memory ok\n";
+static SHARED_FAILED: &[u8] = b"capax-init: shared memory failed\n";
 static NOTIFIER_NAME: &[u8] = b"notifier";
-static NOTIFICATION_OK: &[u8] = b"funos-init: notification wait ok\n";
-static CAP_TRANSFER_OK: &[u8] = b"funos-init: capability transfer ok\n";
-static NOTIFICATION_FAILED: &[u8] = b"funos-init: notification wait failed\n";
-static DEVICE_GPU_FOUND: &[u8] = b"funos-init: gpu device found\n";
-static DEVICE_INPUT_FOUND: &[u8] = b"funos-init: input device found\n";
-static DEVICE_INPUT2_FOUND: &[u8] = b"funos-init: second input device found\n";
-static DEVICE_BLOCK_FOUND: &[u8] = b"funos-init: block device found\n";
-static DEVICE_NET_FOUND: &[u8] = b"funos-init: net device found\n";
-static DEVICE_AUDIO_FOUND: &[u8] = b"funos-init: audio device found\n";
-static DEVICE_PROBE_DONE: &[u8] = b"funos-init: device probe done\n";
-static DEVICE_PROBE_FAILED: &[u8] = b"funos-init: device probe failed\n";
-static DMA_BUFFER_OK: &[u8] = b"funos-init: dma buffer mapping ok\n";
-static SURFACE_OK: &[u8] = b"funos-init: surface mapping ok\n";
-static BUFFER_FAILED: &[u8] = b"funos-init: dma/surface mapping failed\n";
-static DEVICE_IRQ_OK: &[u8] = b"funos-init: device irq path ok\n";
+static NOTIFICATION_OK: &[u8] = b"capax-init: notification wait ok\n";
+static CAP_TRANSFER_OK: &[u8] = b"capax-init: capability transfer ok\n";
+static NOTIFICATION_FAILED: &[u8] = b"capax-init: notification wait failed\n";
+static DEVICE_GPU_FOUND: &[u8] = b"capax-init: gpu device found\n";
+static DEVICE_INPUT_FOUND: &[u8] = b"capax-init: input device found\n";
+static DEVICE_INPUT2_FOUND: &[u8] = b"capax-init: second input device found\n";
+static DEVICE_BLOCK_FOUND: &[u8] = b"capax-init: block device found\n";
+static DEVICE_NET_FOUND: &[u8] = b"capax-init: net device found\n";
+static DEVICE_AUDIO_FOUND: &[u8] = b"capax-init: audio device found\n";
+static DEVICE_PROBE_DONE: &[u8] = b"capax-init: device probe done\n";
+static DEVICE_PROBE_FAILED: &[u8] = b"capax-init: device probe failed\n";
+static DMA_BUFFER_OK: &[u8] = b"capax-init: dma buffer mapping ok\n";
+static SURFACE_OK: &[u8] = b"capax-init: surface mapping ok\n";
+static BUFFER_FAILED: &[u8] = b"capax-init: dma/surface mapping failed\n";
+static DEVICE_IRQ_OK: &[u8] = b"capax-init: device irq path ok\n";
 static DISPLAY_NAME: &[u8] = b"display";
-static DISPLAY_STARTED: &[u8] = b"funos-init: display started\n";
+static DISPLAY_STARTED: &[u8] = b"capax-init: display started\n";
 static DEVICE_MANAGER_NAME: &[u8] = b"device-manager";
-static DEVICE_MANAGER_STARTED: &[u8] = b"funos-init: device manager started\n";
-static DEVICE_MANAGER_WAIT_FAILED: &[u8] = b"funos-init: device manager wait failed\n";
-static DEVICE_MANAGER_SEND_FAILED: &[u8] = b"funos-init: device manager send failed\n";
-static DEVICE_MANAGER_COUNT_FAILED: &[u8] = b"funos-init: device manager count failed\n";
-static DEVICE_MANAGER_COUNT_TAG: &[u8] = b"funos-init: device manager count tag\n";
-static DEVICE_MANAGER_CAP_FAILED: &[u8] = b"funos-init: device manager cap failed\n";
-static DEVICE_MANAGER_EXIT: &[u8] = b"funos-init: device manager exit\n";
+static DEVICE_MANAGER_STARTED: &[u8] = b"capax-init: device manager started\n";
+static DEVICE_MANAGER_WAIT_FAILED: &[u8] = b"capax-init: device manager wait failed\n";
+static DEVICE_MANAGER_SEND_FAILED: &[u8] = b"capax-init: device manager send failed\n";
+static DEVICE_MANAGER_COUNT_FAILED: &[u8] = b"capax-init: device manager count failed\n";
+static DEVICE_MANAGER_COUNT_TAG: &[u8] = b"capax-init: device manager count tag\n";
+static DEVICE_MANAGER_CAP_FAILED: &[u8] = b"capax-init: device manager cap failed\n";
+static DEVICE_MANAGER_EXIT: &[u8] = b"capax-init: device manager exit\n";
 static BLOCK_NAME: &[u8] = b"block";
-static BLOCK_STARTED: &[u8] = b"funos-init: block started\n";
+static BLOCK_STARTED: &[u8] = b"capax-init: block started\n";
 static FS_NAME: &[u8] = b"fs";
-static FS_STARTED: &[u8] = b"funos-init: filesystem started\n";
+static FS_STARTED: &[u8] = b"capax-init: filesystem started\n";
 static NET_NAME: &[u8] = b"net";
-static NET_STARTED: &[u8] = b"funos-init: net started\n";
+static NET_STARTED: &[u8] = b"capax-init: net started\n";
 static AUDIO_NAME: &[u8] = b"audio";
-static AUDIO_STARTED: &[u8] = b"funos-init: audio started\n";
+static AUDIO_STARTED: &[u8] = b"capax-init: audio started\n";
 static INPUT_NAME: &[u8] = b"input";
-static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
-static INPUT2_STARTED: &[u8] = b"funos-init: pointer input started\n";
+static INPUT_STARTED: &[u8] = b"capax-init: input started\n";
+static INPUT2_STARTED: &[u8] = b"capax-init: pointer input started\n";
 #[cfg(not(feature = "desktop-ui"))]
 static TERMINAL_NAME: &[u8] = b"terminal";
 #[cfg(not(feature = "desktop-ui"))]
-static TERMINAL_STARTED: &[u8] = b"funos-init: terminal started\n";
+static TERMINAL_STARTED: &[u8] = b"capax-init: terminal started\n";
 #[cfg(feature = "desktop-ui")]
 static DESKTOP_NAME: &[u8] = b"desktop";
 #[cfg(feature = "desktop-ui")]
-static DESKTOP_STARTED: &[u8] = b"funos-init: desktop started\n";
+static DESKTOP_STARTED: &[u8] = b"capax-init: desktop started\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {

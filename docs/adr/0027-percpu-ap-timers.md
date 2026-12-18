@@ -33,8 +33,8 @@ feature-gated scheduler module.
    in this increment.
 4. **Per-CPU tick state.** `percpu` keeps hardware-id to BootInfo-index
    mapping and per-CPU timer tick counters plus a timer-ready bitmask. Each AP
-   prints `funos: cpu N timer ok` after three timer ticks and marks ready. The
-   boot CPU waits for success and prints `funos: smp ap_timers=N`.
+   prints `capax: cpu N timer ok` after three timer ticks and marks ready. The
+   boot CPU waits for success and prints `capax: smp ap_timers=N`.
 5. **Scheduler scope.** Only IRQ acknowledge, timer rearm, and tick accounting
    happen on APs. The per-CPU run queues/current-thread scheduler remains the
    next increment; APs still do not run user or kernel scheduler threads.
@@ -42,7 +42,7 @@ feature-gated scheduler module.
 ## Verification
 
 - `make ap-smoke`: arm64 `-smp 2` and `-smp 4` require CPU1..3 `timer ok`,
-  `funos: smp online=2/4`, and `funos: smp ap_timers=1/3`.
+  `capax: smp online=2/4`, and `capax: smp ap_timers=1/3`.
 - `make ap-init-smoke`: initrd/shared-memory/notification/shell still pass with
   two vCPUs while AP1 takes timer interrupts.
 - `make sched-smoke` and the full timer/task matrix continue to pass through

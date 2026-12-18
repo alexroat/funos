@@ -1,6 +1,6 @@
 # POSIX profile and conformance
 
-**Status: bring-up target defined; FUNOFS v2, service-local file descriptors,
+**Status: bring-up target defined; CAPAXFS v2, service-local file descriptors,
 a first C toolchain, C open/read/write/close and a POSIX personality/VFS
 service mediating fds and console input for C children are implemented
 (2026-12-18). No POSIX interface or conformance is claimed.** The user made a POSIX base the current objective after
@@ -20,7 +20,7 @@ published before any compatibility claim.
   in this file at M6, with a conformance matrix naming every mandatory
   interface in the declared profile. The profile will prefer a smaller,
   fully implemented and tested surface over a broad, unverified one.
-- POSIX is an optional user-space layer over native funos services. The kernel
+- POSIX is an optional user-space layer over native capax services. The kernel
   never implements POSIX paths, file descriptors, PIDs, UIDs, signals, sockets,
   or errno. Binary Linux compatibility and the Linux syscall ABI are parked
   (ADR-0007).
@@ -39,15 +39,15 @@ list is part of the M6 profile declaration.
 | Memory | `mmap`/`munmap`/`mprotect`, `brk`, shared anonymous mappings, file-backed mappings, guard pages, strict isolation. |
 | I/O and timers | Clocks, `nanosleep`, POSIX timers, `sigwait`, `select`/`poll`, non-blocking descriptors, timeouts, pipe/socket readiness. |
 | Sockets | `AF_INET` and `AF_INET6` over the native network service, `AF_UNIX` local sockets, socket/bind/listen/accept/connect/send/recv/shutdown, `getsockopt`/`setsockopt`, resolver/`getaddrinfo`, blocking and non-blocking modes. No second network stack in the POSIX layer. |
-| C library | Required libc surface, stdio, malloc/free, strings, C/POSIX locale, errno, `setjmp`/`longjmp`, pthread and signal glue, exact C ABI and headers, documented sysroot and `funos-cc`. |
+| C library | Required libc surface, stdio, malloc/free, strings, C/POSIX locale, errno, `setjmp`/`longjmp`, pthread and signal glue, exact C ABI and headers, documented sysroot and `capax-cc`. |
 | Shell/utilities | A POSIX shell and a small set of permissively licensed utilities for scripts, redirection, fork/exec, pipes, and interactive job control/terminal semantics. |
 
 ## Progress note
 
-FUNOFS v2 and a path-aware shell (`mkdir`, `cd`, `pwd`, path `ls/cat/save/rm`)
+CAPAXFS v2 and a path-aware shell (`mkdir`, `cd`, `pwd`, path `ls/cat/save/rm`)
 are implemented (ADR-0076), the FS service has a service-local
 open/read/write/close descriptor table (ADR-0077), a first C toolchain
-(`funos-cc` + crt0 + minimal libc) builds a C hello (ADR-0078), C file I/O
+(`capax-cc` + crt0 + minimal libc) builds a C hello (ADR-0078), C file I/O
 goes through the POSIX personality/VFS service (ADR-0080), C `read(0)` is
 available, and cwd/chdir plus mkdir/unlink/rmdir are available for the active
 C child (ADR-0081). A minimal C shell with `cd`/`run`/`forktest`/`help`/`exit` builtins and a
@@ -68,7 +68,8 @@ its own reply endpoint while sharing the request endpoint, so parent/child
 replies are routed separately (ADR-0089); fork uses CoW for writable private
 pages and inherits shared/device mapping windows (ADR-0091).
 The C POSIX shell is reachable from the graphical terminal with the POSIX icon
-or the native `posix` command (ADR-0092). Standalone utilities beyond that,
+or the native `posix` command (ADR-0092). The project is now Capax; CAPAXFS is
+a legacy bring-up FS and the target is FAT32 then ext4 (ADR-0093). Standalone utilities beyond that,
 pipes/redirection/scripts, per-process stdio/credential ownership, an
 authoritative process server, signals, stat/fstat, permissions, the wider libc
 and the declared conformance subset remain to be built. The working status matrix is
@@ -89,7 +90,7 @@ what a set of simple POSIX applications needs:
 - memory: `brk`/`mmap`/`munmap`;
 - time: `clock_gettime`/`nanosleep`;
 - C library: startup, strings, allocation, stdio over the file-descriptor
-  layer, and a `funos-cc` clang wrapper/sysroot.
+  layer, and a `capax-cc` clang wrapper/sysroot.
 
 Threads/TLS, sockets, dynamic linking and the wider profile follow after the
 subset passes. `/dev` nodes are added only as a VFS front-end over native
@@ -100,8 +101,8 @@ device services; they are not required for the first file/process tests.
 - The profile will be an explicit list, not "POSIX-like". Every mandatory
   interface in it gets a matrix row and at least one conformance test.
 - Tests will include a published POSIX test suite (for example the Open POSIX
-  Test Suite), custom tests for funos-specific gaps, and real C programs built
-  with `funos-cc`/the documented sysroot.
+  Test Suite), custom tests for capax-specific gaps, and real C programs built
+  with `capax-cc`/the documented sysroot.
 - Each target runs the suite where its toolchain/libc is available. A skipped
   feature must have a documented reason in the profile/matrix, never silent
   omission.

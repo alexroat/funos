@@ -16,11 +16,11 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use funos_abi::{BootInfo, MemoryKind, USER_SPACE_BASE_32};
-use funos_kernel_core::alloc::MAX_PHYS_BYTES;
+use capax_abi::{BootInfo, MemoryKind, USER_SPACE_BASE_32};
+use capax_kernel_core::alloc::MAX_PHYS_BYTES;
 
 #[cfg(feature = "user-smoke")]
-use funos_abi::{user_guard_page_32, USER_PAGE_SIZE, USER_SPACE_END_32};
+use capax_abi::{user_guard_page_32, USER_PAGE_SIZE, USER_SPACE_END_32};
 
 const PAGE_SIZE_U32: u32 = 4096;
 const PAGE_SIZE_U64: u64 = PAGE_SIZE_U32 as u64;
@@ -539,7 +539,7 @@ pub fn enable_kernel_wx(info: &BootInfo) {
     check_l1(l1, kernel_l2, kernel_section);
     KERNEL_ROOT.store(l1, Ordering::Release);
     enable_mmu(l1);
-    crate::console::print(format_args!("funos: mmu=wx\n"));
+    crate::console::print(format_args!("capax: mmu=wx\n"));
 }
 
 /// A private user address space in the 3-4 GiB window. The L1 table is the

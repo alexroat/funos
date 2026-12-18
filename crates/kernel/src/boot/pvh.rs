@@ -4,11 +4,11 @@
 //! Xen HVM `start_info` structure passed in EBX. M1 consumes only the memory
 //! map, command line, and module list.
 
-use funos_abi::{Arch, BootInfo, BootModule, BootProtocol, MemoryKind, MemoryRegion};
+use capax_abi::{Arch, BootInfo, BootModule, BootProtocol, MemoryKind, MemoryRegion};
 
 pub const MAGIC: u32 = 0x336e_c578;
 
-const MAX_CMDLINE: usize = funos_abi::MAX_CMDLINE;
+const MAX_CMDLINE: usize = capax_abi::MAX_CMDLINE;
 
 // x86/HVM start_info offsets.
 const START_INFO_VERSION: u64 = 4;
@@ -59,11 +59,11 @@ pub unsafe fn parse(start_info: u64) -> BootInfo {
     // SAFETY: same structure.
     let modlist = unsafe { read_u64(start_info + START_INFO_MODLIST) };
     let mut i = 0u64;
-    if nr_modules > funos_abi::MAX_BOOT_MODULES as u64 {
+    if nr_modules > capax_abi::MAX_BOOT_MODULES as u64 {
         info.note_module_truncation();
     }
-    let limit = if nr_modules > funos_abi::MAX_BOOT_MODULES as u64 {
-        funos_abi::MAX_BOOT_MODULES as u64
+    let limit = if nr_modules > capax_abi::MAX_BOOT_MODULES as u64 {
+        capax_abi::MAX_BOOT_MODULES as u64
     } else {
         nr_modules
     };
@@ -107,11 +107,11 @@ pub unsafe fn parse(start_info: u64) -> BootInfo {
 /// `base` must point to `entries` readable memory-map entries of 24 bytes each.
 unsafe fn parse_memory_map(base: u64, entries: u64, info: &mut BootInfo) {
     let mut i = 0u64;
-    if entries > funos_abi::MAX_MEMORY_REGIONS as u64 {
+    if entries > capax_abi::MAX_MEMORY_REGIONS as u64 {
         info.note_memory_truncation();
     }
-    let limit = if entries > funos_abi::MAX_MEMORY_REGIONS as u64 {
-        funos_abi::MAX_MEMORY_REGIONS as u64
+    let limit = if entries > capax_abi::MAX_MEMORY_REGIONS as u64 {
+        capax_abi::MAX_MEMORY_REGIONS as u64
     } else {
         entries
     };

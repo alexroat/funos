@@ -1,14 +1,14 @@
 [
   {
-    "expect": "funos-terminal: ready",
+    "expect": "capax-terminal: ready",
     "keys": "help\n"
   },
   {
-    "expect": "funos-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit",
+    "expect": "capax-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit",
     "keys": "echo hi\n"
   },
   {
-    "expect": "funos-terminal: out hi",
+    "expect": "capax-terminal: out hi",
     "keys": "echo Hello, World!\n"
   }
 ]

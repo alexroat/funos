@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aggregate funos smoke-test measurements into a small markdown table."""
+"""Aggregate capax smoke-test measurements into a small markdown table."""
 
 import json
 import statistics
@@ -19,7 +19,7 @@ def main():
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
         if not data.get("success"):
-            print("funos-metrics: failed measurement in {}".format(path), file=sys.stderr)
+            print("capax-metrics: failed measurement in {}".format(path), file=sys.stderr)
             return 1
         by_target[data["target"]].append(data)
 

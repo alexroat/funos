@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Build the small read-only funos initrd archive.
+"""Build the small read-only capax initrd archive.
 
-Format: magic FUNOIRD1, u32 version, u32 count, then 24-byte entries
+Format: magic CAPXIRD1, u32 version, u32 count, then 24-byte entries
 (name[16], u32 offset, u32 size), followed by file bytes.
 """
 
@@ -9,7 +9,7 @@ import argparse
 import struct
 import sys
 
-MAGIC = b"FUNOIRD1"
+MAGIC = b"CAPXIRD1"
 VERSION = 1
 NAME_BYTES = 16
 HEADER_BYTES = 16
@@ -59,7 +59,7 @@ def main():
 
     with open(args.output, "wb") as handle:
         handle.write(image)
-    print("funos-initrd: {} bytes, {} entries".format(len(image), len(files)))
+    print("capax-initrd: {} bytes, {} entries".format(len(image), len(files)))
     return 0
 
 

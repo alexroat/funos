@@ -1,9 +1,9 @@
 [package]
-name = "funos-abi"
+name = "capax-abi"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "funos architecture-independent ABI and boot information types"
+description = "capax architecture-independent ABI and boot information types"
 publish = false
 
 [lib]

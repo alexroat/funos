@@ -6,7 +6,7 @@
 
 use core::arch::asm;
 
-use funos_abi::{CpuStartMethod, MAX_CPUS};
+use capax_abi::{CpuStartMethod, MAX_CPUS};
 
 use crate::boot;
 
@@ -55,7 +55,7 @@ _start:
     sub esp, 8
     push ebx
     push eax
-    call funos_boot
+    call capax_boot
 
 1:
     cli
@@ -66,7 +66,7 @@ _start:
 );
 
 #[no_mangle]
-pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
+pub extern "C" fn capax_boot(magic: u32, info: u32) -> ! {
     super::x86_serial::serial_init();
     // SAFETY: the Multiboot2/Multiboot1 boot contract guarantees `info` points
     // to the boot structure described by `magic`.
@@ -100,7 +100,7 @@ pub extern "C" fn x86_32_secondary_entry(apic_id: u32) -> ! {
         user::load_shared_idt();
         user::load_shared_tss(index);
     }
-    crate::console::print(format_args!("funos: cpu {} online\n", index));
+    crate::console::print(format_args!("capax: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
     #[cfg(feature = "sched-smoke")]
     {
@@ -118,7 +118,7 @@ pub extern "C" fn x86_32_secondary_entry(apic_id: u32) -> ! {
 }
 
 /// Bring up APs with INIT/SIPI through the BSP local APIC.
-pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+pub fn start_secondary_cpus(info: &capax_abi::BootInfo) {
     if info.cpu_start != CpuStartMethod::Apic || info.cpus().len() <= 1 {
         return;
     }
@@ -189,7 +189,7 @@ pub fn run_smp_sched_smoke() {
 }
 
 /// Replace the M1 flat paging-off execution model with a W^X PAE mapping.
-pub fn protect_kernel_memory(_info: &funos_abi::BootInfo) {
+pub fn protect_kernel_memory(_info: &capax_abi::BootInfo) {
     mmu::enable_kernel_wx();
 }
 

@@ -1,4 +1,4 @@
-# ADR-0066: M4b.2 FUNOFS persistent filesystem and graphical shell demo
+# ADR-0066: M4b.2 CAPAXFS persistent filesystem and graphical shell demo
 
 - Status: Accepted milestone (2026-12-18); M4b/M4c/H618 work continues
 - Date: 2026-12-18
@@ -21,9 +21,9 @@ and no file commands.
    and serves sector read/write requests from the filesystem over separate
    block request/reply endpoints. Sector contents travel through the shared
    page capability described in ADR-0065.
-2. **FUNOFS v1.** A separate filesystem service owns a small flat filesystem on
+2. **CAPAXFS v1.** A separate filesystem service owns a small flat filesystem on
    top of the block service:
-   - sector 0 is a 512-byte superblock (`FUNOFS01`, version 1, 16 fixed
+   - sector 0 is a 512-byte superblock (`CAPAXFS1`, version 1, 16 fixed
      28-byte entries after a 16-byte header);
    - each entry stores a 16-byte name, size, used flag and name length;
    - entry `i` uses sector `1+i`; files are limited to 512 bytes and there are
@@ -46,7 +46,7 @@ and no file commands.
    takes a 640x480 screendump, then reboots QEMU with the same disk image and
    checks that `cat hello` still returns `world`.
 5. **Host-side verification.** The test target checks the raw image from the
-   host: sector 0 starts with `FUNOFS01` and sector 1 starts with `world\n`.
+   host: sector 0 starts with `CAPAXFS1` and sector 1 starts with `world\n`.
 
 ## Evidence
 
@@ -63,7 +63,7 @@ and no file commands.
 
 ## Limits and next
 
-- FUNOFS is deliberately minimal: no directories, permissions, timestamps,
+- CAPAXFS is deliberately minimal: no directories, permissions, timestamps,
   truncate/append semantics, free-sector allocator, concurrency, fsck, journal
   or atomic crash recovery. File count and size are fixed. It is a demo
   filesystem, not a production one.

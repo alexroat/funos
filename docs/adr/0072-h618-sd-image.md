@@ -20,11 +20,11 @@ regular file under `out/`; it never opens a device. The 64 MiB image contains:
 
 - an MBR with one bootable FAT16-LBA partition at 1 MiB (sector 2048);
 - `u-boot-sunxi-with-spl.bin` at byte offset 8 KiB;
-- a FAT16 partition with 4 KiB clusters containing `FUNOS.BIN`,
-  `FUNOS1G.DTB`, `FUNOS2G.DTB`, `FUNOS4G.DTB` and `BOOT.SCR`.
+- a FAT16 partition with 4 KiB clusters containing `CAPAX.BIN`,
+  `CAPAX1G.DTB`, `CAPAX2G.DTB`, `CAPAX4G.DTB` and `BOOT.SCR`.
 
-The FAT builder uses 8.3 names, so the U-Boot script loads `FUNOS.BIN` and
-`FUNOS1G.DTB`; U-Boot's FAT driver is case-insensitive for those, and its
+The FAT builder uses 8.3 names, so the U-Boot script loads `CAPAX.BIN` and
+`CAPAX1G.DTB`; U-Boot's FAT driver is case-insensitive for those, and its
 distro boot command looks for `BOOT.SCR` as `boot.scr`. All three DTB variants
 are present; the default boot script loads 1g and can be edited/regenerated for
 2g or 4g. The script verifies the MBR, FAT boot sector, U-Boot offset and the
@@ -32,10 +32,10 @@ file contents it wrote.
 
 ## Evidence
 
-- `make h618-sd` creates `out/h618/funos-h618-sd.img`: 67,108,864 bytes, 16,108
+- `make h618-sd` creates `out/h618/capax-h618-sd.img`: 67,108,864 bytes, 16,108
   FAT16 clusters.
 - macOS `hdiutil attach -readonly` recognized the image as `Windows_FAT_16`
-  mounted at `/Volumes/FUNOS H618`, showing `BOOT.SCR`, `FUNOS.BIN` and the
+  mounted at `/Volumes/CAPAX H618`, showing `BOOT.SCR`, `CAPAX.BIN` and the
   three DTBs; the volume was detached again.
 - The image has not been written to a physical SD, and the board has not been
   booted from it.

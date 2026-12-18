@@ -40,7 +40,7 @@ per-client reply capabilities while keeping the request endpoint shared.
 
 - `forktest` now runs 64 POSIX `chdir`/`getcwd` iterations in the child while
   the parent runs 64 `getcwd` iterations before waiting; both retain their
-  isolated cwd and the shell continues (`funos-fork: cwd-ok`).
+  isolated cwd and the shell continues (`capax-fork: cwd-ok`).
 - All POSIX file/dir/stdin/hello/shell smokes pass with per-client registration.
 - Full rebuild CI after the kernel/reply changes: 113.34 s, 149 smoke, 0 warnings,
   105 host tests; incremental follow-up: 107.33 s.

@@ -21,10 +21,10 @@ discoverability problem, not a kernel/POSIX mechanism gap.
   launchers.
 - Advertise `posix` in the native shell help and update all help expectations.
 - Add `desktop-posix-smoke`: a graphical-terminal QMP smoke that types `posix`,
-  verifies `funos-sh: ready`, runs `pwd` (`/`) and `echoargs one two`
-  (`funos-args: 3 echoargs one two`).
+  verifies `capax-sh: ready`, runs `pwd` (`/`) and `echoargs one two`
+  (`capax-args: 3 echoargs one two`).
 - Extend the existing mouse smoke to click the POSIX icon after the Files click
-  and verify `funos-sh: ready`, covering the launcher's mouse path.
+  and verify `capax-sh: ready`, covering the launcher's mouse path.
 
 The native shell remains the terminal's default host; the POSIX shell is one
 click/command away. This preserves the native shell's filesystem commands and
@@ -32,10 +32,10 @@ the existing desktop tests while making the POSIX layer visible.
 
 ## Evidence
 
-- `desktop-posix-smoke`: `posix` → `funos-sh: ready` → `pwd` → `/` →
-  `echoargs one two` → `funos-args: 3 echoargs one two`.
+- `desktop-posix-smoke`: `posix` → `capax-sh: ready` → `pwd` → `/` →
+  `echoargs one two` → `capax-args: 3 echoargs one two`.
 - `desktop-mouse-smoke`: Files click → `ls` output `mouse` → POSIX icon click →
-  `funos-sh: ready`; 640x480 mouse/pixel checks remain green.
+  `capax-sh: ready`; 640x480 mouse/pixel checks remain green.
 - Existing `desktop-smoke`, `terminal-smoke`, Linux/other-target terminal smokes
   retain their native-shell expectations with the updated help line.
 - Full rebuild CI: 113.43 s, 150 smoke, 0 warnings, 105 host tests; incremental

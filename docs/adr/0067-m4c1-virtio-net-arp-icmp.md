@@ -35,16 +35,16 @@ storage.
    - send an ARP request for the gateway and parse the reply MAC;
    - send an IPv4 ICMP echo request to the gateway with checksums and parse the
      echo reply.
-   Markers are `funos-net: mac ...`, `arp ok`, `gateway mac ...`, `icmp ok` and
+   Markers are `capax-net: mac ...`, `arp ok`, `gateway mac ...`, `icmp ok` and
    `io ok`.
 4. QEMU runner gains `--net` (arm64 `virtio-net-device`, x86_64
-   `virtio-net-pci` behind `-netdev user,id=funosnet`). The
+   `virtio-net-pci` behind `-netdev user,id=capaxnet`). The
    `m4c-net-smoke` target asserts the markers on QEMU arm64 virt.
 
 ## Evidence
 
 - `make m4c-net-smoke` passes: MAC `52:54:00:12:34:56`, ARP reply from
-  `52:55:0a:00:02:02`, ICMP echo reply and `funos-net: io ok`.
+  `52:55:0a:00:02:02`, ICMP echo reply and `capax-net: io ok`.
 - Final `make ci`: exit 0 in 58.8 s (incremental), 0 warnings, 105 host tests,
   141 smoke OK results; all baseline targets, visual/filesystem tests and the
   new net smoke pass.

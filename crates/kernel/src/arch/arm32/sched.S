@@ -13,7 +13,7 @@ arm32_scheduler_start:
 .global arm32_thread_trampoline
 .type arm32_thread_trampoline, %function
 arm32_thread_trampoline:
-    bl funos_thread_start_current
+    bl capax_thread_start_current
 1:
     wfi
     b 1b

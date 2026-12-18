@@ -1,7 +1,7 @@
-# funos plan
+# capax plan
 
 Status: M0, M1, M2, and the M3 objective list are implemented and verified;
-M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is complete: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, M4a.3a device directory/capabilities/MMIO, M4a.3b1 DMA/surface buffers, M4a.3b2 per-device GIC IRQ delivery, M4a.4 modern VirtIO/display service, M4a.5 virtio-input/input service, M4a.6 terminal/visual shell, and M4a.7 x86_64 user boot/virtio-pci/visual port complete; M4a accepted by ADR-0057; post-acceptance remediation: x86_64 PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift, x86_64 exec-smoke complete (ADR-0058..0061)); current board target Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64 virt pre-hardware path; M4b.2 complete on arm64 virt with block service, persistent FUNOFS and graphical shell (ADR-0064..0066); M4c.1 virtio-net ARP/ICMP service complete (ADR-0067); M4d.1 virtio-snd playback service complete (ADR-0068); M4e.1 QEMU desktop shell complete (ADR-0069); H618 early-boot kernel/DTB/boot script build-checked (ADR-0070) and optional U-Boot/SPL/ATF firmware built (ADR-0071), and serial-initrd/SD variants built (ADR-0072/0073; no physical boot/flash yet). M3 increments:
+M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is complete: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, M4a.3a device directory/capabilities/MMIO, M4a.3b1 DMA/surface buffers, M4a.3b2 per-device GIC IRQ delivery, M4a.4 modern VirtIO/display service, M4a.5 virtio-input/input service, M4a.6 terminal/visual shell, and M4a.7 x86_64 user boot/virtio-pci/visual port complete; M4a accepted by ADR-0057; post-acceptance remediation: x86_64 PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift, x86_64 exec-smoke complete (ADR-0058..0061)); current board target Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64 virt pre-hardware path; M4b.2 complete on arm64 virt with block service, persistent CAPAXFS and graphical shell (ADR-0064..0066); M4c.1 virtio-net ARP/ICMP service complete (ADR-0067); M4d.1 virtio-snd playback service complete (ADR-0068); M4e.1 QEMU desktop shell complete (ADR-0069); H618 early-boot kernel/DTB/boot script build-checked (ADR-0070) and optional U-Boot/SPL/ATF firmware built (ADR-0071), and serial-initrd/SD variants built (ADR-0072/0073; no physical boot/flash yet). M3 increments:
 (M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, M3.1b2a thread table/run-queue split, M3.1b2b generation/stack reclaim, M3.2a native IPC/capability-space models, M3.2b kernel process/capability syscalls, M3.2c1 kernel endpoint/notification operations, M3.2c2 user-pointer IPC/arm64 smoke, M3.3a static ELF init/arm64 initrd, M3.3b1 address-space teardown, M3.3b2a initrd/process/spawn/wait, M3.3b2b exec, M3.3b3/M3.4a runtime/console service/serial shell, M3.2c3a shared-memory mappings, and M3.2c3b blocking waits complete; M3 objective list complete). M2 increments A-E are complete on
 all four targets, including user-task termination, guard-page/pointer tests,
 multi-task address-space isolation, user-mode timer preemption, local TLB
@@ -59,7 +59,7 @@ unstable-feature bootstrap. No large rlib sysroot is committed. See ADR-0003.
 Installation/boot evidence as of the M1 result:
 
 - `make build` -> four images under `out/`.
-- `make smoke` -> x86_32, x86_64, arm32, arm64 reach `funos: boot OK` with
+- `make smoke` -> x86_32, x86_64, arm32, arm64 reach `capax: boot OK` with
   positive memory regions in tens of milliseconds (see docs/metrics.md).
 - `make smoke-panic` -> all four print the shared panic marker and halt.
 
@@ -189,7 +189,7 @@ service (ramfs first, then a persistent native filesystem), and a handle-based
 native file API. Paths, permissions, hard links/symlinks, POSIX VFS semantics
 and `stat` belong above this in the compatibility layer. Acceptance: files can
 be written, listed, read, and survive reboot using QEMU's block image.
-**M4b.2 status:** virtio-blk sector I/O, a separate FUNOFS v1 filesystem service,
+**M4b.2 status:** virtio-blk sector I/O, a separate CAPAXFS v1 filesystem service,
 a shared-page capability data path, four bootstrap caps with request/reply
 endpoints, and graphical-shell `ls`/`cat`/`save`/`rm` are complete on QEMU
 arm64 virt; save+screenshot+reboot persistence is verified. A handle-based
@@ -224,7 +224,7 @@ a compositor remain future work.
 
 ### POSIX base (current objective, ADR-0075)
 
-FUNOFS v2, service-local POSIX fds, a first C toolchain (`funos-cc`, crt0,
+CAPAXFS v2, service-local POSIX fds, a first C toolchain (`capax-cc`, crt0,
 minimal libc), C file I/O over the native FS protocol and a separate POSIX
 personality/VFS service mediating fds and console input are implemented
 (ADR-0076 through ADR-0080), with per-active-process cwd/chdir and directory
@@ -238,8 +238,9 @@ capabilities are fully inherited and native PIDs are exposed to C
 per-PID with lazy parent cloning (ADR-0088), clients register per-client reply
 endpoints (ADR-0089), H618 uses a reduced initrd (ADR-0090), fork has CoW and
 special-mapping inheritance (ADR-0091), the graphical terminal exposes a POSIX
-shell entry point (ADR-0092), and the working status matrix is
-docs/posix-conformance.md.
+shell entry point (ADR-0092), the project is renamed Capax and the target is
+standard FAT32/ext4 plus POSIX-first UI/userland (ADR-0093), and the working
+status matrix is docs/posix-conformance.md.
 
 ### M5 - native services and demos
 
@@ -252,7 +253,7 @@ virtio-snd playback self-test; an audio API and real sample playback remain.
 
 ### M6 - POSIX core
 
-C library/headers, `funos-cc`, personality/process server, file descriptor and
+C library/headers, `capax-cc`, personality/process server, file descriptor and
 VFS front end, fork/exec/wait, signals, mmap, pipes, pthreads, and POSIX sockets.
 Acceptance: C test programs and a POSIX shell script run under QEMU.
 

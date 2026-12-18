@@ -37,7 +37,7 @@ require user threads to run on application processors.
 5. **`smp-user-smoke`.** A new feature creates one user thread on every online
    CPU, each with its own process and address space, using the hello/exit
    payload. It runs with 2 and 4 vCPUs on all four targets and requires N
-   `funos-user: hello` and N `funos: task exit code=42` markers.
+   `capax-user: hello` and N `capax: task exit code=42` markers.
 
 ## Limitations
 

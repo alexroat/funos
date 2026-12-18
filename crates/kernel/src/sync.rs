@@ -1,12 +1,12 @@
 //! Kernel synchronization helpers.
 //!
-//! The portable spinlock lives in `funos-kernel-core`. This wrapper adds the
+//! The portable spinlock lives in `capax-kernel-core`. This wrapper adds the
 //! local interrupt-state discipline required by any kernel lock that can be
 //! taken from a thread and from an interrupt handler on the same CPU.
 
 use core::ops::{Deref, DerefMut};
 
-use funos_kernel_core::sync::{SpinLock, SpinLockGuard};
+use capax_kernel_core::sync::{SpinLock, SpinLockGuard};
 
 pub struct IrqLock<T> {
     lock: SpinLock<T>,

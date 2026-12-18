@@ -47,8 +47,8 @@ layer; a full multi-client POSIX process server remains future work.
 ## Evidence
 
 - C-shell QEMU smoke: `forktest` prints
-  `funos-fork: child marker=456` and
-  `funos-fork: parent marker=123 status=7`, then the shell continues and exits
+  `capax-fork: child marker=456` and
+  `capax-fork: parent marker=123 status=7`, then the shell continues and exits
   0. All existing C/POSIX, external utility, argv, FS, desktop, all-target and
   H618 checks remain green.
 - Full rebuild CI after the kernel change: 205.14 s, 149 smoke, 0 warnings,

@@ -37,13 +37,13 @@ and a way for the boot CPU to wake an idle AP.
    APIC id and vector into the LAPIC ICR; the receiver acknowledges the LAPIC
    and calls the shared pending-IPI/reschedule path. `kick_cpu` in thread
    creation/wakeup uses this path. `smp-sched-smoke` runs on x86_64 as well as
-   arm64 and requires exact `funos: smp ipi=1/3` markers plus pinned workers.
+   arm64 and requires exact `capax: smp ipi=1/3` markers plus pinned workers.
 
 ## Verification
 
 - `make smp-sched-smoke` runs x86_64 with `-smp 2` and `-smp 4`, requiring
-  pinned AP workers, `funos: cpu N timer ok`, `funos: smp sched ok`, and exact
-  `funos: smp ipi=1/3`.
+  pinned AP workers, `capax: cpu N timer ok`, `capax: smp sched ok`, and exact
+  `capax: smp ipi=1/3`.
 - `make ap-smoke` still verifies x86_64 INIT/SIPI online; x86_64 PIT scheduler
   and task/timer smoke paths remain green.
 - `make ci` is the gate. Host tests remain 94.

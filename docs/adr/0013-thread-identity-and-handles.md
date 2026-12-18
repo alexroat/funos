@@ -11,7 +11,7 @@
 ## Context
 
 M2.4's scheduler owns a fixed-capacity per-CPU `ThreadId(u16)` table. That id
-is a scheduler index used by `funos-kernel-core::sched` and by the target
+is a scheduler index used by `capax-kernel-core::sched` and by the target
 trap-frame code. It is not a stable object identity: slots are reserved,
 recycled, and marked dead, and the current smoke path parks a dead/blocked
 thread until the next timer tick. M2.4 needs this shape to bring up timer
@@ -76,16 +76,16 @@ placeholder, not a final error taxonomy.
 
 ## Concrete M3 representation (accepted 2026-12-17)
 
-- `funos-abi::Handle` is the 32-bit token; `Handle::INVALID` is zero.
+- `capax-abi::Handle` is the 32-bit token; `Handle::INVALID` is zero.
   `slot()` and `generation()` decode the 15-bit slot and 16-bit generation;
   bit 31 must be zero for a valid handle.
-- `funos-abi::Rights` is a monotonic bitset (`READ`, `WRITE`, `EXEC`, `MAP`,
+- `capax-abi::Rights` is a monotonic bitset (`READ`, `WRITE`, `EXEC`, `MAP`,
   `SEND`, `RECV`, `WAIT`, `SIGNAL`, `DUPLICATE`, `TRANSFER`, `MANAGE`).
-  `funos-abi::Badge` is opaque per-capability metadata.
-- `funos-abi::Error` is the native taxonomy; `Error::as_wire()` produces the
+  `capax-abi::Badge` is opaque per-capability metadata.
+- `capax-abi::Error` is the native taxonomy; `Error::as_wire()` produces the
   negative syscall result and `Error::from_wire()` rejects unknown or
   non-negative error values.
-- `funos-kernel-core::cap::CapabilityTable<N>` is the host-tested per-process
+- `capax-kernel-core::cap::CapabilityTable<N>` is the host-tested per-process
   table model: slot 0 reserved, generation checked on lookup/revoke, rights
   checked on lookup, and wrap retirement. Table capacity is an implementation
   choice, not an ABI constant. The global object table and `RefCount` ownership

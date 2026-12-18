@@ -18,24 +18,24 @@
 //! (`THREADS -> RUNQUEUES`) while holding `CAPS[p] -> OBJECTS`; the scheduler
 //! never calls back into process/capability/object locks.
 
-#[cfg(feature = "smp-ipc-smoke")]
-use core::sync::atomic::AtomicUsize;
-use core::sync::atomic::{AtomicU32, Ordering};
-use funos_abi::{
+use capax_abi::{
     Badge, BootInfo, DeviceDescription, DeviceInfo, Error, Handle, Message, Rights, SysResult,
     DMA_FLAG_SURFACE, MAX_DEVICES, USER_DMA_PAGES_MAX, USER_SURFACE_PAGES_MAX,
 };
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
-use funos_abi::{
+use capax_abi::{
     USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DEVICE_STRIDE_PAGES, USER_PAGE_SIZE,
 };
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
-use funos_abi::{USER_DMA_BASE_64, USER_SURFACE_BASE_64};
-use funos_kernel_core::cap::{CapRef, CapabilitySpace};
-use funos_kernel_core::ipc::{CapTransfer, Endpoint, Notification, ReceivedMessage, SharedMemory};
-use funos_kernel_core::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
-use funos_kernel_core::process::ProcessState;
-use funos_kernel_core::wait::WaitQueue;
+use capax_abi::{USER_DMA_BASE_64, USER_SURFACE_BASE_64};
+use capax_kernel_core::cap::{CapRef, CapabilitySpace};
+use capax_kernel_core::ipc::{CapTransfer, Endpoint, Notification, ReceivedMessage, SharedMemory};
+use capax_kernel_core::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
+use capax_kernel_core::process::ProcessState;
+use capax_kernel_core::wait::WaitQueue;
+#[cfg(feature = "smp-ipc-smoke")]
+use core::sync::atomic::AtomicUsize;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::sync::IrqLock;
 
@@ -48,7 +48,7 @@ const ENDPOINT_WAITERS: usize = 8;
 const MAX_NOTIFICATIONS: usize = 16;
 const NOTIFICATION_WAITERS: usize = 8;
 const MAX_SHARED_MEMORY: usize = 8;
-const MAX_SHARED_PAGES: usize = funos_abi::USER_SHARED_PAGES_MAX as usize;
+const MAX_SHARED_PAGES: usize = capax_abi::USER_SHARED_PAGES_MAX as usize;
 const MAX_DMA_BUFFERS: usize = 8;
 const MAX_PROCESS_WAITERS: usize = MAX_PROCESSES;
 
@@ -101,11 +101,11 @@ const DMA_BUFFER_RIGHTS: Rights = Rights::MAP
 fn shared_base() -> u64 {
     #[cfg(target_arch = "x86")]
     {
-        funos_abi::USER_SHARED_BASE_32
+        capax_abi::USER_SHARED_BASE_32
     }
     #[cfg(not(target_arch = "x86"))]
     {
-        funos_abi::USER_SHARED_BASE_64
+        capax_abi::USER_SHARED_BASE_64
     }
 }
 
@@ -1834,7 +1834,7 @@ pub fn spawn_child_caps(
         child,
         address_space,
         entry,
-        funos_abi::USER_STACK_TOP_64,
+        capax_abi::USER_STACK_TOP_64,
     );
     if thread.is_none() {
         let _ = revoke_cap(parent, handle);

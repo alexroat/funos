@@ -1,6 +1,6 @@
 [
-  {"expect": "funos-terminal: out funos-shell: ready", "keys": "posix\n"},
-  {"expect": "funos-terminal: out funos-sh: ready", "keys": "pwd\n"},
-  {"expect": "funos-terminal: out funos-sh> /", "keys": "echoargs one two\n"},
-  {"expect": "funos-args: 3 echoargs one two"}
+  {"expect": "capax-terminal: out capax-shell: ready", "keys": "posix\n"},
+  {"expect": "capax-terminal: out capax-sh: ready", "keys": "pwd\n"},
+  {"expect": "capax-terminal: out capax-sh> /", "keys": "echoargs one two\n"},
+  {"expect": "capax-args: 3 echoargs one two"}
 ]

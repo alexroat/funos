@@ -7,7 +7,7 @@
 
 use core::arch::asm;
 
-use funos_abi::{
+use capax_abi::{
     SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_32, USER_PAGE_SIZE, USER_SPACE_BASE_32,
     USER_SPACE_END_32, USER_STACK_TOP_32,
 };
@@ -35,7 +35,7 @@ extern "C" {
         not(feature = "task-tlb-smoke"),
         not(feature = "smp-ipc-smoke")
     ))]
-    static funos_user_smoke_start: u8;
+    static capax_user_smoke_start: u8;
     #[cfg(all(
         not(feature = "user-fault-smoke"),
         not(feature = "task-guard-smoke"),
@@ -44,39 +44,39 @@ extern "C" {
         not(feature = "task-tlb-smoke"),
         not(feature = "smp-ipc-smoke")
     ))]
-    static funos_user_smoke_end: u8;
+    static capax_user_smoke_end: u8;
     #[cfg(feature = "smp-ipc-smoke")]
-    static funos_user_smp_ipc_start: u8;
+    static capax_user_smp_ipc_start: u8;
     #[cfg(feature = "smp-ipc-smoke")]
-    static funos_user_smp_ipc_end: u8;
+    static capax_user_smp_ipc_end: u8;
     #[cfg(all(
         feature = "user-fault-smoke",
         not(feature = "task-guard-smoke"),
         not(feature = "task-badptr-smoke")
     ))]
-    static funos_user_fault_start: u8;
+    static capax_user_fault_start: u8;
     #[cfg(all(
         feature = "user-fault-smoke",
         not(feature = "task-guard-smoke"),
         not(feature = "task-badptr-smoke")
     ))]
-    static funos_user_fault_end: u8;
+    static capax_user_fault_end: u8;
     #[cfg(any(feature = "task-guard-smoke", feature = "task-multi-smoke"))]
-    static funos_user_guard_start: u8;
+    static capax_user_guard_start: u8;
     #[cfg(any(feature = "task-guard-smoke", feature = "task-multi-smoke"))]
-    static funos_user_guard_end: u8;
+    static capax_user_guard_end: u8;
     #[cfg(feature = "task-badptr-smoke")]
-    static funos_user_badptr_start: u8;
+    static capax_user_badptr_start: u8;
     #[cfg(feature = "task-badptr-smoke")]
-    static funos_user_badptr_end: u8;
+    static capax_user_badptr_end: u8;
     #[cfg(feature = "task-timer-smoke")]
-    static funos_user_timer_start: u8;
+    static capax_user_timer_start: u8;
     #[cfg(feature = "task-timer-smoke")]
-    static funos_user_timer_end: u8;
+    static capax_user_timer_end: u8;
     #[cfg(feature = "task-tlb-smoke")]
-    static funos_user_tlb_start: u8;
+    static capax_user_tlb_start: u8;
     #[cfg(feature = "task-tlb-smoke")]
-    static funos_user_tlb_end: u8;
+    static capax_user_tlb_end: u8;
 }
 
 fn kernel_stack_top() -> u32 {
@@ -189,13 +189,13 @@ fn syscall_dispatch(frame: &mut [u32], full_frame: *mut u32) {
             let code = frame[0];
             #[cfg(feature = "task-smoke")]
             {
-                crate::console::print(format_args!("funos: task exit code={}\n", code));
+                crate::console::print(format_args!("capax: task exit code={}\n", code));
                 let next = crate::sched::terminate_current_with_status(0, code as u32);
                 super::sched::sched_switch_to_frame(next);
             }
             #[cfg(not(feature = "task-smoke"))]
             {
-                crate::console::print(format_args!("funos: user exit code={}\n", code));
+                crate::console::print(format_args!("capax: user exit code={}\n", code));
                 crate::arch::halt_forever();
             }
         }
@@ -212,7 +212,7 @@ fn syscall_dispatch(frame: &mut [u32], full_frame: *mut u32) {
                 ];
                 if let Some(result) = crate::syscall::try_dispatch(other, args) {
                     if result == crate::syscall::SYSCALL_BLOCKED {
-                        frame[0] = funos_abi::Error::WouldBlock.as_wire() as u32;
+                        frame[0] = capax_abi::Error::WouldBlock.as_wire() as u32;
                         let next = crate::sched::block_current(full_frame as usize);
                         super::sched::sched_switch_to_frame(next);
                     }
@@ -244,29 +244,29 @@ pub extern "C" fn arm32_data_abort_dispatch(abort_lr: u32, abort_spsr: u32) -> !
     let dfar = read_dfar();
     if abort_spsr & 0x1f == 0x10 {
         crate::console::print(format_args!(
-            "funos: user exception dfsr={:#x} dfar={:#x} lr={:#x}\n",
+            "capax: user exception dfsr={:#x} dfar={:#x} lr={:#x}\n",
             dfsr, dfar, abort_lr
         ));
         if dfar == USER_STACK_TOP_32 as u32 {
-            crate::console::print(format_args!("funos: user guard-page fault\n"));
+            crate::console::print(format_args!("capax: user guard-page fault\n"));
         }
         #[cfg(feature = "task-tlb-smoke")]
         if crate::tlb_test::fault_in_target(dfar as usize) {
-            crate::console::print(format_args!("funos: tlb fault observed\n"));
+            crate::console::print(format_args!("capax: tlb fault observed\n"));
         }
         if dfsr & 0xf == 0xf && dfsr & (1 << 11) != 0 {
-            crate::console::print(format_args!("funos: user write-protection fault\n"));
+            crate::console::print(format_args!("capax: user write-protection fault\n"));
         }
-        crate::console::print(format_args!("funos: user fault handled\n"));
+        crate::console::print(format_args!("capax: user fault handled\n"));
         #[cfg(feature = "task-smoke")]
         {
-            crate::console::print(format_args!("funos: task fault terminated\n"));
+            crate::console::print(format_args!("capax: task fault terminated\n"));
             let next = crate::sched::terminate_current_with_status(0, 139);
             super::sched::sched_switch_to_frame(next);
         }
     } else {
         crate::console::print(format_args!(
-            "funos: kernel exception dfsr={:#x} dfar={:#x} lr={:#x}\n",
+            "capax: kernel exception dfsr={:#x} dfar={:#x} lr={:#x}\n",
             dfsr, dfar, abort_lr
         ));
     }
@@ -283,7 +283,7 @@ pub extern "C" fn arm32_irq_dispatch(frame: *mut u32) -> *mut u32 {
     #[cfg(not(feature = "sched-smoke"))]
     {
         let _ = frame;
-        crate::console::print(format_args!("funos: unexpected IRQ\n"));
+        crate::console::print(format_args!("capax: unexpected IRQ\n"));
         crate::arch::halt_forever()
     }
 }
@@ -291,7 +291,7 @@ pub extern "C" fn arm32_irq_dispatch(frame: *mut u32) -> *mut u32 {
 /// Unhandled vectors (reset, undefined, prefetch abort, IRQ, FIQ, reserved).
 #[no_mangle]
 pub extern "C" fn arm32_unhandled_dispatch() -> ! {
-    crate::console::print(format_args!("funos: unhandled exception\n"));
+    crate::console::print(format_args!("capax: unhandled exception\n"));
     crate::arch::halt_forever()
 }
 
@@ -307,8 +307,8 @@ fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled hello payload within .rodata.
     unsafe {
         (
-            core::ptr::addr_of!(funos_user_smoke_start) as usize,
-            core::ptr::addr_of!(funos_user_smoke_end) as usize,
+            core::ptr::addr_of!(capax_user_smoke_start) as usize,
+            core::ptr::addr_of!(capax_user_smoke_end) as usize,
         )
     }
 }
@@ -318,8 +318,8 @@ fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled notification-wait payload.
     unsafe {
         (
-            core::ptr::addr_of!(funos_user_smp_ipc_start) as usize,
-            core::ptr::addr_of!(funos_user_smp_ipc_end) as usize,
+            core::ptr::addr_of!(capax_user_smp_ipc_start) as usize,
+            core::ptr::addr_of!(capax_user_smp_ipc_end) as usize,
         )
     }
 }
@@ -333,8 +333,8 @@ fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled read-only code fault payload.
     unsafe {
         (
-            core::ptr::addr_of!(funos_user_fault_start) as usize,
-            core::ptr::addr_of!(funos_user_fault_end) as usize,
+            core::ptr::addr_of!(capax_user_fault_start) as usize,
+            core::ptr::addr_of!(capax_user_fault_end) as usize,
         )
     }
 }
@@ -344,8 +344,8 @@ fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled guard-page fault payload.
     unsafe {
         (
-            core::ptr::addr_of!(funos_user_guard_start) as usize,
-            core::ptr::addr_of!(funos_user_guard_end) as usize,
+            core::ptr::addr_of!(capax_user_guard_start) as usize,
+            core::ptr::addr_of!(capax_user_guard_end) as usize,
         )
     }
 }
@@ -355,8 +355,8 @@ fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled invalid-pointer payload.
     unsafe {
         (
-            core::ptr::addr_of!(funos_user_badptr_start) as usize,
-            core::ptr::addr_of!(funos_user_badptr_end) as usize,
+            core::ptr::addr_of!(capax_user_badptr_start) as usize,
+            core::ptr::addr_of!(capax_user_badptr_end) as usize,
         )
     }
 }
@@ -366,8 +366,8 @@ fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled infinite TLB-loop payload.
     unsafe {
         (
-            core::ptr::addr_of!(funos_user_tlb_start) as usize,
-            core::ptr::addr_of!(funos_user_tlb_end) as usize,
+            core::ptr::addr_of!(capax_user_tlb_start) as usize,
+            core::ptr::addr_of!(capax_user_tlb_end) as usize,
         )
     }
 }
@@ -377,8 +377,8 @@ fn payload_bounds() -> (usize, usize) {
     // SAFETY: both labels bound the assembled timer-loop payload.
     unsafe {
         (
-            core::ptr::addr_of!(funos_user_timer_start) as usize,
-            core::ptr::addr_of!(funos_user_timer_end) as usize,
+            core::ptr::addr_of!(capax_user_timer_start) as usize,
+            core::ptr::addr_of!(capax_user_timer_end) as usize,
         )
     }
 }
@@ -435,8 +435,8 @@ pub fn run() {
         None => panic!("arm32: failed to create user address space"),
     };
     install_vectors();
-    crate::console::print(format_args!("funos: user guards=ok\n"));
-    crate::console::print(format_args!("funos: entering user mode\n"));
+    crate::console::print(format_args!("capax: user guards=ok\n"));
+    crate::console::print(format_args!("capax: entering user mode\n"));
     // SAFETY: the user L1 table, vectors, and kernel stack are ready; kernel
     // mappings remain supervisor-only in the user root.
     unsafe {
@@ -454,10 +454,10 @@ pub fn run() {
 
 #[cfg(feature = "task-stress-smoke")]
 pub fn run_task_stress_smoke() {
-    let guard_start = unsafe { core::ptr::addr_of!(funos_user_guard_start) as usize };
-    let guard_end = unsafe { core::ptr::addr_of!(funos_user_guard_end) as usize };
-    let hello_start = unsafe { core::ptr::addr_of!(funos_user_smoke_start) as usize };
-    let hello_end = unsafe { core::ptr::addr_of!(funos_user_smoke_end) as usize };
+    let guard_start = unsafe { core::ptr::addr_of!(capax_user_guard_start) as usize };
+    let guard_end = unsafe { core::ptr::addr_of!(capax_user_guard_end) as usize };
+    let hello_start = unsafe { core::ptr::addr_of!(capax_user_smoke_start) as usize };
+    let hello_end = unsafe { core::ptr::addr_of!(capax_user_smoke_end) as usize };
     crate::arch::sched_prepare();
     if crate::sched::create_task_idle_thread().is_none() {
         panic!("failed to create stress idle thread");
@@ -481,7 +481,7 @@ pub fn run_task_stress_smoke() {
             panic!("failed to create stress user task");
         }
     }
-    crate::console::print(format_args!("funos: stress starting\n"));
+    crate::console::print(format_args!("capax: stress starting\n"));
     crate::sched::start()
 }
 
@@ -501,7 +501,7 @@ pub fn run_task_tlb_smoke() {
     {
         panic!("failed to create tlb user task");
     }
-    crate::console::print(format_args!("funos: task tlb starting\n"));
+    crate::console::print(format_args!("capax: task tlb starting\n"));
     crate::sched::start()
 }
 
@@ -520,7 +520,7 @@ pub fn run_task_timer_smoke() {
     if crate::sched::create_timer_worker_thread().is_none() {
         panic!("failed to create timer worker thread");
     }
-    crate::console::print(format_args!("funos: task timer starting\n"));
+    crate::console::print(format_args!("capax: task timer starting\n"));
     crate::sched::start()
 }
 
@@ -528,15 +528,15 @@ pub fn run_task_timer_smoke() {
 pub fn run_task_multi_smoke() {
     let guard_aspace = unsafe {
         build_user_address_space_from(
-            core::ptr::addr_of!(funos_user_guard_start) as usize,
-            core::ptr::addr_of!(funos_user_guard_end) as usize,
+            core::ptr::addr_of!(capax_user_guard_start) as usize,
+            core::ptr::addr_of!(capax_user_guard_end) as usize,
         )
     }
     .expect("failed to build guard task address space");
     let hello_aspace = unsafe {
         build_user_address_space_from(
-            core::ptr::addr_of!(funos_user_smoke_start) as usize,
-            core::ptr::addr_of!(funos_user_smoke_end) as usize,
+            core::ptr::addr_of!(capax_user_smoke_start) as usize,
+            core::ptr::addr_of!(capax_user_smoke_end) as usize,
         )
     }
     .expect("failed to build hello task address space");
@@ -564,14 +564,14 @@ pub fn run_task_multi_smoke() {
     {
         panic!("failed to create hello task");
     }
-    crate::console::print(format_args!("funos: task multi starting\n"));
+    crate::console::print(format_args!("capax: task multi starting\n"));
     crate::sched::start()
 }
 
 #[cfg(feature = "smp-user-smoke")]
 pub fn run_smp_user_smoke() {
     crate::arch::sched_prepare();
-    for cpu in 0..funos_abi::MAX_CPUS {
+    for cpu in 0..capax_abi::MAX_CPUS {
         if !crate::percpu::is_online(cpu) {
             continue;
         }
@@ -593,7 +593,7 @@ pub fn run_smp_user_smoke() {
     if crate::sched::create_task_idle_thread().is_none() {
         panic!("failed to create smp user idle thread");
     }
-    crate::console::print(format_args!("funos: smp user starting\n"));
+    crate::console::print(format_args!("capax: smp user starting\n"));
     crate::sched::start()
 }
 
@@ -613,7 +613,7 @@ pub fn run_smp_ipc_smoke() {
     .expect("failed to create smp ipc user thread");
     if crate::sched::create_thread_on(
         1,
-        funos_kernel_core::sched::ThreadKind::Kernel,
+        capax_kernel_core::sched::ThreadKind::Kernel,
         1,
         crate::sched::smp_ipc_worker as usize,
         user.raw() as usize,
@@ -625,7 +625,7 @@ pub fn run_smp_ipc_smoke() {
     if crate::sched::create_task_idle_thread().is_none() {
         panic!("failed to create smp ipc idle thread");
     }
-    crate::console::print(format_args!("funos: smp ipc starting\n"));
+    crate::console::print(format_args!("capax: smp ipc starting\n"));
     crate::sched::start()
 }
 
@@ -646,7 +646,7 @@ pub fn run_task_smoke() {
     {
         panic!("arm32: failed to create user task");
     }
-    crate::console::print(format_args!("funos: task starting\n"));
+    crate::console::print(format_args!("capax: task starting\n"));
     crate::sched::start()
 }
 

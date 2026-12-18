@@ -3,17 +3,17 @@
 version = 3
 
 [[package]]
-name = "funos-net-service"
+name = "capax-net-service"
 version = "0.1.0"
 dependencies = [
- "funos-runtime",
- "funos-virtio",
+ "capax-runtime",
+ "capax-virtio",
 ]
 
 [[package]]
-name = "funos-runtime"
+name = "capax-runtime"
 version = "0.1.0"
 
 [[package]]
-name = "funos-virtio"
+name = "capax-virtio"
 version = "0.1.0"

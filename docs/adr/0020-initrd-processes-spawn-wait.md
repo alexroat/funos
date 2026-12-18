@@ -17,7 +17,7 @@ objects without exposing raw process/thread ids in the syscall ABI.
 ## Decision
 
 1. **Initrd archive.** The boot module is a read-only archive with magic
-   `FUNOIRD1`, version 1, entry count, and 24-byte entries
+   `CAPXIRD1`, version 1, entry count, and 24-byte entries
    (`name[16]`, little-endian `offset`, `size`) followed by file bytes. The
    host-tested parser rejects bad magic/version, truncated tables, out-of-range
    files, and empty names. `tools/make_initrd.py` packages `init` and `child`
@@ -41,7 +41,7 @@ objects without exposing raw process/thread ids in the syscall ABI.
 5. **Verification.** The kernel process self-test creates a parent/child pair,
    attaches a `Process` object, observes `WouldBlock` while running, records
    exit 7, observes `Ok(7)`, revokes the handle, and checks that the child slot
-   is reclaimed. `funos: process self-test ok` is required by task-smoke,
+   is reclaimed. `capax: process self-test ok` is required by task-smoke,
    task-ipc-smoke, and init-smoke. The arm64 initrd contains `init` and `child`;
    init spawns `child`, prints its status 7, revokes, and exits 42.
 

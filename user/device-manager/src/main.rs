@@ -8,11 +8,11 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
+use capax_runtime as rt;
 
-static START: &[u8] = b"funos-dmanager: start\n";
-static FAILED: &[u8] = b"funos-dmanager: failed\n";
-static READY: &[u8] = b"funos-dmanager: ready\n";
+static START: &[u8] = b"capax-dmanager: start\n";
+static FAILED: &[u8] = b"capax-dmanager: failed\n";
+static READY: &[u8] = b"capax-dmanager: ready\n";
 
 fn fail() -> ! {
     let _ = rt::write(FAILED);

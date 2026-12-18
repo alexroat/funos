@@ -22,7 +22,7 @@ the boot CPU, and park safely. Per-CPU scheduling and interrupts follow later.
    on ARM, initial APIC id on x86) during early boot. This is the seed for
    per-CPU current-thread/runqueue/timer state, not the final per-CPU block.
 2. **arm64 AP stacks and trampoline.** Four 16 KiB secondary stacks live in BSS
-   (`funos_secondary_stacks`). PSCI's context id is the BootInfo CPU index; the
+   (`capax_secondary_stacks`). PSCI's context id is the BootInfo CPU index; the
    entry trampoline selects `stacks + (index + 1) * 16 KiB`, enables FP/SIMD,
    and calls the Rust secondary entry with the index.
 3. **PSCI and MMU.** The boot CPU calls PSCI `CPU_ON` via HVC using the
@@ -32,10 +32,10 @@ the boot CPU, and park safely. Per-CPU scheduling and interrupts follow later.
    the boot CPU's shared `KERNEL_ROOT` and enables stage-1 translation; it does
    not rebuild page tables. User-smoke kernel builds additionally install the
    arm64 vector table on the AP.
-4. **Online reporting.** Each AP prints `funos: cpu N online`, marks its online
+4. **Online reporting.** Each AP prints `capax: cpu N online`, marks its online
    bit, and parks in `wfe` with interrupts masked. The boot CPU waits for every
    successfully `CPU_ON`-ed AP to report online before printing
-   `funos: smp online=N`. Failed CPU_ON calls report the PSCI return code.
+   `capax: smp online=N`. Failed CPU_ON calls report the PSCI return code.
 5. **Scope.** AP bring-up is arm64-first. Other targets keep their boot CPU
    online and compile/boot; their AP bring-up is M3.5d/M3.5e. Secondary CPUs do
    not run the scheduler, take timer interrupts, service IPIs, or run user
@@ -44,9 +44,9 @@ the boot CPU, and park safely. Per-CPU scheduling and interrupts follow later.
 ## Verification
 
 - `make ap-smoke` boots the normal arm64 kernel with `-smp 2` and `-smp 4` and
-  requires `funos: smp online=2/4` plus the last AP's online marker.
+  requires `capax: smp online=2/4` plus the last AP's online marker.
 - `make ap-init-smoke` boots the initrd/console/shell image with two vCPUs and
-  requires CPU1 online + `funos: smp online=2` while init/shared-memory/
+  requires CPU1 online + `capax: smp online=2` while init/shared-memory/
   notification/shell smoke markers still pass.
 - `make smp-smoke` continues to report topology on all four targets; the
   non-arm64 targets show `smp online=1` because their APs are not started yet.

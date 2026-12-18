@@ -26,11 +26,11 @@ starts.
   capabilities, per-device DMA/surface buffers, MMIO mapping, and the GIC SPI
   wait/ack path are kernel mechanisms. Display, input, terminal, and shell are
   user-space processes; no kernel video, keyboard, or framebuffer driver exists.
-- **VirtIO MMIO transport and display:** `funos-virtio` modern virtio-mmio;
-  `funos-display-service` owns the GPU, creates a 640x480 B8G8R8A8 resource,
+- **VirtIO MMIO transport and display:** `capax-virtio` modern virtio-mmio;
+  `capax-display-service` owns the GPU, creates a 640x480 B8G8R8A8 resource,
   draws the deterministic test pattern, and is verified by QMP screendump
   (M4a.4, ADR-0053).
-- **VirtIO input:** `funos-input-service` owns the keyboard, uses the 8-buffer
+- **VirtIO input:** `capax-input-service` owns the keyboard, uses the 8-buffer
   `MultiQueue`, waits on the live GIC SPI, and emits raw EV_KEY events and
   `MSG_INPUT_EVENT`; QMP `send-key` is verified (M4a.5, ADR-0054).
 - **Terminal and native shell:** The display shares a surface capability and a
@@ -112,7 +112,7 @@ round.
 ## Evidence
 
 - Final `make ci`: exit 0 in 56 s (incremental), 0 warnings, 105 host tests
-  (26 ABI + 79 kernel-core), four kernel builds, 133 `funos-smoke: OK` results.
+  (26 ABI + 79 kernel-core), four kernel builds, 133 `capax-smoke: OK` results.
 - Arm64: `m4a-probe-smoke`, `m4a-display-smoke`, `m4a-input-smoke`,
   `m4a-terminal-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`.
 - x86_64: `init-smoke-x86_64`, `shell-smoke-x86_64`,

@@ -50,7 +50,7 @@ def main():
     with open(args.output, "wb") as handle:
         handle.write(image)
     print(
-        "funos-h618: raw image {} bytes, entry {:#x}, {} load segments".format(
+        "capax-h618: raw image {} bytes, entry {:#x}, {} load segments".format(
             len(image), entry, len(segments)
         )
     )

@@ -1,6 +1,6 @@
 //! Kernel thread lifecycle and scheduler entry points.
 //!
-//! The policy engine is `funos_kernel_core::sched`. This module supplies the
+//! The policy engine is `capax_kernel_core::sched`. This module supplies the
 //! kernel-side stacks, trap contexts, thread startup/exit, and the timer
 //! preemption hook. It is feature-gated while the scheduler is being brought
 //! up on each target.
@@ -17,13 +17,13 @@
 use core::sync::atomic::AtomicUsize;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use funos_abi::MAX_CPUS;
-use funos_kernel_core::alloc::PAGE_SIZE;
-use funos_kernel_core::runqueue::RunQueue;
+use capax_abi::MAX_CPUS;
+use capax_kernel_core::alloc::PAGE_SIZE;
+use capax_kernel_core::runqueue::RunQueue;
 #[cfg(feature = "task-smoke")]
-use funos_kernel_core::sched::NO_PROCESS;
-use funos_kernel_core::sched::{ThreadId, ThreadKind, ThreadResources, ThreadState, PRIORITY_IDLE};
-use funos_kernel_core::thread::ThreadTable;
+use capax_kernel_core::sched::NO_PROCESS;
+use capax_kernel_core::sched::{ThreadId, ThreadKind, ThreadResources, ThreadState, PRIORITY_IDLE};
+use capax_kernel_core::thread::ThreadTable;
 
 use crate::sync::IrqLock;
 
@@ -45,7 +45,7 @@ fn runqueue(cpu: usize) -> &'static IrqLock<RunQueue> {
     match RUNQUEUES.get(cpu) {
         Some(queue) => queue,
         None => {
-            crate::console::print(format_args!("funos: CPU run queue missing\n"));
+            crate::console::print(format_args!("capax: CPU run queue missing\n"));
             crate::arch::halt_forever()
         }
     }
@@ -124,7 +124,7 @@ fn current_cpu() -> usize {
     match crate::percpu::current_index() {
         Some(cpu) => cpu,
         None => {
-            crate::console::print(format_args!("funos: CPU not in topology\n"));
+            crate::console::print(format_args!("capax: CPU not in topology\n"));
             crate::arch::halt_forever()
         }
     }
@@ -414,18 +414,18 @@ pub extern "C" fn smp_ipc_worker(user_raw: usize) {
         match thread_state(user) {
             Some(ThreadState::Blocked) => break,
             Some(ThreadState::Dead) | None => {
-                crate::console::print(format_args!("funos: smp ipc user gone\n"));
+                crate::console::print(format_args!("capax: smp ipc user gone\n"));
                 return;
             }
             _ => core::hint::spin_loop(),
         }
     }
     crate::console::print(format_args!(
-        "funos: smp ipc signal cpu={}\n",
+        "capax: smp ipc signal cpu={}\n",
         crate::percpu::current_index().unwrap_or(99)
     ));
     if !crate::process::signal_last_notification(1) {
-        crate::console::print(format_args!("funos: smp ipc signal failed\n"));
+        crate::console::print(format_args!("capax: smp ipc signal failed\n"));
     }
 }
 
@@ -510,7 +510,7 @@ pub fn create_task_idle_thread() -> Option<ThreadId> {
 
 #[cfg(feature = "task-smoke")]
 extern "C" fn task_idle_thread(_arg: usize) {
-    crate::console::print(format_args!("funos: task idle ticks={}\n", ticks()));
+    crate::console::print(format_args!("capax: task idle ticks={}\n", ticks()));
     loop {
         crate::arch::sched_wait_for_interrupt();
     }
@@ -526,7 +526,7 @@ pub fn create_timer_worker_thread() -> Option<ThreadId> {
 
 #[cfg(feature = "task-timer-smoke")]
 extern "C" fn timer_worker(_arg: usize) {
-    crate::console::print(format_args!("funos: timer worker\n"));
+    crate::console::print(format_args!("capax: timer worker\n"));
     exit_current()
 }
 
@@ -571,7 +571,7 @@ pub fn terminate_current_on(cpu: usize, context: usize) -> usize {
 /// Rust entry called by the architecture's first-time thread trampoline.
 /// The architecture passes the thread id in its first argument register.
 #[no_mangle]
-pub extern "C" fn funos_thread_start(id: usize) -> ! {
+pub extern "C" fn capax_thread_start(id: usize) -> ! {
     start_thread(ThreadId::from_raw(id as u32))
 }
 
@@ -579,7 +579,7 @@ pub extern "C" fn funos_thread_start(id: usize) -> ! {
 /// register (for example i386 cdecl). The scheduler's current thread is the
 /// one that was just switched in.
 #[no_mangle]
-pub extern "C" fn funos_thread_start_current() -> ! {
+pub extern "C" fn capax_thread_start_current() -> ! {
     let id = {
         let queue = runqueue(current_cpu()).lock();
         match queue.current() {
@@ -724,7 +724,7 @@ extern "C" fn secondary_idle_thread(_arg: usize) {
         #[cfg(target_arch = "arm")]
         if let Some(index) = crate::percpu::current_index() {
             if crate::percpu::claim_timer_announce(index) {
-                crate::console::print(format_args!("funos: cpu {} timer ok\n", index));
+                crate::console::print(format_args!("capax: cpu {} timer ok\n", index));
             }
         }
     }
@@ -753,19 +753,19 @@ extern "C" fn worker_one(_arg: usize) {
     while !WORKER_TWO_RAN.load(Ordering::Acquire) {
         core::hint::spin_loop();
     }
-    crate::console::print(format_args!("funos: sched preempt ok\n"));
+    crate::console::print(format_args!("capax: sched preempt ok\n"));
 }
 
 extern "C" fn worker_two(_arg: usize) {
     while !WORKER_ONE_STARTED.load(Ordering::Acquire) {
         core::hint::spin_loop();
     }
-    crate::console::print(format_args!("funos: sched worker=2\n"));
+    crate::console::print(format_args!("capax: sched worker=2\n"));
     WORKER_TWO_RAN.store(true, Ordering::Release);
 }
 
 extern "C" fn idle_thread(_arg: usize) {
-    crate::console::print(format_args!("funos: sched idle ticks={}\n", ticks()));
+    crate::console::print(format_args!("capax: sched idle ticks={}\n", ticks()));
     loop {
         crate::arch::sched_wait_for_interrupt();
     }
@@ -777,7 +777,7 @@ extern "C" fn idle_thread(_arg: usize) {
 /// final marker.
 pub fn run_smoke() -> ! {
     crate::arch::sched_prepare();
-    crate::console::print(format_args!("funos: sched starting\n"));
+    crate::console::print(format_args!("capax: sched starting\n"));
     if create_thread(ThreadKind::Idle, PRIORITY_IDLE, idle_thread as usize, 0).is_none() {
         panic!("sched: failed to create idle thread");
     }
@@ -821,7 +821,7 @@ static AP_WORKER_TARGET: AtomicUsize = AtomicUsize::new(0);
     )
 ))]
 extern "C" fn smp_ap_worker(cpu: usize) {
-    crate::console::print(format_args!("funos: cpu {} sched worker\n", cpu));
+    crate::console::print(format_args!("capax: cpu {} sched worker\n", cpu));
     AP_WORKERS_DONE.fetch_add(1, Ordering::AcqRel);
 }
 
@@ -839,9 +839,9 @@ extern "C" fn smp_waiter(_arg: usize) {
     while AP_WORKERS_DONE.load(Ordering::Acquire) < target {
         core::hint::spin_loop();
     }
-    crate::console::print(format_args!("funos: smp sched ok\n"));
+    crate::console::print(format_args!("capax: smp sched ok\n"));
     crate::console::print(format_args!(
-        "funos: smp ipi={}\n",
+        "capax: smp ipi={}\n",
         crate::smp::reschedule_ipi_count()
     ));
 }
@@ -917,11 +917,11 @@ extern "C" fn smp_irq_tlb_waiter(workers: usize) {
         core::hint::spin_loop();
     }
     if SMP_IRQ_TLB_FAILURES.load(Ordering::Acquire) != 0 {
-        crate::console::print(format_args!("funos: smp irq tlb stress failed\n"));
+        crate::console::print(format_args!("capax: smp irq tlb stress failed\n"));
         return;
     }
     crate::console::print(format_args!(
-        "funos: smp irq tlb stress ok rounds={} cpus={} ipi={}\n",
+        "capax: smp irq tlb stress ok rounds={} cpus={} ipi={}\n",
         SMP_IRQ_TLB_ROUNDS,
         workers,
         crate::smp::reschedule_ipi_count()
@@ -971,7 +971,7 @@ pub fn run_smp_irq_tlb_smoke() -> ! {
     {
         panic!("smp irq tlb: failed to create waiter");
     }
-    crate::console::print(format_args!("funos: smp irq tlb stress starting\n"));
+    crate::console::print(format_args!("capax: smp irq tlb stress starting\n"));
     start_cpu(0)
 }
 
@@ -1040,7 +1040,7 @@ extern "C" fn smp_tlb_multi_waiter(workers: usize) {
         || matched != expected * workers
     {
         crate::console::print(format_args!(
-            "funos: smp tlb multi stress failed failures={} shoots={}/{} acks={} matched={}\n",
+            "capax: smp tlb multi stress failed failures={} shoots={}/{} acks={} matched={}\n",
             SMP_TLB_MULTI_FAILURES.load(Ordering::Acquire),
             shoots,
             expected,
@@ -1050,7 +1050,7 @@ extern "C" fn smp_tlb_multi_waiter(workers: usize) {
         return;
     }
     crate::console::print(format_args!(
-        "funos: smp tlb multi stress ok rounds={} cpus={} initiators={} shoots={} ipi={}\n",
+        "capax: smp tlb multi stress ok rounds={} cpus={} initiators={} shoots={} ipi={}\n",
         SMP_TLB_MULTI_ROUNDS,
         workers,
         workers,
@@ -1099,7 +1099,7 @@ pub fn run_smp_tlb_multi_smoke() -> ! {
     {
         panic!("smp tlb multi: failed to create waiter");
     }
-    crate::console::print(format_args!("funos: smp tlb multi stress starting\n"));
+    crate::console::print(format_args!("capax: smp tlb multi stress starting\n"));
     start_cpu(0)
 }
 
@@ -1118,8 +1118,8 @@ pub fn run_smp_sched_smoke() -> ! {
     if !crate::tlb::self_test() {
         panic!("smp-sched: cross-core TLB self-test failed");
     }
-    crate::console::print(format_args!("funos: smp tlb ok\n"));
-    crate::console::print(format_args!("funos: smp sched starting\n"));
+    crate::console::print(format_args!("capax: smp tlb ok\n"));
+    crate::console::print(format_args!("capax: smp sched starting\n"));
     let target = crate::percpu::online_count().saturating_sub(1);
     AP_WORKER_TARGET.store(target, Ordering::Release);
     let mut created = 0usize;

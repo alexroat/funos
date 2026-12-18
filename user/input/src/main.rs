@@ -9,21 +9,21 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
-use funos_virtio::{Buffer as VirtioBuffer, MultiQueue, PciConfig, Transport};
+use capax_runtime as rt;
+use capax_virtio::{Buffer as VirtioBuffer, MultiQueue, PciConfig, Transport};
 
-static START: &[u8] = b"funos-input: start\n";
-static MAPPED: &[u8] = b"funos-input: device mapped\n";
-static MMIO_OK: &[u8] = b"funos-input: virtio mmio ok\n";
-static PCI_OK: &[u8] = b"funos-input: virtio pci ok\n";
-static QUEUE_OK: &[u8] = b"funos-input: queue ok\n";
-static READY: &[u8] = b"funos-input: ready\n";
-static IRQ_OK: &[u8] = b"funos-input: irq ok\n";
-static POLL_OK: &[u8] = b"funos-input: poll ok\n";
-static KEY_PREFIX: &[u8] = b"funos-input: key type=";
+static START: &[u8] = b"capax-input: start\n";
+static MAPPED: &[u8] = b"capax-input: device mapped\n";
+static MMIO_OK: &[u8] = b"capax-input: virtio mmio ok\n";
+static PCI_OK: &[u8] = b"capax-input: virtio pci ok\n";
+static QUEUE_OK: &[u8] = b"capax-input: queue ok\n";
+static READY: &[u8] = b"capax-input: ready\n";
+static IRQ_OK: &[u8] = b"capax-input: irq ok\n";
+static POLL_OK: &[u8] = b"capax-input: poll ok\n";
+static KEY_PREFIX: &[u8] = b"capax-input: key type=";
 static CODE_PREFIX: &[u8] = b" code=";
 static VALUE_PREFIX: &[u8] = b" value=";
-static FAILED: &[u8] = b"funos-input: failed\n";
+static FAILED: &[u8] = b"capax-input: failed\n";
 
 const INPUT_DEVICE_ID: u32 = 18;
 const QUEUE_NUM: u16 = 8;

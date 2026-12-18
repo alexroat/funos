@@ -6,7 +6,7 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use funos_abi::{Error, SysResult};
+use capax_abi::{Error, SysResult};
 
 /// Upper bound chosen so an increment can never wrap `usize`.
 const MAX_REFERENCES: usize = usize::MAX / 2;
@@ -328,7 +328,7 @@ impl<const N: usize> Default for ObjectTable<N> {
 #[cfg(test)]
 mod tests {
     use super::{ObjectId, ObjectKind, ObjectTable, RefCount};
-    use funos_abi::Error;
+    use capax_abi::Error;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::thread;
@@ -476,7 +476,7 @@ mod tests {
     #[test]
     fn capability_style_retain_before_install_and_release_after_revoke() {
         use crate::cap::CapabilityTable;
-        use funos_abi::{Badge, Rights};
+        use capax_abi::{Badge, Rights};
 
         let mut objects = ObjectTable::<4>::new();
         let id = objects.create(ObjectKind::Thread, 0x2000).unwrap();

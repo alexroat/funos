@@ -4,7 +4,7 @@
 //! against the public specification and is deliberately total over attacker-
 //! shaped input: every offset, length, and tag boundary is checked.
 
-use funos_abi::{
+use capax_abi::{
     Arch, BootInfo, BootModule, BootProtocol, FramebufferInfo, FramebufferKind, MemoryKind,
     MemoryRegion,
 };

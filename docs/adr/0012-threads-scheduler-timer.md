@@ -22,7 +22,7 @@ correctness environment, not a performance baseline.
 ## Decision
 
 1. **Fixed-capacity priority + round-robin policy.** The portable scheduler in
-   `funos-kernel-core` keeps up to 16 threads, eight priority levels (lower
+   `capax-kernel-core` keeps up to 16 threads, eight priority levels (lower
    numeric value is higher priority), a ready bitset per priority, and a
    round-robin cursor per priority. Selection is O(1) in the number of priority
    levels and uses the lowest-numbered ready thread at or after the cursor.

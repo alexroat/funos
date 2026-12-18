@@ -1,4 +1,4 @@
-/* funos static user image for arm64, loaded at USER_CODE_64. */
+/* capax static user image for arm64, loaded at USER_CODE_64. */
 ENTRY(_start)
 
 PHDRS {

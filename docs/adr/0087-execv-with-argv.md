@@ -24,18 +24,18 @@ setup is therefore required.
   reads argv chunks from that endpoint; otherwise it falls back to the fifth
   bootstrap capability (the `spawn_caps` path) or has no arguments.
 - Libc provides `execv(const char *path, char *const argv[])`: it builds the
-  NUL-separated argv stream, creates an argv endpoint via `funos_setup_argv`,
+  NUL-separated argv stream, creates an argv endpoint via `capax_setup_argv`,
   and calls `EXEC` with the endpoint handle. Only initrd image names are
   supported; there is no PATH lookup. On failure the endpoint is released and
   `-1` is returned.
 - The C shell has an `exectest` builtin: it forks, the child `execv`s `u` with
   `[u, echoargs, exec, ok]`, and the parent waits for exit 0. The resulting
-  `u` process prints `funos-args: 3 echoargs exec ok`.
+  `u` process prints `capax-args: 3 echoargs exec ok`.
 
 ## Evidence
 
-- C-shell QEMU smoke: `exectest` prints `funos-args: 3 echoargs exec ok` and
-  `funos-exec: ok`; `forktest`, external utilities and argv tests still pass.
+- C-shell QEMU smoke: `exectest` prints `capax-args: 3 echoargs exec ok` and
+  `capax-exec: ok`; `forktest`, external utilities and argv tests still pass.
 - Full rebuild CI after the kernel change: 93.51 s, 149 smoke, 0 warnings,
   105 host tests; incremental follow-up: 68.02 s, 149 smoke, 0 warnings.
 

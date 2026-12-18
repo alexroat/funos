@@ -51,7 +51,7 @@ static int utility_echo(int argc, char **argv) {
 static int utility_echoargs(int argc, char **argv) {
     char line[256];
     int length = 0;
-    length = append_text(line, length, (int)sizeof(line), "funos-args: ");
+    length = append_text(line, length, (int)sizeof(line), "capax-args: ");
     length = append_decimal(line, length, (int)sizeof(line), (unsigned long)(argc - 1));
     for (int i = 1; i < argc; i++) {
         length = append_text(line, length, (int)sizeof(line), " ");
@@ -76,7 +76,7 @@ static int utility_ls(int argc, char **argv) {
     const char *path = argc > 2 ? argv[2] : ".";
     DIR *directory = opendir(path);
     if (directory == 0) {
-        print_text("funos-u: ls failed\n");
+        print_text("capax-u: ls failed\n");
         return 1;
     }
     struct dirent *entry;
@@ -93,12 +93,12 @@ static int utility_ls(int argc, char **argv) {
 
 static int utility_cat(int argc, char **argv) {
     if (argc < 3) {
-        print_text("funos-u: cat needs a path\n");
+        print_text("capax-u: cat needs a path\n");
         return 1;
     }
     int fd = open(argv[2], O_RDONLY);
     if (fd < 0) {
-        print_text("funos-u: cat failed\n");
+        print_text("capax-u: cat failed\n");
         return 1;
     }
     char buffer[64];
@@ -106,7 +106,7 @@ static int utility_cat(int argc, char **argv) {
         ssize_t length = read(fd, buffer, sizeof(buffer));
         if (length < 0) {
             close(fd);
-            print_text("funos-u: cat failed\n");
+            print_text("capax-u: cat failed\n");
             return 1;
         }
         if (length == 0) {
@@ -120,7 +120,7 @@ static int utility_cat(int argc, char **argv) {
 
 static int utility_mkdir(int argc, char **argv) {
     if (argc < 3 || mkdir(argv[2], 0755) != 0) {
-        print_text("funos-u: mkdir failed\n");
+        print_text("capax-u: mkdir failed\n");
         return 1;
     }
     return 0;
@@ -128,7 +128,7 @@ static int utility_mkdir(int argc, char **argv) {
 
 static int utility_rmdir(int argc, char **argv) {
     if (argc < 3 || rmdir(argv[2]) != 0) {
-        print_text("funos-u: rmdir failed\n");
+        print_text("capax-u: rmdir failed\n");
         return 1;
     }
     return 0;
@@ -136,7 +136,7 @@ static int utility_rmdir(int argc, char **argv) {
 
 static int utility_rm(int argc, char **argv) {
     if (argc < 3 || unlink(argv[2]) != 0) {
-        print_text("funos-u: rm failed\n");
+        print_text("capax-u: rm failed\n");
         return 1;
     }
     return 0;
@@ -144,7 +144,7 @@ static int utility_rm(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     if (argc < 2) {
-        print_text("funos-u: utility name required\n");
+        print_text("capax-u: utility name required\n");
         return 2;
     }
     const char *name = argv[1];
@@ -178,7 +178,7 @@ int main(int argc, char **argv) {
     if (strcmp(name, "false") == 0) {
         return 1;
     }
-    print_text("funos-u: unknown utility: ");
+    print_text("capax-u: unknown utility: ");
     print_text(name);
     print_text("\n");
     return 2;

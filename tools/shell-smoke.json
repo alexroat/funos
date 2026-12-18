@@ -1,6 +1,6 @@
 [
-  {"expect": "funos> ", "send": "helpX\u007f\r"},
-  {"expect": "funos> ", "send": "echo hello-shell\r"},
-  {"expect": "funos> ", "send": "run child\r"},
-  {"expect": "funos> ", "send": "exit\r"}
+  {"expect": "capax> ", "send": "helpX\u007f\r"},
+  {"expect": "capax> ", "send": "echo hello-shell\r"},
+  {"expect": "capax> ", "send": "run child\r"},
+  {"expect": "capax> ", "send": "exit\r"}
 ]

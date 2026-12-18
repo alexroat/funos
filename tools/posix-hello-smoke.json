@@ -1,4 +1,4 @@
 [
-  {"expect": "funos-shell: ready", "send": "run hello\r"},
-  {"expect": "funos-hello: hello from C", "send": "exit\r"}
+  {"expect": "capax-shell: ready", "send": "run hello\r"},
+  {"expect": "capax-hello: hello from C", "send": "exit\r"}
 ]

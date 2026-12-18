@@ -35,7 +35,7 @@ exposes multiple CPUs.
    externally supplied DTB. QEMU still supplies `/psci`.
 5. **Runner matrix.** `tools/qemu.py` accepts `--smp N`; `make smp-smoke` boots
    each of x86_32, x86_64, arm32, and arm64 with 2 and 4 vCPUs and requires
-   `funos: cpus=2/4` and the last CPU's hardware id (`cpu[1] id=0x1`,
+   `capax: cpus=2/4` and the last CPU's hardware id (`cpu[1] id=0x1`,
    `cpu[3] id=0x3`).
 6. **No AP bring-up yet.** In M3.5a the secondary vCPUs are still firmware-
    halted on ARM and waiting for SIPI/LAPIC setup on x86. The boot CPU sees the

@@ -67,7 +67,7 @@ only that device's MMIO window without putting a driver in the kernel.
 - Host tests: 104 total (25 ABI + 79 kernel-core), including the device-window
   ABI layout, object-kind transfer whitelist, and capability reference tests.
 - Kernel self-test on all four targets: DeviceDirectory create/count, exclusive
-  claim/reclaim, and claim cleanup (`funos: device self-test ok`).
+  claim/reclaim, and claim cleanup (`capax: device self-test ok`).
 - User init self-test: 32 transports claimed/mapped, GPU and input found with
   `--visual`, MMIO rejected as a syscall buffer, and no-device path passes.
 - `make ci`: exit 0 in 149 s, 0 warnings, 104 host tests, all four kernel

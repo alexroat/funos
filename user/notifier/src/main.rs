@@ -3,7 +3,7 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
+use capax_runtime as rt;
 
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {

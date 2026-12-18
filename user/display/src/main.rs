@@ -9,29 +9,29 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
-use funos_virtio::{Buffer as VirtioBuffer, PciConfig, Transport, VirtQueue};
+use capax_runtime as rt;
+use capax_virtio::{Buffer as VirtioBuffer, PciConfig, Transport, VirtQueue};
 
-static START: &[u8] = b"funos-display: start\n";
-static MAPPED: &[u8] = b"funos-display: device mapped\n";
-static MMIO_OK: &[u8] = b"funos-display: virtio mmio ok\n";
-static PCI_OK: &[u8] = b"funos-display: virtio pci ok\n";
-static MAGIC_FAILED: &[u8] = b"funos-display: bad magic\n";
-static VERSION_FAILED: &[u8] = b"funos-display: bad mmio version\n";
-static DEVICE_FAILED: &[u8] = b"funos-display: bad device id\n";
-static FEATURES_FAILED: &[u8] = b"funos-display: feature negotiation failed\n";
-static QUEUE_OK: &[u8] = b"funos-display: queue ok\n";
-static IRQ_OK: &[u8] = b"funos-display: irq ok\n";
-static POLL_OK: &[u8] = b"funos-display: poll ok\n";
-static DISPLAY_INFO_PREFIX: &[u8] = b"funos-display: display info ";
-static RESOURCE_OK: &[u8] = b"funos-display: resource ok\n";
-static BACKING_OK: &[u8] = b"funos-display: backing ok\n";
-static SCANOUT_OK: &[u8] = b"funos-display: scanout ok\n";
-static TRANSFER_OK: &[u8] = b"funos-display: transfer ok\n";
-static FLUSH_OK: &[u8] = b"funos-display: flush ok\n";
-static READY: &[u8] = b"funos-display: test pattern ready\n";
-static CONTROL_OK: &[u8] = b"funos-display: surface shared\n";
-static FAILED: &[u8] = b"funos-display: failed\n";
+static START: &[u8] = b"capax-display: start\n";
+static MAPPED: &[u8] = b"capax-display: device mapped\n";
+static MMIO_OK: &[u8] = b"capax-display: virtio mmio ok\n";
+static PCI_OK: &[u8] = b"capax-display: virtio pci ok\n";
+static MAGIC_FAILED: &[u8] = b"capax-display: bad magic\n";
+static VERSION_FAILED: &[u8] = b"capax-display: bad mmio version\n";
+static DEVICE_FAILED: &[u8] = b"capax-display: bad device id\n";
+static FEATURES_FAILED: &[u8] = b"capax-display: feature negotiation failed\n";
+static QUEUE_OK: &[u8] = b"capax-display: queue ok\n";
+static IRQ_OK: &[u8] = b"capax-display: irq ok\n";
+static POLL_OK: &[u8] = b"capax-display: poll ok\n";
+static DISPLAY_INFO_PREFIX: &[u8] = b"capax-display: display info ";
+static RESOURCE_OK: &[u8] = b"capax-display: resource ok\n";
+static BACKING_OK: &[u8] = b"capax-display: backing ok\n";
+static SCANOUT_OK: &[u8] = b"capax-display: scanout ok\n";
+static TRANSFER_OK: &[u8] = b"capax-display: transfer ok\n";
+static FLUSH_OK: &[u8] = b"capax-display: flush ok\n";
+static READY: &[u8] = b"capax-display: test pattern ready\n";
+static CONTROL_OK: &[u8] = b"capax-display: surface shared\n";
+static FAILED: &[u8] = b"capax-display: failed\n";
 
 const GPU_DEVICE_ID: u32 = 16;
 const GPU_FORMAT_B8G8R8A8_UNORM: u32 = 1;
@@ -342,15 +342,15 @@ pub extern "C" fn _start() -> ! {
     };
     let transport = match transport {
         Ok(transport) => transport,
-        Err(funos_virtio::Error::BadMagic) => {
+        Err(capax_virtio::Error::BadMagic) => {
             send_bytes(MAGIC_FAILED);
             fail();
         }
-        Err(funos_virtio::Error::BadVersion) => {
+        Err(capax_virtio::Error::BadVersion) => {
             send_bytes(VERSION_FAILED);
             fail();
         }
-        Err(funos_virtio::Error::BadDevice) => {
+        Err(capax_virtio::Error::BadDevice) => {
             send_bytes(DEVICE_FAILED);
             fail();
         }

@@ -18,7 +18,7 @@ paths can be combined into a multi-CPU stress test.
 ## Decision
 
 1. **New user image.** `user/execstress` is a static no_std ELF that writes
-   `funos-execstress: start`, calls the existing native `exec("child")`
+   `capax-execstress: start`, calls the existing native `exec("child")`
    syscall, and only handles an exec failure (prints an error and exits 1).
 2. **Initrd entry.** The arm64 initrd contains the existing `child` ELF and the
    new `execstress` ELF. Existing init/shell/exec smokes ignore the extra

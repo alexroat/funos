@@ -1,4 +1,4 @@
-/* funos x86_32 boot image.
+/* capax x86_32 boot image.
  *
  * The Multiboot2 header and the QEMU-direct Multiboot1 header both live in
  * .boot and are placed at the first loaded address. The kernel is identity

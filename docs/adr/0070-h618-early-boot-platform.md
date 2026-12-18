@@ -33,14 +33,14 @@ interface, boot script and host-side artifact checks.
    uses HVC on QEMU and SMC on H618. The SMC instruction is emitted as its
    encoding because the generic arm64 target does not enable the optional EL3
    assembler feature.
-4. `funos_boot` accepts x0 only when it is a bounded RAM pointer with an FDT
+4. `capax_boot` accepts x0 only when it is a bounded RAM pointer with an FDT
    magic; otherwise it uses the board DTB fallback. This handles U-Boot `go`/
    `bootelf` register behavior without dereferencing a small integer.
 5. H618 artifacts:
    - kernel ELF linked at `0x40200000`;
    - flattened raw image for U-Boot `go`;
    - minimal DTB variants for 1/2/4 GiB RAM;
-   - `boot.cmd` that loads `funos.bin` at `0x40200000`, loads the DTB at
+   - `boot.cmd` that loads `capax.bin` at `0x40200000`, loads the DTB at
      `0x4e000000` (preferring U-Boot's `$fdtfile`), and runs `go`.
 6. `make h618-check` builds the H618 kernel and verifies the ELF entry, raw
    image, DTB memory maps, four CPUs, SMC PSCI and boot script. It is part of

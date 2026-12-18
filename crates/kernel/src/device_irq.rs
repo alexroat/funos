@@ -7,8 +7,8 @@
 //! `DEVICE_IRQS`; device-object teardown also holds `OBJECTS` before
 //! `DEVICE_IRQS`. No path takes these locks in the opposite order.
 
-use funos_abi::{Error, SysResult, MAX_DEVICES};
-use funos_kernel_core::sched::ThreadId;
+use capax_abi::{Error, SysResult, MAX_DEVICES};
+use capax_kernel_core::sched::ThreadId;
 
 use crate::process::Blockable;
 use crate::sync::IrqLock;

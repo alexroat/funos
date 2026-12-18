@@ -125,7 +125,7 @@ pub fn start_secondary_timer() {
 
 /// Send a reschedule SGI to one CPU.
 pub fn send_sgi(target_cpu: usize) {
-    if target_cpu >= funos_abi::MAX_CPUS {
+    if target_cpu >= capax_abi::MAX_CPUS {
         return;
     }
     let target = (1u32 << target_cpu) << 16;

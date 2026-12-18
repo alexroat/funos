@@ -6,7 +6,7 @@
 
 use core::arch::asm;
 
-use funos_abi::{Arch, CpuStartMethod};
+use capax_abi::{Arch, CpuStartMethod};
 
 pub(crate) mod mmu;
 #[cfg(feature = "sched-smoke")]
@@ -59,7 +59,7 @@ _start:
     ldr x1, =__stack_top
     mov sp, x1
     mov x0, x19
-    bl funos_boot
+    bl capax_boot
 3:
     wfe
     b 3b
@@ -71,8 +71,8 @@ core::arch::global_asm!(
     r#"
 .section .bss, "aw", @nobits
 .balign 4096
-.global funos_secondary_stacks
-funos_secondary_stacks:
+.global capax_secondary_stacks
+capax_secondary_stacks:
     .skip 16384 * 4
 
 .section .text, "ax"
@@ -83,7 +83,7 @@ arm64_secondary_entry:
     msr daifset, #0xf
     msr spsel, #1
     mov x19, x0
-    ldr x1, =funos_secondary_stacks
+    ldr x1, =capax_secondary_stacks
     add x2, x19, #1
     lsl x2, x2, #14
     add x3, x1, x2
@@ -93,7 +93,7 @@ arm64_secondary_entry:
     msr cpacr_el1, x1
     isb
     mov x0, x19
-    bl funos_secondary_entry
+    bl capax_secondary_entry
 1:
     wfe
     b 1b
@@ -111,7 +111,7 @@ arm64_psci_hvc_call:
 .global arm64_psci_smc_call
 .type arm64_psci_smc_call, %function
 arm64_psci_smc_call:
-    // SMC #0; emitted explicitly because the generic arm64-funos target does
+    // SMC #0; emitted explicitly because the generic arm64-capax target does
     // not enable the optional EL3 assembler feature, while H618 PSCI uses SMC.
     .inst 0xd4000003
     ret
@@ -143,10 +143,10 @@ fn psci_cpu_on(target: u64, entry: u64, context: u64) -> i64 {
 /// Rust entry for a PSCI-started secondary CPU. The assembly trampoline has
 /// already selected a per-CPU stack, enabled FP/SIMD, and passed the CPU index.
 #[no_mangle]
-pub extern "C" fn funos_secondary_entry(index: usize) -> ! {
+pub extern "C" fn capax_secondary_entry(index: usize) -> ! {
     mmu::enable_secondary_cpu();
     install_ap_vectors();
-    crate::console::print(format_args!("funos: cpu {} online\n", index));
+    crate::console::print(format_args!("capax: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
     timer::init_local_ppi();
     timer::init_cpu_interface();
@@ -213,7 +213,7 @@ pub extern "C" fn arm64_ap_irq_dispatch(frame: *mut u64) -> *mut u64 {
                 // threads on this AP until the vector table is in place.
                 #[cfg(all(feature = "user-smoke", feature = "sched-smoke"))]
                 user::install_vectors();
-                crate::console::print(format_args!("funos: cpu {} timer ok\n", index));
+                crate::console::print(format_args!("capax: cpu {} timer ok\n", index));
                 let _ = crate::percpu::mark_timer_ok(index);
             }
             #[cfg(feature = "sched-smoke")]
@@ -245,7 +245,7 @@ fn valid_fdt(address: u64) -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn funos_boot(dtb: u64) -> ! {
+pub extern "C" fn capax_boot(dtb: u64) -> ! {
     super::arm_serial::serial_init();
     // Real ARM bootloaders pass the DTB pointer in x0. QEMU's ELF direct boot
     // does not populate that register, and U-Boot's bootelf may pass argc
@@ -263,7 +263,7 @@ pub extern "C" fn funos_boot(dtb: u64) -> ! {
 }
 
 /// Replace the MMU-off boot view with the W^X kernel mapping.
-pub fn protect_kernel_memory(info: &funos_abi::BootInfo) {
+pub fn protect_kernel_memory(info: &capax_abi::BootInfo) {
     mmu::enable_kernel_wx(info);
 }
 
@@ -289,7 +289,7 @@ pub fn send_reschedule_ipi(cpu: usize) {
     timer::send_reschedule_ipi(cpu);
 }
 
-pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+pub fn start_secondary_cpus(info: &capax_abi::BootInfo) {
     if info.cpu_start != CpuStartMethod::Psci {
         return;
     }
@@ -302,14 +302,14 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
     let mut index = 0usize;
     while index < info.cpus().len() {
         let cpu = info.cpus()[index];
-        if index != boot_index && cpu.hardware_id != boot_id && index < funos_abi::MAX_CPUS {
+        if index != boot_index && cpu.hardware_id != boot_id && index < capax_abi::MAX_CPUS {
             let result = psci_cpu_on(cpu.hardware_id, entry, index as u64);
             if result == 0 {
                 expected += 1;
                 expected_aps += 1;
             } else {
                 crate::console::print(format_args!(
-                    "funos: cpu {} start failed ret={}\n",
+                    "capax: cpu {} start failed ret={}\n",
                     index, result
                 ));
             }

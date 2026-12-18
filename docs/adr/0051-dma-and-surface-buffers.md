@@ -70,7 +70,7 @@ control messages.
 
 - Host tests: 105 total (26 ABI + 79 kernel-core), including the DMA/surface ABI
   window layout and the transfer whitelist.
-- Kernel self-test: `funos: dma self-test ok` on all four targets.
+- Kernel self-test: `capax: dma self-test ok` on all four targets.
 - arm64 init/shell/exec/AP-init and `m4a-probe-smoke` require the user
   `dma buffer mapping ok` and `surface mapping ok` markers; the visual probe
   also requires GPU/input discovery.

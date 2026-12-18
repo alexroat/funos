@@ -8,7 +8,7 @@ boot-validated on x86_64. M4a is accepted. Post-acceptance remediation is also
 complete: x86_64 PCI INTx/PIC completion, a separate device-manager service,
 terminal scrollback and QMP Shift, and x86_64 native exec/exec-smoke
 (ADR-0058..0061). M4b.2 now provides virtio-blk sector I/O, a separate
-persistent FUNOFS filesystem service and graphical-shell file commands on QEMU
+persistent CAPAXFS filesystem service and graphical-shell file commands on QEMU
 arm64 virt (ADR-0064..0066), M4c.1 adds a virtio-net ARP/ICMP service
 (ADR-0067), M4d.1 adds virtio-snd playback (ADR-0068) and M4e.1 adds the QEMU
 desktop shell (ADR-0069); the current board target is Orange Pi Zero 3 / H618
@@ -43,7 +43,7 @@ build-checked (ADR-0073); nothing has been flashed or booted physically yet.
 ### M4a.1 - boot resource foundation (complete 2026-12-18)
 
 - Real QEMU DTB retained for arm64; initrd is loaded explicitly and passed as
-  `funos.initrd=<start>,<size>` via `/chosen/bootargs`. The standard DT initrd
+  `capax.initrd=<start>,<size>` via `/chosen/bootargs`. The standard DT initrd
   properties remain supported.
 - `BootInfo` records up to 32 discovered root-level `virtio,mmio` transports:
   MMIO base/length and resolved GICv2 INTID. arm32/arm64 boot summaries and
@@ -130,7 +130,7 @@ build-checked (ADR-0073); nothing has been flashed or booted physically yet.
   DeviceID checks, VERSION_1 negotiation, split queue setup (descriptor,
   available and used rings), one-in-flight chain submission, queue notify,
   interrupt status/ack, and config accessors.
-- Added `funos-display-service`. Init hands it the GPU Device capability and
+- Added `capax-display-service`. Init hands it the GPU Device capability and
   revokes its own GPU capability. Display creates a 4-page DMA queue and a
   640x480 B8G8R8A8 surface, uses the real Device IRQ path for every control
   command, and issues GET_DISPLAY_INFO, RESOURCE_CREATE_2D, ATTACH_BACKING,
@@ -153,19 +153,19 @@ build-checked (ADR-0073); nothing has been flashed or booted physically yet.
 
 ### M4a.5 - virtio-input and input service (complete 2026-12-18)
 
-- Added a no_std `funos-input-service`. Init creates an input event endpoint,
+- Added a no_std `capax-input-service`. Init creates an input event endpoint,
   gives the service the keyboard Device capability (cap0) and endpoint (cap1),
   and revokes its own keyboard Device capability. The shell/console never
   receive either.
-- Added `MultiQueue` to `funos-virtio` because QEMU virtio-input consumes one
+- Added `MultiQueue` to `capax-virtio` because QEMU virtio-input consumes one
   descriptor per EV_KEY/EV_SYN event. The service pre-posts 8 event buffers,
   consumes used entries, and re-posts each descriptor.
 - The service waits on the real keyboard GIC SPI through Device IRQ wait/ack,
-  prints raw `funos-input: key type=1 code=30 value=1/0` transcript markers,
+  prints raw `capax-input: key type=1 code=30 value=1/0` transcript markers,
   and forwards `MSG_INPUT_EVENT` messages (type/code/value) on the endpoint.
   Key-to-text mapping is deferred to the terminal service.
 - QMP runner `--script` supports raw `qmp` actions. `tools/input-smoke.json`
-  waits for `funos-input: ready` and sends QMP `send-key` qcode `a`;
+  waits for `capax-input: ready` and sends QMP `send-key` qcode `a`;
   `m4a-input-smoke` verifies the input IRQ and key code 30 down/up.
 - Evidence: `make ci` exit 0 in 31 s (incremental), 0 warnings, 105 host tests,
   126 smoke OK results. See ADR-0054.
@@ -187,7 +187,7 @@ build-checked (ADR-0073); nothing has been flashed or booted physically yet.
   remains the only GPU/scanout owner. Partial `TRANSFER_TO_HOST_2D` uses the
   rectangle's guest offset `(y*surface_width+x)*4`; zero was a real bug that
   duplicated the top-left strip and was fixed with the terminal screendump.
-- Terminal service (`funos-terminal-service`) maps the 640x480 B8G8R8A8
+- Terminal service (`capax-terminal-service`) maps the 640x480 B8G8R8A8
   surface, renders an 80x30 grid with embedded ASCII 8x16 glyphs and a cursor
   bar, handles screen-height scrolling, maps Linux evdev key codes to text with
   shift state, and commits dirty rectangles. Multi-screen scrollback history
@@ -216,7 +216,7 @@ build-checked (ADR-0073); nothing has been flashed or booted physically yet.
 
 ### M4a.7 - x86_64 port and M4a review (complete 2026-12-18)
 
-- Added `targets/x86_64-user-funos.json` and `targets/x86_64-user.ld`, x86_64
+- Added `targets/x86_64-user-capax.json` and `targets/x86_64-user.ld`, x86_64
   builds of init/child/console/shell/shared/notifier/display/input/terminal,
   an x86_64 initrd, the `int 0x80` runtime ABI, the ELF loader/init-smoke path,
   shared/DMA mapping, and an initrd `init` process. Init, console, shell, probe,
@@ -227,7 +227,7 @@ build-checked (ADR-0073); nothing has been flashed or booted physically yet.
   capabilities, exposes common/ISR/device/notify offsets and the notify
   multiplier, and maps the 16 KiB BAR with an 8-page device-window stride.
   Device pages use PCD|PWT and are rejected as ordinary syscall buffers.
-- Added `funos_virtio::Pci` and a transport enum; display/input services choose
+- Added `capax_virtio::Pci` and a transport enum; display/input services choose
   Mmio/Pci from DeviceDescription and keep the surface, damage, terminal, shell,
   and input-event contracts. x86_64 completion is polled (no PCI/MSI/IOAPIC
   route yet); the device IRQ syscall is a WouldBlock/NotSupported stub and ack
@@ -294,7 +294,7 @@ build-checked (ADR-0073); nothing has been flashed or booted physically yet.
   doubled to 8x16; ASCII 0x20..=0x7e. See `docs/provenance.md`.
 - QMP screendump strategy resolved in M4a.4: built-in PPM pixel checks, no OCR,
   no host image library. The deterministic terminal transcript is resolved in
-  M4a.6 via `funos-terminal: out` and `funos-terminal: prompt` markers.
+  M4a.6 via `capax-terminal: out` and `capax-terminal: prompt` markers.
 - x86_64 user boot, PCI discovery, DeviceDescription, virtio-pci transport,
   polling completion, and the x86_64 visual stack resolved by ADR-0056 (M4a.7).
 - M4a acceptance review resolved by ADR-0057; M4a is accepted and M4b storage

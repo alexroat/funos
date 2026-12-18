@@ -22,7 +22,7 @@ is used. The standard `/chosen/linux,initrd-start/end` path remains supported.
 
 1. Keep QEMU's real DTB for arm64 boots. For initrd images, load the archive
    with QEMU's loader device and pass its range through `/chosen/bootargs` as
-   `funos.initrd=<start>,<size>`. The FDT parser prefers the standard DT initrd
+   `capax.initrd=<start>,<size>`. The FDT parser prefers the standard DT initrd
    properties and falls back to the bootarg only when they are absent. This
    fallback is a QEMU ELF direct-boot test-harness mechanism, not the primary
    firmware interface.
@@ -44,7 +44,7 @@ is used. The standard `/chosen/linux,initrd-start/end` path remains supported.
 - arm32 and arm64 boot summaries report 32 virtio-mmio transports; the first
   transport is at `0xa000000` with length `0x200` and GIC INTID `48`.
 - arm64 init, shell, exec, SMP exec, and AP-init tests pass with the real DTB
-  and `funos.initrd` bootarg.
+  and `capax.initrd` bootarg.
 - The existing standard `/chosen` initrd path is retained for firmware that
   provides it.
 

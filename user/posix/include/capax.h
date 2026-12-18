@@ -1,0 +1,25 @@
+#ifndef CAPAX_H
+#define CAPAX_H
+
+#include <stddef.h>
+
+#define CAPAX_CAP_OUTPUT 0x8001u
+#define CAPAX_CAP_INPUT 0x8002u
+#define CAPAX_CAP_POSIX_REQUEST 0x8003u
+#define CAPAX_CAP_POSIX_REPLY 0x8004u
+#define CAPAX_CAP_ARGV 0x8005u
+
+long capax_spawn(const char *name, unsigned long cap0, unsigned long cap1,
+                 unsigned long cap2, unsigned long cap3);
+long capax_wait(long handle);
+long capax_release(long handle);
+long capax_spawn_caps(const char *name, const unsigned long *caps, unsigned long count);
+long capax_setup_argv(const char *stream, unsigned long length);
+long capax_fork(void);
+long capax_process_pid(long handle);
+long capax_getpid(void);
+long capax_getppid(void);
+long capax_shared_create(long pages);
+long capax_shared_map(long handle);
+
+#endif

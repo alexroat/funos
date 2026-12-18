@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run a funos kernel under QEMU or assert its boot markers.
+"""Run a capax kernel under QEMU or assert its boot markers.
 
 Examples:
-  tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel --smoke
-  tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel --interactive
+  tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel --smoke
+  tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel --interactive
 
 The runner uses TCG so results are host-independent (including on the Apple
 Silicon development host where only arm64 guests could use HVF). Serial output
@@ -28,26 +28,26 @@ TARGETS = {
         "qemu": "qemu-system-x86_64",
         "machine": ["-M", "pc", "-cpu", "qemu64", "-m", "128M"],
         "protocol": "multiboot1",
-        "smoke_extra": ["funos: mmu=wx"],
+        "smoke_extra": ["capax: mmu=wx"],
     },
     "x86_64": {
         "qemu": "qemu-system-x86_64",
         "machine": ["-M", "pc", "-cpu", "qemu64", "-m", "128M"],
         "protocol": "pvh",
-        "smoke_extra": ["funos: mmu=wx"],
+        "smoke_extra": ["capax: mmu=wx"],
     },
     "arm32": {
         "qemu": "qemu-system-arm",
         "machine": ["-M", "virt", "-cpu", "cortex-a15", "-m", "128M"],
         "protocol": "device-tree",
-        "smoke_extra": ["funos: dtb address=0x40000000", "funos: mmu=wx"],
+        "smoke_extra": ["capax: dtb address=0x40000000", "capax: mmu=wx"],
     },
     "arm32-h3": {
         "qemu": "qemu-system-arm",
         "machine": ["-M", "orangepi-pc", "-cpu", "cortex-a7", "-m", "1G"],
         "arch": "arm32",
         "protocol": "unknown",
-        "smoke_extra": ["funos: mmu=wx"],
+        "smoke_extra": ["capax: mmu=wx"],
     },
     "arm64": {
         "qemu": "qemu-system-aarch64",
@@ -62,7 +62,7 @@ TARGETS = {
             "virtio-mmio.force-legacy=false",
         ],
         "protocol": "device-tree",
-        "smoke_extra": ["funos: dtb address=0x40000000", "funos: mmu=wx"],
+        "smoke_extra": ["capax: dtb address=0x40000000", "capax: mmu=wx"],
     },
 }
 
@@ -126,16 +126,16 @@ def qemu_command(
         if target == "arm64":
             extra += [
                 "-drive",
-                "file={},if=none,format=raw,id=funosblk,cache=writethrough".format(block),
+                "file={},if=none,format=raw,id=capaxblk,cache=writethrough".format(block),
                 "-device",
-                "virtio-blk-device,drive=funosblk",
+                "virtio-blk-device,drive=capaxblk",
             ]
         elif target == "x86_64":
             extra += [
                 "-drive",
-                "file={},if=none,format=raw,id=funosblk,cache=writethrough".format(block),
+                "file={},if=none,format=raw,id=capaxblk,cache=writethrough".format(block),
                 "-device",
-                "virtio-blk-pci,drive=funosblk",
+                "virtio-blk-pci,drive=capaxblk",
             ]
         else:
             raise ValueError("--block is supported for arm64 and x86_64 only")
@@ -143,16 +143,16 @@ def qemu_command(
         if target == "arm64":
             extra += [
                 "-netdev",
-                "user,id=funosnet",
+                "user,id=capaxnet",
                 "-device",
-                "virtio-net-device,netdev=funosnet",
+                "virtio-net-device,netdev=capaxnet",
             ]
         elif target == "x86_64":
             extra += [
                 "-netdev",
-                "user,id=funosnet",
+                "user,id=capaxnet",
                 "-device",
-                "virtio-net-pci,netdev=funosnet",
+                "virtio-net-pci,netdev=capaxnet",
             ]
         else:
             raise ValueError("--net is supported for arm64 and x86_64 only")
@@ -165,9 +165,9 @@ def qemu_command(
             raise ValueError("--audio is supported for arm64 and x86_64 only")
         extra += [
             "-audiodev",
-            "{},id=funossnd".format(audio_backend),
+            "{},id=capaxsnd".format(audio_backend),
             "-device",
-            "{},audiodev=funossnd".format(audio_device),
+            "{},audiodev=capaxsnd".format(audio_device),
         ]
     if qmp_socket:
         extra += ["-qmp", "unix:{},server=on,wait=off".format(qmp_socket)]
@@ -180,7 +180,7 @@ def qemu_command(
                 "-device",
                 "loader,file={},addr={:#x},force-raw=on".format(initrd, ARM64_INITRD_ADDR),
                 "-append",
-                "funos.initrd=0x{:x},0x{:x}".format(
+                "capax.initrd=0x{:x},0x{:x}".format(
                     ARM64_INITRD_ADDR, os.path.getsize(initrd)
                 ),
             ]
@@ -194,28 +194,28 @@ def qemu_command(
 def smoke_requirements(target):
     info = TARGETS[target]
     markers = [
-        "funos: arch={} protocol={}".format(
+        "capax: arch={} protocol={}".format(
             info.get("arch", target), info["protocol"]
         ),
-        "funos: boot OK",
+        "capax: boot OK",
     ] + info["smoke_extra"]
     regexes = [
-        re.compile(r"funos: memory_regions=[1-9][0-9]*"),
+        re.compile(r"capax: memory_regions=[1-9][0-9]*"),
         re.compile(r"usable_bytes=[1-9][0-9]*"),
-        re.compile(r"funos: frames free=[1-9][0-9]*"),
+        re.compile(r"capax: frames free=[1-9][0-9]*"),
     ]
     if target in ("arm32", "arm64"):
-        regexes.append(re.compile(r"funos: devices=32 virtio_mmio=32"))
+        regexes.append(re.compile(r"capax: devices=32 virtio_mmio=32"))
         regexes.append(
             re.compile(
-                r"funos: device\[0\] kind=virtio_mmio base=0xa000000 len=0x200 irq=48"
+                r"capax: device\[0\] kind=virtio_mmio base=0xa000000 len=0x200 irq=48"
             )
         )
     return markers, regexes
 
 
 def panic_requirements():
-    return ["funos: boot OK", "funos: PANIC:", "funos: HALT"], []
+    return ["capax: boot OK", "capax: PANIC:", "capax: HALT"], []
 
 
 def _qmp_read(stream):
@@ -356,7 +356,7 @@ def qmp_capture(socket_path, filename, pixels, expected_screen):
             return False, "pixel {},{} is {:02x}{:02x}{:02x}, expected {:02x}{:02x}{:02x}".format(
                 x, y, actual[0], actual[1], actual[2], red, green, blue
             )
-    print("funos-qmp: screendump {}x{} verified ({} pixel checks)".format(
+    print("capax-qmp: screendump {}x{} verified ({} pixel checks)".format(
         width, height, len(pixels)
     ))
     return True, ""
@@ -476,7 +476,7 @@ def qmp_execute(socket_path, command):
             if isinstance(response, dict) and isinstance(response.get("error"), dict):
                 detail = ": " + str(response["error"].get("desc", ""))
             return False, "QMP command failed{}".format(detail)
-        print("funos-qmp: {}".format(command.get("execute", "command")))
+        print("capax-qmp: {}".format(command.get("execute", "command")))
         return True, ""
     except (OSError, ValueError) as error:
         return False, "QMP command failed: {}".format(error)
@@ -513,10 +513,10 @@ def run_checked(
     mouse=False,
 ):
     if not os.path.exists(kernel):
-        print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
+        print("capax: kernel image not found: {}".format(kernel), file=sys.stderr)
         return None, False, "missing kernel image"
     if initrd and not os.path.exists(initrd):
-        print("funos: initrd image not found: {}".format(initrd), file=sys.stderr)
+        print("capax: initrd image not found: {}".format(initrd), file=sys.stderr)
         return None, False, "missing initrd image"
     qmp_dir = None
     qmp_socket = None
@@ -528,7 +528,7 @@ def run_checked(
         )
     )
     if qmp_screendump or qmp_actions:
-        qmp_dir = tempfile.mkdtemp(prefix="funos-qmp-")
+        qmp_dir = tempfile.mkdtemp(prefix="capax-qmp-")
         qmp_socket = os.path.join(qmp_dir, "qmp.sock")
     try:
         command = qemu_command(
@@ -824,10 +824,10 @@ def main():
         if args.qmp_screendump or args.expect_pixel or args.expect_screen:
             parser.error("QMP screendump options are not supported with --interactive")
         if not os.path.exists(args.kernel):
-            print("funos: kernel image not found: {}".format(args.kernel), file=sys.stderr)
+            print("capax: kernel image not found: {}".format(args.kernel), file=sys.stderr)
             return 2
         print(
-            "funos: booting {} (serial console; Ctrl-C to stop)".format(args.target),
+            "capax: booting {} (serial console; Ctrl-C to stop)".format(args.target),
             file=sys.stderr,
         )
         command = qemu_command(
@@ -855,7 +855,7 @@ def main():
     try:
         regexes = regexes + [re.compile(pattern) for pattern in args.require_regex]
     except re.error as error:
-        print("funos: invalid --require-regex: {}".format(error), file=sys.stderr)
+        print("capax: invalid --require-regex: {}".format(error), file=sys.stderr)
         return 2
 
     expect_screen = None
@@ -907,7 +907,7 @@ def main():
                     "script must be a list of {expect, send?, qmp?} objects"
                 )
         except (OSError, ValueError) as error:
-            print("funos: invalid --script: {}".format(error), file=sys.stderr)
+            print("capax: invalid --script: {}".format(error), file=sys.stderr)
             return 2
 
     elapsed_ms, success, reason = run_checked(
@@ -936,7 +936,7 @@ def main():
 
     if not success:
         print(
-            "funos-smoke: FAIL {}: {}\n  command: {}".format(
+            "capax-smoke: FAIL {}: {}\n  command: {}".format(
                 args.target,
                 reason,
                 " ".join(
@@ -959,7 +959,7 @@ def main():
         return 1
 
     print(
-        "funos-smoke: OK {} in {} ms ({} bytes)".format(
+        "capax-smoke: OK {} in {} ms ({} bytes)".format(
             args.target, elapsed_ms, os.path.getsize(args.kernel)
         )
     )

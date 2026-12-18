@@ -1,4 +1,4 @@
 [
-  {"expect": "funos-shell: ready", "send": "run dirtest\r"},
-  {"expect": "funos-dir: cwd /cdir", "send": "echo done\r"}
+  {"expect": "capax-shell: ready", "send": "run dirtest\r"},
+  {"expect": "capax-dir: cwd /cdir", "send": "echo done\r"}
 ]

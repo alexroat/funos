@@ -20,7 +20,7 @@ PCI/MSI/IOAPIC interrupt framework yet.
 
 ## Decision
 
-1. **x86_64 user image target.** Add `targets/x86_64-user-funos.json` (large
+1. **x86_64 user image target.** Add `targets/x86_64-user-capax.json` (large
    code model, static relocation, no redzone) and `targets/x86_64-user.ld`
    linked at `USER_CODE_64`. Build init, child, console, shell, shared,
    notifier, display, input, and terminal for x86_64, plus an x86_64 initrd.
@@ -46,7 +46,7 @@ PCI/MSI/IOAPIC interrupt framework yet.
    multiplier), enables memory space and bus mastering, and appends `DeviceInfo`
    entries to the boot device table. BAR assignment is left to QEMU/SeaBIOS;
    the kernel does not assign BARs.
-6. **VirtIO PCI transport.** Add `funos_virtio::Pci` and a `Transport` enum
+6. **VirtIO PCI transport.** Add `capax_virtio::Pci` and a `Transport` enum
    (Mmio/Pci) with the same queue, feature, notify, ISR, and device-config
    operations. Display and input services select the transport from
    `DeviceDescription`. The surface, damage, terminal, shell, and input-event
@@ -57,7 +57,7 @@ PCI/MSI/IOAPIC interrupt framework yet.
    indefinitely for keyboard events. `device_irq_wait` returns `WouldBlock` for
    a non-blocking x86_64 wait and `NotSupported` for a blocking wait; `ack`
    validates the Device capability and returns success. Markers distinguish
-   `virtio pci ok`, `poll ok`, and `funos-init: device polling path ok`.
+   `virtio pci ok`, `poll ok`, and `capax-init: device polling path ok`.
 8. **QEMU x86_64 visual test path.** `--visual` attaches
    `virtio-gpu-pci,xres=640,yres=480` and `virtio-keyboard-pci`; `-vga none`
    removes the default BIOS VGA so QMP screendump captures the virtio-gpu
@@ -70,7 +70,7 @@ PCI/MSI/IOAPIC interrupt framework yet.
 ## Verification
 
 - `make ci`: exit 0 in 56 s (incremental final run), 0 warnings, 105 host tests
-  (26 ABI + 79 kernel-core), four kernel builds, 133 `funos-smoke: OK` results.
+  (26 ABI + 79 kernel-core), four kernel builds, 133 `capax-smoke: OK` results.
 - x86_64 `m4a-terminal-smoke-x86_64`: QMP keys (`help`, then `echo hi`),
   terminal transcript lines, three prompt markers, and a 640x480 screendump with
   two pixel checks. The framebuffer image is pixel-identical to the arm64

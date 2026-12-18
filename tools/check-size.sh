@@ -9,9 +9,9 @@ failed=0
 
 printf '%-8s %-10s %s\n' "target" "bytes" "status"
 for slug in x86_32 x86_64 arm32 arm64; do
-    image="$root/out/$slug/funos-kernel"
+    image="$root/out/$slug/capax-kernel"
     if [ ! -f "$image" ]; then
-        echo "funos: missing image $image (run 'make build' first)" >&2
+        echo "capax: missing image $image (run 'make build' first)" >&2
         exit 1
     fi
     size="$(wc -c < "$image" | tr -d ' ')"
@@ -25,6 +25,6 @@ for slug in x86_32 x86_64 arm32 arm64; do
 done
 
 if [ "$failed" -ne 0 ]; then
-    echo "funos: kernel size budget exceeded (hard budget: $budget bytes)" >&2
+    echo "capax: kernel size budget exceeded (hard budget: $budget bytes)" >&2
     exit 1
 fi

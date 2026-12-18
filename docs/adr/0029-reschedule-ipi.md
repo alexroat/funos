@@ -21,7 +21,7 @@ SMP gate needs cross-core wakeups and a tested inter-processor interrupt.
    Group 0 and priority 0x80. A sender writes `GICD_SGIR` with the target CPU
    interface ID in `CPUTargetList`; QEMU virt CPU interface IDs match BootInfo
    CPU indices.
-2. **Coalesced pending state.** The existing `funos_kernel_core::smp::PendingIpis`
+2. **Coalesced pending state.** The existing `capax_kernel_core::smp::PendingIpis`
    router holds per-CPU pending bits. `send_reschedule_ipi` posts the
    `Reschedule` bit and sends an SGI only when the bit transitions from clear
    to set. The receiver clears its pending mask and processes the reschedule.
@@ -36,14 +36,14 @@ SMP gate needs cross-core wakeups and a tested inter-processor interrupt.
    `sched::reschedule_cpu` (preempt without advancing the timer tick); other
    IDs -> return the current frame.
 5. **Observability.** A global reschedule-IPI counter increments when a CPU
-   handles the pending bit. `smp-sched-smoke` prints `funos: smp ipi=N`; it
+   handles the pending bit. `smp-sched-smoke` prints `capax: smp ipi=N`; it
    requires `N=1` with 2 vCPUs and `N=3` with 4 vCPUs (one per remotely created
    AP worker). This verifies actual SGI delivery, not merely timer polling.
 
 ## Verification
 
 - `make smp-sched-smoke` passes with `-smp 2` and `-smp 4` and requires exact
-  `funos: smp ipi=1` / `=3` markers.
+  `capax: smp ipi=1` / `=3` markers.
 - GIC/timer, AP online, scheduler, init/shell, and all existing smoke paths
   continue to pass through the timer and SGI IRQ classification.
 - `make ci` remains the gate.

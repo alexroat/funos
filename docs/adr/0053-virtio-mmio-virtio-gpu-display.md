@@ -34,7 +34,7 @@ window; the display test uses 640x480.
      descriptor/ring volatile access, DSB ordering, queue notification, and
      used-entry consumption;
    - exposes interrupt status/ack and device-config read/write accessors.
-2. Add `user/display` (`funos-display-service`), a static arm64 user image:
+2. Add `user/display` (`capax-display-service`), a static arm64 user image:
    - The init bootstrap device manager claims the GPU, then spawns display
      with the GPU Device capability as bootstrap cap 0 and revokes its own GPU
      capability. Display is the only process holding the GPU Device.
@@ -68,12 +68,12 @@ window; the display test uses 640x480.
 ## Verification
 
 - `make ci`: exit 0 in 31 s (incremental final run), 0 warnings, 105 host tests
-  (26 ABI + 79 kernel-core), all four kernel builds, 125 `funos-smoke: OK`
+  (26 ABI + 79 kernel-core), all four kernel builds, 125 `capax-smoke: OK`
   results.
 - `m4a-display-smoke` captured a 640x480 QMP screendump and verified four
   pixels: top-left red `(255,0,0)`, top-right green `(0,255,0)`, bottom-left
   blue `(0,0,255)`, bottom-right white `(255,255,255)`. The display service
-  printed `funos-display: irq ok` on its first real device interrupt.
+  printed `capax-display: irq ok` on its first real device interrupt.
 - The screenshot is also available as a PPM in `out/arm64/display.ppm` for
   local inspection; it is a generated CI artifact, not committed.
 - Init/shell/exec/AP-init tests still pass without a GPU; the display image is

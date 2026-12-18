@@ -30,7 +30,7 @@ GMAKE=${GMAKE:-gmake}
 if ! command -v "$GMAKE" >/dev/null 2>&1; then GMAKE=make; fi
 
 if [ -f "$OUT/u-boot-sunxi-with-spl.bin" ] && [ "${H618_FIRMWARE_FORCE:-0}" != 1 ]; then
-    echo "funos-h618-firmware: present in $OUT (set H618_FIRMWARE_FORCE=1 to rebuild)"
+    echo "capax-h618-firmware: present in $OUT (set H618_FIRMWARE_FORCE=1 to rebuild)"
     exit 0
 fi
 
@@ -181,7 +181,7 @@ export PATH="$WORK/bin:$WORK/toolchain:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebr
     BL31="$BL31"
 
 "$WORK/src/u-boot/tools/mkimage" -A arm64 -O linux -T script -C none \
-    -n "funos H618 boot script" -d "$ROOT/tools/h618/boot.cmd" "$OUT/boot.scr" >/dev/null
+    -n "capax H618 boot script" -d "$ROOT/tools/h618/boot.cmd" "$OUT/boot.scr" >/dev/null
 cp "$WORK/src/u-boot/u-boot-sunxi-with-spl.bin" "$OUT/"
 cp "$WORK/src/u-boot/u-boot.bin" "$OUT/"
 cp "$WORK/src/u-boot/spl/sunxi-spl.bin" "$OUT/"
@@ -193,4 +193,4 @@ cp "$ROOT/tools/h618/boot.cmd" "$OUT/boot.cmd"
     echo "Board: Orange Pi Zero 3 / Allwinner H618"
     echo "Note: builds with host clang/lld; ATF LTO disabled for Rust 1.62 lld; not physically validated"
 } > "$OUT/manifest.txt"
-echo "funos-h618-firmware: built $OUT/u-boot-sunxi-with-spl.bin ($(wc -c < "$OUT/u-boot-sunxi-with-spl.bin") bytes)"
+echo "capax-h618-firmware: built $OUT/u-boot-sunxi-with-spl.bin ($(wc -c < "$OUT/u-boot-sunxi-with-spl.bin") bytes)"

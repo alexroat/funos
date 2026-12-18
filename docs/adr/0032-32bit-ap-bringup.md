@@ -30,12 +30,12 @@ and the remaining SMP gate work.
    page table. User address spaces share that lower page table and preserve the
    mapping. The BSP uses the fixmap for LAPIC INIT/SIPI while keeping PIC/PIT
    delivery through LINT0 ExtINT; `timer_ack` sends the LAPIC EOI when enabled.
-4. **Scope.** APs on both 32-bit targets print `funos: cpu N online`, mark
+4. **Scope.** APs on both 32-bit targets print `capax: cpu N online`, mark
    themselves online, and park (WFI on arm32; CLI/HLT on x86_32). They do not
    yet have per-CPU timers, vectors/IDTs, or scheduler participation.
 5. **Smoke coverage.** `make ap-smoke` now runs all four targets with
    `-smp 2` and `-smp 4`, requiring the last AP's online marker and
-   `funos: smp online=2/4`. x86_32 PIT scheduler tests are also checked with
+   `capax: smp online=2/4`. x86_32 PIT scheduler tests are also checked with
    the LAPIC enabled.
 
 ## Verification

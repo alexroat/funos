@@ -38,7 +38,7 @@ def main():
         "4g": "reg = <0x00 0x40000000 0x01 0x00>;",
     }
     for name, memory in expected.items():
-        path = "{}/funos-h618-{}.dtb".format(args.dtb_dir, name)
+        path = "{}/capax-h618-{}.dtb".format(args.dtb_dir, name)
         with open(path, "rb") as handle:
             header = handle.read(8)
         if header[:4] != b"\xd0\x0d\xfe\xed":
@@ -56,7 +56,7 @@ def main():
 
     with open(args.boot, "r", encoding="utf-8") as handle:
         script = handle.read()
-    for needed in ("fatload", "FUNOS.BIN", "FUNOS1G.DTB", "0x40200000", "0x4e000000", "go 0x40200000"):
+    for needed in ("fatload", "CAPAX.BIN", "CAPAX1G.DTB", "0x40200000", "0x4e000000", "go 0x40200000"):
         if needed not in script:
             print("H618 boot script is missing {!r}".format(needed), file=sys.stderr)
             return 1
@@ -66,7 +66,7 @@ def main():
         print("H618 boot.scr is not a U-Boot legacy script image", file=sys.stderr)
         return 1
     print(
-        "funos-h618: artifacts ok (ELF entry 0x40200000, {} raw bytes, 1g/2g/4g DTB, boot script/scr)".format(
+        "capax-h618: artifacts ok (ELF entry 0x40200000, {} raw bytes, 1g/2g/4g DTB, boot script/scr)".format(
             len(raw)
         )
     )

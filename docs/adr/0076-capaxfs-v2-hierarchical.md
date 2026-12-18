@@ -1,4 +1,4 @@
-# ADR-0076: FUNOFS v2 hierarchical filesystem and path-aware shell
+# ADR-0076: CAPAXFS v2 hierarchical filesystem and path-aware shell
 
 - Status: Implemented milestone (2026-12-18); POSIX API still not implemented
 - Date: 2026-12-18
@@ -6,16 +6,16 @@
 
 ## Context
 
-FUNOFS v1 was a flat 16-file store with 512-byte files and a message protocol
+CAPAXFS v1 was a flat 16-file store with 512-byte files and a message protocol
 that carried a single short name. It was enough for the shell demo but cannot
 support directories, paths, cwd or POSIX file descriptors. The POSIX objective
 makes the filesystem/VFS layer the first dependency.
 
 ## Decision
 
-Replace the on-disk format with **FUNOFS v2**:
+Replace the on-disk format with **CAPAXFS v2**:
 
-- sector 0: superblock (`FUNOFS02`, version 2, layout fields);
+- sector 0: superblock (`CAPAXFS2`, version 2, layout fields);
 - sectors 1..8: 64 x 64-byte inodes;
 - sector 9: data-block bitmap;
 - sectors 10..2047: data blocks (512 bytes each);
@@ -50,6 +50,6 @@ The format is persistent and is initialised on a blank block image.
 - Maximum 4 KiB per file (8 direct blocks), 16-byte names, 16-byte path
   components, 128 directory entries in practice; no indirect blocks, fsck,
   journal or concurrent writers.
-- The old flat FUNOFS protocol has been retired; existing tests were updated.
+- The old flat CAPAXFS protocol has been retired; existing tests were updated.
 - Next: POSIX VFS/fd protocol and server, then the C toolchain/libc and
-  `funos-cc` so POSIX applications can be rebuilt and run.
+  `capax-cc` so POSIX applications can be rebuilt and run.

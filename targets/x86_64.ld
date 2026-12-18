@@ -1,4 +1,4 @@
-/* funos x86_64 boot image.
+/* capax x86_64 boot image.
  *
  * Multiboot2 is the primary handoff. A PVH ELF note in a PT_NOTE segment lets
  * QEMU direct-boot the same image. The kernel is identity mapped at 1 MiB.

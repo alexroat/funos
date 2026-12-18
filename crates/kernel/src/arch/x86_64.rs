@@ -7,7 +7,7 @@
 
 use core::arch::asm;
 
-use funos_abi::{CpuStartMethod, MAX_CPUS};
+use capax_abi::{CpuStartMethod, MAX_CPUS};
 
 use crate::boot;
 
@@ -151,7 +151,7 @@ long_mode:
     lea rsp, [rip + __stack_top]
     mov edi, ebp
     # RSI already holds the boot-info pointer from the 32-bit entry.
-    call funos_boot
+    call capax_boot
 
 1:
     cli
@@ -189,7 +189,7 @@ pub extern "C" fn x86_64_secondary_entry(apic_id: u64) -> ! {
         user::load_shared_idt();
         user::load_shared_tss(index);
     }
-    crate::console::print(format_args!("funos: cpu {} online\n", index));
+    crate::console::print(format_args!("capax: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
     #[cfg(feature = "sched-smoke")]
     {
@@ -207,7 +207,7 @@ pub extern "C" fn x86_64_secondary_entry(apic_id: u64) -> ! {
 }
 
 #[no_mangle]
-pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
+pub extern "C" fn capax_boot(magic: u32, info: u32) -> ! {
     super::x86_serial::serial_init();
     // SAFETY: the Multiboot2/PVH boot contract guarantees `info` points to the
     // boot structure described by `magic` (or by the PVH start magic).
@@ -223,7 +223,7 @@ pub fn send_reschedule_ipi(cpu: usize) {
 }
 
 /// Bring up APs with INIT/SIPI through the BSP local APIC.
-pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+pub fn start_secondary_cpus(info: &capax_abi::BootInfo) {
     if info.cpu_start != CpuStartMethod::Apic || info.cpus().len() <= 1 {
         return;
     }
@@ -293,7 +293,7 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
 
 /// Replace the M1 bootstrap identity map with the W^X kernel mapping.
 /// M2.2 currently does this for x86_64 only; other targets follow later.
-pub fn protect_kernel_memory(_info: &funos_abi::BootInfo) {
+pub fn protect_kernel_memory(_info: &capax_abi::BootInfo) {
     mmu::enable_kernel_wx();
 }
 

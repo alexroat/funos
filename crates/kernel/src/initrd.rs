@@ -1,7 +1,7 @@
 //! Kernel view of the initrd boot module.
 //!
 //! The boot loader gives the kernel one reserved module. M3 uses it as a
-//! validated archive of static user ELF images (see `funos_kernel_core::initrd`)
+//! validated archive of static user ELF images (see `capax_kernel_core::initrd`)
 //! and exposes named images to spawn.
 
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -17,7 +17,7 @@ pub fn init(start: u64, len: u64) -> bool {
     }
     // SAFETY: the boot handoff supplies a reserved identity-mapped module.
     let bytes = unsafe { core::slice::from_raw_parts(start as *const u8, len as usize) };
-    if funos_kernel_core::initrd::Initrd::parse(bytes).is_err() {
+    if capax_kernel_core::initrd::Initrd::parse(bytes).is_err() {
         return false;
     }
     START.store(start as usize, Ordering::Release);
@@ -33,5 +33,5 @@ pub fn find(name: &[u8]) -> Option<&'static [u8]> {
     }
     // SAFETY: the module is reserved and immutable after boot.
     let bytes = unsafe { core::slice::from_raw_parts(start as *const u8, len) };
-    funos_kernel_core::initrd::find(bytes, name)
+    capax_kernel_core::initrd::find(bytes, name)
 }

@@ -17,16 +17,16 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
 use crate::sync::IrqLock;
-use funos_abi::{BootInfo, MemoryKind};
-use funos_kernel_core::alloc::MAX_PHYS_BYTES;
+use capax_abi::{BootInfo, MemoryKind};
+use capax_kernel_core::alloc::MAX_PHYS_BYTES;
 
 #[cfg(feature = "user-smoke")]
-use funos_abi::{
+use capax_abi::{
     user_device_page_64, user_dma_page_64, user_guard_page_64, user_surface_page_64,
     USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64,
 };
 #[cfg(feature = "task-smoke")]
-use funos_abi::{
+use capax_abi::{
     user_shared_page_64, USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DEVICE_STRIDE_PAGES,
     USER_DMA_BASE_64, USER_DMA_PAGES_MAX, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX,
     USER_SURFACE_BASE_64, USER_SURFACE_PAGES_MAX,
@@ -555,7 +555,7 @@ pub fn enable_kernel_wx(info: &BootInfo) {
 
     let ips = physical_address_limit();
     enable_mmu(l0, ips);
-    crate::console::print(format_args!("funos: mmu=wx\n"));
+    crate::console::print(format_args!("capax: mmu=wx\n"));
 }
 
 /// Enable stage-1 translation on a secondary CPU using the boot CPU's shared

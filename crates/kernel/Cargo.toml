@@ -1,18 +1,18 @@
 [package]
-name = "funos-kernel"
+name = "capax-kernel"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "funos microkernel"
+description = "capax microkernel"
 publish = false
 
 [[bin]]
-name = "funos-kernel"
+name = "capax-kernel"
 path = "src/main.rs"
 
 [dependencies]
-funos-abi = { path = "../abi" }
-funos-kernel-core = { path = "../kernel-core" }
+capax-abi = { path = "../abi" }
+capax-kernel-core = { path = "../kernel-core" }
 
 [features]
 # Board target: Allwinner H3 / Orange Pi PC (arm32). Selects the H3 platform

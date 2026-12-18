@@ -250,9 +250,9 @@ arm64_sync_lower_a64:
     b arm64_restore_frame
 
 .section .rodata.user_smoke, "a"
-.global funos_user_smoke_start
-funos_user_smoke_start:
-    adr x1, funos_user_smoke_msg
+.global capax_user_smoke_start
+capax_user_smoke_start:
+    adr x1, capax_user_smoke_msg
     mov w2, #18
     mov w0, #1
     mov x8, #1
@@ -262,32 +262,32 @@ funos_user_smoke_start:
     svc #0
 1:
     b 1b
-funos_user_smoke_msg:
-    .ascii "funos-user: hello\n"
-.global funos_user_smoke_end
-funos_user_smoke_end:
+capax_user_smoke_msg:
+    .ascii "capax-user: hello\n"
+.global capax_user_smoke_end
+capax_user_smoke_end:
 
 .section .rodata.user_fault, "a"
-.global funos_user_fault_start
-funos_user_fault_start:
-    adr x1, funos_user_fault_msg
+.global capax_user_fault_start
+capax_user_fault_start:
+    adr x1, capax_user_fault_msg
     mov w2, #27
     mov w0, #1
     mov x8, #1
     svc #0
-    adr x0, funos_user_fault_here
+    adr x0, capax_user_fault_here
     str wzr, [x0]
-funos_user_fault_here:
+capax_user_fault_here:
     b .
-funos_user_fault_msg:
-    .ascii "funos-user: about to fault\n"
-.global funos_user_fault_end
-funos_user_fault_end:
+capax_user_fault_msg:
+    .ascii "capax-user: about to fault\n"
+.global capax_user_fault_end
+capax_user_fault_end:
 
 .section .rodata.user_guard, "a"
-.global funos_user_guard_start
-funos_user_guard_start:
-    adr x1, funos_user_guard_msg
+.global capax_user_guard_start
+capax_user_guard_start:
+    adr x1, capax_user_guard_msg
     mov w2, #33
     mov w0, #1
     mov x8, #1
@@ -295,15 +295,15 @@ funos_user_guard_start:
     ldr x0, [sp]
 1:
     b 1b
-funos_user_guard_msg:
-    .ascii "funos-user: about to guard fault\n"
-.global funos_user_guard_end
-funos_user_guard_end:
+capax_user_guard_msg:
+    .ascii "capax-user: about to guard fault\n"
+.global capax_user_guard_end
+capax_user_guard_end:
 
 .section .rodata.user_badptr, "a"
-.global funos_user_badptr_start
-funos_user_badptr_start:
-    adr x1, funos_user_badptr_msg
+.global capax_user_badptr_start
+capax_user_badptr_start:
+    adr x1, capax_user_badptr_msg
     mov w2, #33
     mov w0, #1
     mov x8, #1
@@ -324,15 +324,15 @@ funos_user_badptr_start:
     svc #0
 3:
     b 3b
-funos_user_badptr_msg:
-    .ascii "funos-user: about to bad pointer\n"
-.global funos_user_badptr_end
-funos_user_badptr_end:
+capax_user_badptr_msg:
+    .ascii "capax-user: about to bad pointer\n"
+.global capax_user_badptr_end
+capax_user_badptr_end:
 
 .section .rodata.user_timer, "a"
-.global funos_user_timer_start
-funos_user_timer_start:
-    adr x1, funos_user_timer_msg
+.global capax_user_timer_start
+capax_user_timer_start:
+    adr x1, capax_user_timer_msg
     mov w2, #23
     mov w0, #1
     mov x8, #1
@@ -350,20 +350,20 @@ funos_user_timer_start:
     svc #0
 2:
     b 2b
-funos_user_timer_msg:
-    .ascii "funos-user: timer loop\n"
-.global funos_user_timer_end
-funos_user_timer_end:
+capax_user_timer_msg:
+    .ascii "capax-user: timer loop\n"
+.global capax_user_timer_end
+capax_user_timer_end:
 
 .section .rodata.user_ipc, "a"
 .balign 4
-.global funos_user_ipc_start
-funos_user_ipc_start:
+.global capax_user_ipc_start
+capax_user_ipc_start:
     sub sp, sp, #192
     mov x8, #0x10
     svc #0
     mov x19, x0
-    tbnz x0, #63, funos_user_ipc_exit
+    tbnz x0, #63, capax_user_ipc_exit
     mov w1, #0x1234
     str w1, [sp, #0]
     mov w1, #3
@@ -378,55 +378,55 @@ funos_user_ipc_start:
     mov x1, sp
     mov x8, #0x13
     svc #0
-    cbnz x0, funos_user_ipc_exit
+    cbnz x0, capax_user_ipc_exit
     mov x0, x19
     add x1, sp, #64
     mov x8, #0x14
     svc #0
-    cbnz x0, funos_user_ipc_exit
+    cbnz x0, capax_user_ipc_exit
     ldr w1, [sp, #64]
     mov w2, #0x1234
     cmp w1, w2
-    b.ne funos_user_ipc_fail
+    b.ne capax_user_ipc_fail
     ldr w1, [sp, #68]
     cmp w1, #3
-    b.ne funos_user_ipc_fail
+    b.ne capax_user_ipc_fail
     ldr w1, [sp, #72]
     cmp w1, #1
-    b.ne funos_user_ipc_fail
+    b.ne capax_user_ipc_fail
     ldr w1, [sp, #76]
     cmp w1, #2
-    b.ne funos_user_ipc_fail
+    b.ne capax_user_ipc_fail
     ldr w1, [sp, #80]
     cmp w1, #3
-    b.ne funos_user_ipc_fail
+    b.ne capax_user_ipc_fail
     mov x8, #0x20
     svc #0
     mov x20, x0
-    tbnz x0, #63, funos_user_ipc_exit
+    tbnz x0, #63, capax_user_ipc_exit
     mov x0, x20
     mov w1, #5
     mov x8, #0x21
     svc #0
-    cbnz x0, funos_user_ipc_exit
+    cbnz x0, capax_user_ipc_exit
     mov x0, x20
     mov w1, #5
     add x2, sp, #128
     mov x8, #0x22
     svc #0
-    cbnz x0, funos_user_ipc_exit
+    cbnz x0, capax_user_ipc_exit
     ldr w1, [sp, #128]
     cmp w1, #5
-    b.ne funos_user_ipc_fail
+    b.ne capax_user_ipc_fail
     mov x0, x20
     mov x8, #0x12
     svc #0
-    cbnz x0, funos_user_ipc_exit
+    cbnz x0, capax_user_ipc_exit
     mov x0, x19
     mov x8, #0x12
     svc #0
-    cbnz x0, funos_user_ipc_exit
-    adr x1, funos_user_ipc_msg
+    cbnz x0, capax_user_ipc_exit
+    adr x1, capax_user_ipc_msg
     mov w2, #19
     mov w0, #1
     mov x8, #1
@@ -434,23 +434,23 @@ funos_user_ipc_start:
     mov x0, #42
     mov x8, #2
     svc #0
-funos_user_ipc_fail:
+capax_user_ipc_fail:
     mov x0, #1
-funos_user_ipc_exit:
+capax_user_ipc_exit:
     mov x8, #2
     svc #0
 1:
     b 1b
-funos_user_ipc_msg:
-    .ascii "funos-user: ipc ok\n"
-.global funos_user_ipc_end
-funos_user_ipc_end:
+capax_user_ipc_msg:
+    .ascii "capax-user: ipc ok\n"
+.global capax_user_ipc_end
+capax_user_ipc_end:
 
 .section .rodata.user_tlb, "a"
-.global funos_user_tlb_start
-funos_user_tlb_start:
+.global capax_user_tlb_start
+capax_user_tlb_start:
     sub x19, sp, #4096
-    adr x1, funos_user_tlb_msg
+    adr x1, capax_user_tlb_msg
     mov w2, #23
     mov w0, #1
     mov x8, #1
@@ -458,20 +458,20 @@ funos_user_tlb_start:
 1:
     str xzr, [x19]
     b 1b
-funos_user_tlb_msg:
-    .ascii "funos-user: timer loop\n"
-.global funos_user_tlb_end
-funos_user_tlb_end:
+capax_user_tlb_msg:
+    .ascii "capax-user: timer loop\n"
+.global capax_user_tlb_end
+capax_user_tlb_end:
 
 .section .rodata.smp_ipc, "a"
 .balign 4
-.global funos_user_smp_ipc_start
-funos_user_smp_ipc_start:
+.global capax_user_smp_ipc_start
+capax_user_smp_ipc_start:
     sub sp, sp, #32
     mov x8, #0x20
     svc #0
     mov x19, x0
-    tbnz x0, #63, funos_user_smp_ipc_fail
+    tbnz x0, #63, capax_user_smp_ipc_fail
 1:
     mov x0, x19
     mov w1, #1
@@ -482,8 +482,8 @@ funos_user_smp_ipc_start:
     cbnz x0, 1b
     ldr w1, [sp, #16]
     cmp w1, #1
-    b.ne funos_user_smp_ipc_fail
-    adr x1, funos_user_smp_ipc_msg
+    b.ne capax_user_smp_ipc_fail
+    adr x1, capax_user_smp_ipc_msg
     mov w2, #23
     mov w0, #1
     mov x8, #1
@@ -491,13 +491,13 @@ funos_user_smp_ipc_start:
     mov w0, #42
     mov x8, #2
     svc #0
-funos_user_smp_ipc_fail:
+capax_user_smp_ipc_fail:
     mov w0, #1
     mov x8, #2
     svc #0
 2:
     b 2b
-funos_user_smp_ipc_msg:
-    .ascii "funos-user: smp ipc ok\n"
-.global funos_user_smp_ipc_end
-funos_user_smp_ipc_end:
+capax_user_smp_ipc_msg:
+    .ascii "capax-user: smp ipc ok\n"
+.global capax_user_smp_ipc_end
+capax_user_smp_ipc_end:

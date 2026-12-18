@@ -6,13 +6,13 @@
 
 ## Context
 
-funos must boot beyond QEMU virt on real boards such as i.MX6, Orange Pi, and
+capax must boot beyond QEMU virt on real boards such as i.MX6, Orange Pi, and
 eventually TV-box/Android hardware. The current M1 kernel hardcodes an early
 COM1 UART and PL011 address and a QEMU-virt DTB fallback; those are acceptable
 early-boot exceptions but must not become the device model. Linux's driver
 model (kobjects, sysfs, bus_type/driver inheritance, ioctl-oriented device
 nodes, in-kernel probe) is explicitly not the target. The desired model should
-be simpler, capability-safe, asynchronous, and native to funos.
+be simpler, capability-safe, asynchronous, and native to capax.
 
 ## Decision
 
@@ -40,7 +40,7 @@ be simpler, capability-safe, asynchronous, and native to funos.
 - A driver is an ordinary isolated task with an async lifecycle
   (`probe` -> `start` -> serve -> `stop`). There is no in-kernel driver core,
   no `kobject`/`sysfs`, no `struct device` inheritance, and no ioctl-shaped
-  driver boundary. Drivers expose typed funos APIs; clients talk to them via
+  driver boundary. Drivers expose typed capax APIs; clients talk to them via
   endpoints and shared memory.
 - IRQs are awaited notifications; the driver acknowledges and rearms the device.
   Bulk data uses shared-memory rings or DMA buffers with explicit ownership.
@@ -77,7 +77,7 @@ be simpler, capability-safe, asynchronous, and native to funos.
 5. **Android phones/tablets:** lowest priority. They generally require
    bootloader unlock (often unavailable), custom boot images, SoC/board ports,
    and proprietary firmware for display, storage, modem, Wi-Fi, and GPU.
-   funos will not run Android apps; repurposing such hardware means replacing
+   capax will not run Android apps; repurposing such hardware means replacing
    its OS. This remains an exploratory port-class target, not an MVP promise.
 6. **ISA profile notes:** ARMv6 (e.g. ARM1176) is a new architecture target
    beyond the required four (no LPAE, different MMU/interrupt/timer options).
@@ -85,7 +85,7 @@ be simpler, capability-safe, asynchronous, and native to funos.
    EL1 feature set is compatible; CPU feature detection decides optional
    hardening such as pointer authentication or MTE. Neither changes the native
    ABI now.
-7. **Apple Silicon host:** the M1 Mac is a build and QEMU host only. funos is
+7. **Apple Silicon host:** the M1 Mac is a build and QEMU host only. capax is
    not installed bare-metal on it. Apple Silicon boot requires the
    iBoot/Asahi/m1n1 boot chain and changes to boot security; that is outside
    the no-dual-boot constraint and is not a target. ARM64 tests run under

@@ -10,7 +10,7 @@
 use crate::runqueue::RunQueue;
 use crate::thread::{ThreadId, ThreadKind, ThreadResources, ThreadState, ThreadTable};
 
-const MAX_SMP_CPUS: usize = funos_abi::MAX_CPUS;
+const MAX_SMP_CPUS: usize = capax_abi::MAX_CPUS;
 
 /// Global thread metadata plus one run queue per CPU.
 pub struct SmpScheduler<const N: usize, const C: usize> {

@@ -36,7 +36,7 @@ pub mod qemu_virt {
 /// 0x4020_0000.
 #[cfg(all(target_arch = "arm", feature = "board-h3"))]
 pub mod allwinner_h3 {
-    use funos_abi::{Arch, BootInfo, BootProtocol, CpuStartMethod, MemoryKind, MemoryRegion};
+    use capax_abi::{Arch, BootInfo, BootProtocol, CpuStartMethod, MemoryKind, MemoryRegion};
 
     pub const RAM_BASE: usize = 0x4000_0000;
     pub const RAM_SIZE: u64 = 0x4000_0000;
@@ -85,7 +85,7 @@ pub mod allwinner_h618 {
     pub const GICD_BASE: usize = 0x0302_1000;
     pub const GICC_BASE: usize = 0x0302_2000;
     /// The U-Boot boot script loads the DTB here; bootelf does not reliably
-    /// pass the DTB in x0, so funos falls back to this address.
+    /// pass the DTB in x0, so capax falls back to this address.
     pub const DTB_FALLBACK: u64 = 0x4e00_0000;
     /// H618's PSCI implementation is reached through SMC (ATF EL3).
     pub const PSCI_USES_SMC: bool = true;

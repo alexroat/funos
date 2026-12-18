@@ -33,7 +33,7 @@ wakeup IPIs on the 32-bit targets as well.
    QEMU matrix; keeping IRQ handlers print-free is the chosen discipline.
 4. **Coverage.** `make smp-sched-smoke` now runs arm64, x86_64, x86_32, and
    arm32 with `-smp 2` and `-smp 4`, requiring pinned AP workers,
-   `funos: smp sched ok`, and exact `funos: smp ipi=1/3` markers. The BSP waits
+   `capax: smp sched ok`, and exact `capax: smp ipi=1/3` markers. The BSP waits
    for AP online/timer evidence before feature dispatch.
 5. **Scope limit.** AP scheduler workers are kernel threads. Per-AP TSS/GDT
    user-mode scheduling on x86 is still outstanding.

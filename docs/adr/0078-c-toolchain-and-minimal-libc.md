@@ -1,4 +1,4 @@
-# ADR-0078: source-level C toolchain (`funos-cc`) and minimal libc
+# ADR-0078: source-level C toolchain (`capax-cc`) and minimal libc
 
 - Status: Implemented first C toolchain milestone (2026-12-18)
 - Date: 2026-12-18
@@ -7,15 +7,15 @@
 ## Context
 
 The POSIX profile requires that C applications be recompiled from source for
-funos; Linux binaries and the Linux syscall ABI are deliberately not supported.
+capax; Linux binaries and the Linux syscall ABI are deliberately not supported.
 Before file I/O and process APIs can be used from C there must be a reproducible
 cross-compilation path, startup code and a freestanding C library.
 
 ## Decision
 
-Add a small, self-contained C toolchain for arm64-funos:
+Add a small, self-contained C toolchain for arm64-capax:
 
-- `tools/funos-cc` uses the installed clang/LLVM as the C front end with an
+- `tools/capax-cc` uses the installed clang/LLVM as the C front end with an
   arm64 bare-metal target (`aarch64-none-elf`, freestanding, no host headers)
   and links with the Rust 1.62 `rust-lld` and `targets/arm64-user.ld`.
 - Startup `_start` calls `main()` and then `_exit()`; it lives in the first
@@ -31,17 +31,17 @@ Add a small, self-contained C toolchain for arm64-funos:
   output and input endpoints used by native test images. A QEMU smoke target
   (`posix-hello-smoke`) verifies the C output and exit code 0.
 
-The program is ordinary source-level C but its ABI is the native funos ABI:
+The program is ordinary source-level C but its ABI is the native capax ABI:
 bootstrap capability slots and the native endpoint/message syscalls. There is
 no POSIX personality process or Linux syscall translation yet.
 
 ## Evidence
 
-- `funos-cc` produces an ELF64 AArch64 static executable; entry is `_start` at
+- `capax-cc` produces an ELF64 AArch64 static executable; entry is `_start` at
   `0x1000001000`, with text/rodata segments accepted by the existing user ELF
   loader.
-- QEMU output: `funos-init: services started`, `funos-shell: ready`,
-  `funos> run hello`, `funos-hello: hello from C`, `exit 0`; smoke OK.
+- QEMU output: `capax-init: services started`, `capax-shell: ready`,
+  `capax> run hello`, `capax-hello: hello from C`, `exit 0`; smoke OK.
 - Full `make ci`: exit 0 in 62.6 s incremental, 0 warnings, 105 host tests,
   145 smoke OK results.
 

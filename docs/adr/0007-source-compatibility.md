@@ -16,7 +16,7 @@ browsers are much larger efforts.
 ## Decision
 
 1. **Binary compatibility is parked.** No Linux syscall ABI, no Linux binary
-   personality, and no `__linux__` pretense in the default target. funos ports
+   personality, and no `__linux__` pretense in the default target. capax ports
    are rebuilt from source.
 2. **POSIX plus C/C++ is the reuse layer.** The optional POSIX personality
    provides libc, headers, processes, signals, threads, sockets, files, and
@@ -24,9 +24,9 @@ browsers are much larger efforts.
    LLVM's C/C++ runtime (libc++, libc++abi, libunwind, compiler-rt) are the
    intended baseline, adapted through an ADR with provenance notes. Native
    services, drivers, and the kernel do not depend on this layer.
-3. **Toolchain-first compatibility.** Provide `funos-cc`/`funos-c++` wrappers,
+3. **Toolchain-first compatibility.** Provide `capax-cc`/`capax-c++` wrappers,
    per-target sysroots, CMake toolchain files, Meson cross files, and
-   `pkg-config` metadata. The target reports funos explicitly so upstreams can
+   `pkg-config` metadata. The target reports capax explicitly so upstreams can
    choose portable paths; an opt-in compatibility mode plus shims is preferable
    to lying about being Linux.
 4. **Linux source shims are optional and user-space.** Common extensions

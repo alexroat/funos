@@ -2,7 +2,7 @@
 """Build a bootable-looking H618 SD image using only Python stdlib.
 
 Layout: MBR, U-Boot/SPL at byte 8 KiB, and one FAT16 partition at 1 MiB with
-FUNOS.BIN, FUNOS1G/2G/4G.DTB and BOOT.SCR. This script never writes a device;
+CAPAX.BIN, CAPAX1G/2G/4G.DTB and BOOT.SCR. This script never writes a device;
 it only creates a regular image file under out/.
 """
 
@@ -63,7 +63,7 @@ def build_fat(files):
     part = bytearray(PART_SECTORS * SECTOR)
     boot = bytearray(SECTOR)
     boot[0:3] = b"\xeb\x3c\x90"
-    boot[3:11] = b"FUNOS   "
+    boot[3:11] = b"CAPAX   "
     struct.pack_into("<H", boot, 11, SECTOR)
     boot[13] = CLUSTER_SECTORS
     struct.pack_into("<H", boot, 14, RESERVED)
@@ -79,7 +79,7 @@ def build_fat(files):
     boot[36] = 0x80
     boot[38] = 0x29
     struct.pack_into("<I", boot, 39, 0x48463136)
-    boot[43:54] = b"FUNOS H618 "
+    boot[43:54] = b"CAPAX H618 "
     boot[54:62] = b"FAT16   "
     struct.pack_into("<H", boot, 510, 0xAA55)
     part[0:SECTOR] = boot
@@ -172,10 +172,10 @@ def main():
 
     uboot = Path(args.uboot).read_bytes()
     files = [
-        (b"FUNOS   BIN", Path(args.kernel).read_bytes()),
-        (b"FUNOS1G DTB", (Path(args.dtb_dir) / "funos-h618-1g.dtb").read_bytes()),
-        (b"FUNOS2G DTB", (Path(args.dtb_dir) / "funos-h618-2g.dtb").read_bytes()),
-        (b"FUNOS4G DTB", (Path(args.dtb_dir) / "funos-h618-4g.dtb").read_bytes()),
+        (b"CAPAX   BIN", Path(args.kernel).read_bytes()),
+        (b"CAPAX1G DTB", (Path(args.dtb_dir) / "capax-h618-1g.dtb").read_bytes()),
+        (b"CAPAX2G DTB", (Path(args.dtb_dir) / "capax-h618-2g.dtb").read_bytes()),
+        (b"CAPAX4G DTB", (Path(args.dtb_dir) / "capax-h618-4g.dtb").read_bytes()),
         (b"BOOT    SCR", Path(args.bootscr).read_bytes()),
     ]
     if args.initrd is not None:
@@ -194,7 +194,7 @@ def main():
     verify(image, uboot, files, fat_sectors)
     Path(args.output).write_bytes(image)
     print(
-        "funos-h618-sd: {} ({} MiB, FAT16 {} clusters, U-Boot at 8 KiB, partition at 1 MiB)".format(
+        "capax-h618-sd: {} ({} MiB, FAT16 {} clusters, U-Boot at 8 KiB, partition at 1 MiB)".format(
             args.output, IMAGE_MIB, clusters
         )
     )

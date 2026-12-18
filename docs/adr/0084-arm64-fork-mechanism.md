@@ -34,18 +34,18 @@ Add `SYSCALL_FORK` (native ABI `0x2a`), implemented for arm64:
   bootstrap slots 1..8 are retained and installed in the child, a process
   handle is attached for the parent, and a child user thread is created from
   the cloned frame. The child receives no non-bootstrap capabilities.
-- **C API:** libc exposes `funos_fork()`; it returns 0 in the child and a
-  native process handle in the parent. The parent can `funos_wait`/release it.
+- **C API:** libc exposes `capax_fork()`; it returns 0 in the child and a
+  native process handle in the parent. The parent can `capax_wait`/release it.
   This is deliberately not named `fork()` yet: it does not return a POSIX PID.
 - **Test:** the C shell has a `forktest` builtin. The child changes a local
-  marker to 456, prints `funos-fork: child marker=456` and exits 7. The parent
+  marker to 456, prints `capax-fork: child marker=456` and exits 7. The parent
   verifies its own marker is still 123, waits for status 7, prints
-  `funos-fork: parent marker=123 status=7` and releases the handle.
+  `capax-fork: parent marker=123 status=7` and releases the handle.
 
 ## Evidence
 
-- QEMU C-shell smoke: `funos-fork: child marker=456`,
-  `funos-fork: parent marker=123 status=7`, shell continues, exit 0.
+- QEMU C-shell smoke: `capax-fork: child marker=456`,
+  `capax-fork: parent marker=123 status=7`, shell continues, exit 0.
 - Full rebuild CI after the kernel change: 210.27 s, 0 warnings, 105 host
   tests, 149 smoke OK; incremental follow-up: 73.01 s, 149 smoke, 0 warnings.
   The existing C/POSIX, native, desktop, FS, all-target and H618 check targets

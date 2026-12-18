@@ -39,7 +39,7 @@ leaked address spaces.
    `vm_teardown_self_test`: record free frame count, create a private user
    address space, map one user page, destroy the address space, and require the
    free frame count to return to its starting value. The kernel prints
-   `funos: vm self-test ok`; task-smoke, task-ipc-smoke, and init-smoke require
+   `capax: vm self-test ok`; task-smoke, task-ipc-smoke, and init-smoke require
    it on arm64 (task-smoke runs it on all four targets).
 5. **Scope limitation.** Shared address spaces/multi-threaded processes are not
    supported yet; a shared root needs a separate reference/lifetime mechanism.

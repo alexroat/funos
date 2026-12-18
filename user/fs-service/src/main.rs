@@ -1,4 +1,4 @@
-//! M4 POSIX bootstrap filesystem: FUNOFS v2 (hierarchical, persistent).
+//! M4 POSIX bootstrap filesystem: CAPAXFS v2 (hierarchical, persistent).
 //!
 //! Sector 0 is the superblock, sectors 1..8 the 64 x 64-byte inode table,
 //! sector 9 the block bitmap and sectors 10..2047 data blocks. Inodes carry
@@ -13,14 +13,14 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
+use capax_runtime as rt;
 
-static START: &[u8] = b"funos-fs: start\n";
-static READY: &[u8] = b"funos-fs: ready\n";
-static MOUNTED: &[u8] = b"funos-fs: mounted\n";
-static FAILED: &[u8] = b"funos-fs: failed\n";
+static START: &[u8] = b"capax-fs: start\n";
+static READY: &[u8] = b"capax-fs: ready\n";
+static MOUNTED: &[u8] = b"capax-fs: mounted\n";
+static FAILED: &[u8] = b"capax-fs: failed\n";
 
-const MAGIC: [u8; 8] = *b"FUNOFS02";
+const MAGIC: [u8; 8] = *b"CAPAXFS2";
 const VERSION: u32 = 2;
 const SECTOR: usize = 512;
 const TOTAL_BLOCKS: usize = 2048;

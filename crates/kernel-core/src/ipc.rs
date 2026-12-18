@@ -8,7 +8,7 @@
 
 #![forbid(unsafe_code)]
 
-use funos_abi::{Badge, Error, Message, SysResult};
+use capax_abi::{Badge, Error, Message, SysResult};
 
 use crate::sched::{SchedulerN, ThreadId};
 use crate::wait::WaitQueue;
@@ -348,7 +348,7 @@ impl SharedMemory {
 mod tests {
     use super::{CapTransfer, Endpoint, Notification, SharedMemory};
     use crate::sched::{Scheduler, ThreadId, ThreadKind, ThreadState};
-    use funos_abi::{Badge, Error, Message};
+    use capax_abi::{Badge, Error, Message};
 
     fn ready(scheduler: &mut Scheduler, priority: u8, context: usize) -> ThreadId {
         let id = scheduler.reserve(priority, ThreadKind::Kernel).unwrap();

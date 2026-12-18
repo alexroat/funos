@@ -35,7 +35,7 @@ be resumed after another CPU woke the thread.
 4. **Per-target notification payloads.** x86_64, x86_32, and arm32 gain native
    notification-wait payloads using their normal interrupt syscall ABI. The
    payload creates a notification, blocks in the wait syscall, retries after
-   `WouldBlock`, verifies the signal bit, prints `funos-user: smp ipc ok`, and
+   `WouldBlock`, verifies the signal bit, prints `capax-user: smp ipc ok`, and
    exits 42. Payload bounds are selected per `smp-ipc-smoke`.
 5. **All-target smoke.** `make smp-ipc-smoke` now runs on arm64, x86_64, x86_32,
    and arm32 with 2 and 4 vCPUs. It requires the CPU1 worker marker ->

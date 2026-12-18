@@ -1,4 +1,4 @@
-//! Minimal native user runtime for funos M3 user images.
+//! Minimal native user runtime for capax M3 user images.
 //!
 //! It wraps the native syscall ABI (arm64 `svc #0`, x86_64 `int 0x80`), the
 //! fixed 64-byte message format, and the M3 bootstrap capability slots. This is

@@ -29,7 +29,7 @@ path in local testing, while x86_64 PVH did expose a boot module.
    `init-smoke-build-arm64` links the kernel with the `init-smoke` feature;
    `init-smoke-arm64` boots QEMU with the initrd. The user crate is a separate
    workspace so kernel/host test builds are not affected.
-3. **ELF parser.** `funos-kernel-core::elf` validates little-endian ELF64
+3. **ELF parser.** `capax-kernel-core::elf` validates little-endian ELF64
    `ET_EXEC` files: expected machine, bounded program-header table, up to eight
    non-overlapping PT_LOAD segments, `filesz <= memsz`, file/memory ranges
    inside the user window, and an entry point inside an executable segment.
@@ -48,7 +48,7 @@ path in local testing, while x86_64 PVH did expose a boot module.
    was insufficient and could overwrite BSS state; the arm64 linker stack is
    increased to 128 KiB in BSS. This does not change the loaded file size.
 7. **Verification.** `init-smoke` requires the kernel capability/IPC self-test
-   markers plus `funos: init starting`, `funos-init: hello`, task exit code 42,
+   markers plus `capax: init starting`, `capax-init: hello`, task exit code 42,
    and idle scheduling. Only arm64 is wired for this first init vertical slice;
    all four targets continue to compile with their existing smokes.
 

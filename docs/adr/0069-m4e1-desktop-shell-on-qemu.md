@@ -8,7 +8,7 @@
 ## Context
 
 The M4a visual shell was a full-screen 80x30 terminal. The user asked to see
-funos run on QEMU with a desktop or a graphical framebuffer that feels usable,
+capax run on QEMU with a desktop or a graphical framebuffer that feels usable,
 not only a text console. The display/input/terminal services already provide a
 640x480 B8G8R8A8 surface, virtio-keyboard input, damage commits, scrollback and
 the shell filesystem channels. A full compositor/window manager and pointer
@@ -20,11 +20,11 @@ device are not implemented.
    keeps the same shell, filesystem, key mapping, scrollback and display
    protocol, but renders a desktop:
    - 640x480 dark gradient wallpaper;
-   - a 28-pixel top panel (`funos desktop`, `QEMU arm64`, `640x480`);
+   - a 28-pixel top panel (`capax desktop`, `QEMU arm64`, `640x480`);
    - three decorative launcher icons on the left (Terminal, Files, System);
-   - a framed `Terminal - funos shell` window with a 64x20 terminal grid at
+   - a framed `Terminal - capax shell` window with a 64x20 terminal grid at
      (96,60), title bar and three title buttons;
-   - a bottom taskbar (`funos desktop`, `QEMU virt`).
+   - a bottom taskbar (`capax desktop`, `QEMU virt`).
    The terminal's origin, clear/damage rectangles, cursor and scrollback are
    parameterized so the same emulator code works in both layouts.
 2. Add an init `desktop-ui` feature. It spawns the `desktop` image instead of

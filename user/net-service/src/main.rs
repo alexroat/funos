@@ -8,20 +8,20 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
-use funos_virtio::{Buffer, PciConfig, Transport, VirtQueue};
+use capax_runtime as rt;
+use capax_virtio::{Buffer, PciConfig, Transport, VirtQueue};
 
-static START: &[u8] = b"funos-net: start\n";
-static MAPPED: &[u8] = b"funos-net: device mapped\n";
-static MMIO_OK: &[u8] = b"funos-net: virtio mmio ok\n";
-static PCI_OK: &[u8] = b"funos-net: virtio pci ok\n";
-static QUEUES_OK: &[u8] = b"funos-net: rx/tx queues ok\n";
-static MAC_PREFIX: &[u8] = b"funos-net: mac ";
-static ARP_OK: &[u8] = b"funos-net: arp ok\n";
-static ICMP_OK: &[u8] = b"funos-net: icmp ok\n";
-static IO_OK: &[u8] = b"funos-net: io ok\n";
-static GW_PREFIX: &[u8] = b"funos-net: gateway mac ";
-static FAILED: &[u8] = b"funos-net: failed\n";
+static START: &[u8] = b"capax-net: start\n";
+static MAPPED: &[u8] = b"capax-net: device mapped\n";
+static MMIO_OK: &[u8] = b"capax-net: virtio mmio ok\n";
+static PCI_OK: &[u8] = b"capax-net: virtio pci ok\n";
+static QUEUES_OK: &[u8] = b"capax-net: rx/tx queues ok\n";
+static MAC_PREFIX: &[u8] = b"capax-net: mac ";
+static ARP_OK: &[u8] = b"capax-net: arp ok\n";
+static ICMP_OK: &[u8] = b"capax-net: icmp ok\n";
+static IO_OK: &[u8] = b"capax-net: io ok\n";
+static GW_PREFIX: &[u8] = b"capax-net: gateway mac ";
+static FAILED: &[u8] = b"capax-net: failed\n";
 
 const NET_DEVICE_ID: u32 = 1;
 const VIRTIO_NET_F_MAC: u32 = 1 << 5;
@@ -235,7 +235,7 @@ fn build_icmp_request(tx_va: u64, mac: &[u8; 6], gateway_mac: &[u8; 6]) -> usize
     wr(frame, 12, 0x08);
     wr(frame, 13, 0x00);
     let ip = 14usize;
-    let payload = b"funos-net";
+    let payload = b"capax-net";
     let total = 20usize + 8 + payload.len();
     wr(frame, ip, 0x45);
     wr(frame, ip + 1, 0);

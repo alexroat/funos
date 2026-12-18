@@ -6,15 +6,15 @@ board/SD/UART test is the next step.
 
 ## Artifacts
 
-- `out/h618/funos-kernel.elf` - kernel ELF linked at `0x40200000` with
+- `out/h618/capax-kernel.elf` - kernel ELF linked at `0x40200000` with
   `--features board-h618`.
-- `out/h618/funos.bin` - flattened raw image of the loadable segments for
+- `out/h618/capax.bin` - flattened raw image of the loadable segments for
   U-Boot `go`.
-- `out/h618/funos-h618-1g.dtb`, `-2g.dtb`, `-4g.dtb` - minimal funos DTBs
+- `out/h618/capax-h618-1g.dtb`, `-2g.dtb`, `-4g.dtb` - minimal capax DTBs
   (CPUs, PSCI SMC, GIC, UART0, 1/2/4 GiB memory).
-- `out/h618/funos-h618-sd.img` - 64 MiB early-boot SD image: U-Boot at 8 KiB,
-  MBR, FAT16 with `FUNOS.BIN`, `FUNOS1G/2G/4G.DTB` and `BOOT.SCR`.
-- `out/h618/funos-h618-serial-sd.img` - 64 MiB serial-initrd SD image: adds
+- `out/h618/capax-h618-sd.img` - 64 MiB early-boot SD image: U-Boot at 8 KiB,
+  MBR, FAT16 with `CAPAX.BIN`, `CAPAX1G/2G/4G.DTB` and `BOOT.SCR`.
+- `out/h618/capax-h618-serial-sd.img` - 64 MiB serial-initrd SD image: adds
   `INITRD.BIN` and boots the init-smoke kernel; expected to fall back to the
   serial console/shell with no GPU/input (not yet physically tested).
 - `out/h618/firmware/` - optional firmware build:
@@ -23,16 +23,16 @@ board/SD/UART test is the next step.
   - `boot.scr`, `boot.cmd`, `manifest.txt`.
 - `tools/h618/boot.cmd` / `tools/h618/boot.scr` - U-Boot script. It loads the
   kernel at `0x40200000`, the selected DTB at `0x4e000000`, and jumps with `go`.
-  FAT files use 8.3 names (`FUNOS.BIN`, `FUNOS1G.DTB`, `BOOT.SCR`).
+  FAT files use 8.3 names (`CAPAX.BIN`, `CAPAX1G.DTB`, `BOOT.SCR`).
 
 ## Build
 
 ```sh
 make h618-check        # early kernel, raw image, 1/2/4 GiB DTBs, boot.cmd/scr
 make h618-firmware     # optional: downloads/builds mainline U-Boot + ATF
-make h618-sd           # assemble out/h618/funos-h618-sd.img (uses the above)
+make h618-sd           # assemble out/h618/capax-h618-sd.img (uses the above)
 make h618-serial-check # init-smoke kernel, 256 KiB initrd, serial DTBs/script
-make h618-serial-sd    # assemble out/h618/funos-h618-serial-sd.img
+make h618-serial-sd    # assemble out/h618/capax-h618-serial-sd.img
 ```
 
 `make h618-firmware` is deliberately **not** part of `make ci`. It downloads
@@ -66,8 +66,8 @@ distro bootcmd looks for `boot.scr` on the FAT partition.
 A physical test needs a spare SD card and the board's UART0 at 115200. Two
 images are available without touching a device:
 
-- `make h618-sd` -> `out/h618/funos-h618-sd.img`: early kernel, no initrd;
-- `make h618-serial-sd` -> `out/h618/funos-h618-serial-sd.img`: init-smoke
+- `make h618-sd` -> `out/h618/capax-h618-sd.img`: early kernel, no initrd;
+- `make h618-serial-sd` -> `out/h618/capax-h618-serial-sd.img`: init-smoke
   kernel + 256 KiB initrd; expected to reach the serial shell (no GPU/input).
 
 Both are 64 MiB with MBR, U-Boot/SPL at 8 KiB and FAT16 payload; macOS mounts
@@ -75,7 +75,7 @@ them showing the expected files. Write the image to a **spare** SD with Etcher
 or a verified `dd` target; do not overwrite the SPI flash or an unknown disk. If
 the board already has a working U-Boot, it can load the same FAT files from its
 console instead. Expected serial markers for the serial image are the normal
-`funos: ...` boot summary, `funos-init: ...` lines and a shell prompt; no HDMI
+`capax: ...` boot summary, `capax-init: ...` lines and a shell prompt; no HDMI
 display exists yet.
 
 ## Limitations

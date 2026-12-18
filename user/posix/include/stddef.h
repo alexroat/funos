@@ -1,5 +1,5 @@
-#ifndef FUNOS_STDDEF_H
-#define FUNOS_STDDEF_H
+#ifndef CAPAX_STDDEF_H
+#define CAPAX_STDDEF_H
 
 typedef unsigned long size_t;
 typedef long ptrdiff_t;

@@ -1,4 +1,4 @@
-# ADR-0077: POSIX-style file descriptors over FUNOFS v2
+# ADR-0077: POSIX-style file descriptors over CAPAXFS v2
 
 - Status: Implemented milestone (2026-12-18); service-local, not yet a POSIX personality
 - Date: 2026-12-18
@@ -6,7 +6,7 @@
 
 ## Context
 
-FUNOFS v2 added paths and directories, but the shell still used stateless
+CAPAXFS v2 added paths and directories, but the shell still used stateless
 path read/save messages. The POSIX base needs open/read/write/close semantics.
 A per-process POSIX personality server does not exist yet, so the first step is
 a service-local descriptor table that later can be owned/forwarded by that
@@ -49,5 +49,5 @@ shell. `ls`, `mkdir`, `cd`, `pwd`, and `rm` continue to use the path protocol.
 - File offsets are maintained per open; the shell's `read` is currently a
   512-byte chunk loop. FDs are service-local handles, not process fd 0/1/2.
 - The 4 KiB/8-direct-block limits and global cwd from ADR-0076 remain.
-- Next: C toolchain/libc (`funos-cc`, sysroot, minimal libc) and a POSIX
+- Next: C toolchain/libc (`capax-cc`, sysroot, minimal libc) and a POSIX
   personality/process server that owns per-process fd tables, cwd and stdio.

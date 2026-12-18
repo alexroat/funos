@@ -34,8 +34,8 @@ Supporting pieces added:
   C libc collects up to 32 names into a small static directory table. Names
   are limited to 16 bytes and `d_type` is `DT_UNKNOWN` (no directory fd/stat
   protocol yet).
-- C libc: `strlen`, `strcmp`, `strncmp`, `memcpy`, `memset`; `funos_spawn`,
-  `funos_wait` and `funos_release` wrappers over the kernel spawn/wait/revoke
+- C libc: `strlen`, `strcmp`, `strncmp`, `memcpy`, `memset`; `capax_spawn`,
+  `capax_wait` and `capax_release` wrappers over the kernel spawn/wait/revoke
   syscalls.
 - The shell does **not** send POSIX BEGIN/END around its own `run`; the child
   shares the active POSIX file table/cwd so cwd is inherited in this bridge.
@@ -50,8 +50,8 @@ the C `hello` image through the shell and exits. It also exercises the
 
 ## Evidence
 
-- QEMU: `funos-sh: ready`, prompt, `box`, `/box`, `funos-hello: hello from C`,
-  `funos-sh: exit 0`; smoke OK.
+- QEMU: `capax-sh: ready`, prompt, `box`, `/box`, `capax-hello: hello from C`,
+  `capax-sh: exit 0`; smoke OK.
 - Full `make ci`: exit 0 in 72.80 s incremental, 0 warnings, 105 host tests,
   149 smoke OK results. Existing C hello/cfile/stdin/dir, shell/terminal/desktop,
   FS and H618 checks remain green.

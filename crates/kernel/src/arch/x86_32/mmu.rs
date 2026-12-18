@@ -17,10 +17,10 @@ use core::arch::asm;
 use core::arch::x86::__cpuid;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use funos_kernel_core::alloc::PAGE_SIZE;
+use capax_kernel_core::alloc::PAGE_SIZE;
 
 #[cfg(feature = "user-smoke")]
-use funos_abi::{user_guard_page_32, USER_PAGE_SIZE, USER_SPACE_BASE_32, USER_SPACE_END_32};
+use capax_abi::{user_guard_page_32, USER_PAGE_SIZE, USER_SPACE_BASE_32, USER_SPACE_END_32};
 
 const PAGE_SIZE_U64: u64 = PAGE_SIZE as u64;
 const TWO_MIB: u64 = 2 * 1024 * 1024;
@@ -363,7 +363,7 @@ pub fn enable_kernel_wx() {
         write_cr0(read_cr0() | CR0_PG | CR0_WP);
     }
 
-    crate::console::print(format_args!("funos: mmu=wx\n"));
+    crate::console::print(format_args!("capax: mmu=wx\n"));
 }
 
 /// Map the LAPIC MMIO page into the supervisor-only low fixmap window at

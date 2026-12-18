@@ -1,4 +1,4 @@
 [
-  {"expect": "funos> ", "send": "run cfiletest\r"},
-  {"expect": "funos-cfile: read: funos-cfile: written from C", "send": "exit\r"}
+  {"expect": "capax> ", "send": "run cfiletest\r"},
+  {"expect": "capax-cfile: read: capax-cfile: written from C", "send": "exit\r"}
 ]

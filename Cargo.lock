@@ -3,20 +3,20 @@
 version = 3
 
 [[package]]
-name = "funos-abi"
+name = "capax-abi"
 version = "0.1.0"
 
 [[package]]
-name = "funos-kernel"
+name = "capax-kernel"
 version = "0.1.0"
 dependencies = [
- "funos-abi",
- "funos-kernel-core",
+ "capax-abi",
+ "capax-kernel-core",
 ]
 
 [[package]]
-name = "funos-kernel-core"
+name = "capax-kernel-core"
 version = "0.1.0"
 dependencies = [
- "funos-abi",
+ "capax-abi",
 ]

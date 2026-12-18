@@ -40,7 +40,7 @@ block disk and checks the output and exit 0.
 
 ## Evidence
 
-- QEMU: `funos-dir: cwd /cdir`, `funos-dir: ok`, `exit 0`.
+- QEMU: `capax-dir: cwd /cdir`, `capax-dir: ok`, `exit 0`.
 - The new target is in CI; full `make ci`: exit 0 in 74.10 s incremental, 0
   warnings, 105 host tests, 148 smoke OK results. Existing C hello, cfile,
   stdin, shell, desktop, FS and H618 checks remain green.

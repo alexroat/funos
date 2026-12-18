@@ -45,16 +45,16 @@ shared PCI INTx line and service drivers that can be woken spuriously.
 6. **Fallback and markers.** `Transport::polls()` is true only when the kernel
    reports no usable IRQ source. With a usable line, display/input wait on the
    Device capability and print `irq ok`; init verifies the wait/ack path and
-   prints `funos-init: device irq path ok`. Polling remains only as a fallback
+   prints `capax-init: device irq path ok`. Polling remains only as a fallback
    for devices without an IRQ route.
 
 ## Verification
 
 - `make ci`: exit 0 in 178 s (full rebuild of all kernel variants after the
   arch import change), 0 warnings, 105 host tests, all four kernel builds, 136
-  `funos-smoke: OK` results.
+  `capax-smoke: OK` results.
 - x86_64 `m4a-terminal-smoke-x86_64` and the shift/scrollback tests pass with
-  `funos-display: irq ok` and `funos-input: irq ok`; no polling markers.
+  `capax-display: irq ok` and `capax-input: irq ok`; no polling markers.
 - x86_64 and arm64 `m4a-display-smoke` verify the 640x480 test pattern; input
   and terminal QMP tests pass. The m4a probe/input/terminal smokes cover the
   shared-line interrupt path.

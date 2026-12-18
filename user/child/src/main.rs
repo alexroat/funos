@@ -5,7 +5,7 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
+use capax_runtime as rt;
 
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
@@ -15,7 +15,7 @@ fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
 #[link_section = ".text._start"]
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
-    let message = match rt::output_message(b"funos-child: hello\n") {
+    let message = match rt::output_message(b"capax-child: hello\n") {
         Some(message) => message,
         None => rt::exit(8),
     };
@@ -24,7 +24,7 @@ pub extern "C" fn _start() -> ! {
             Ok(()) => break,
             Err(rt::ERROR_WOULD_BLOCK) => continue,
             Err(_) => {
-                let _ = rt::write(b"funos-child: hello\n");
+                let _ = rt::write(b"capax-child: hello\n");
                 break;
             }
         }

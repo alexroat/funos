@@ -7,7 +7,7 @@
 ## Context
 
 The H618 serial-initrd boot variant loads a fixed **256 KiB** initrd region
-(`funos.initrd=0x4f000000,0x40000`). The full QEMU arm64 initrd now contains the
+(`capax.initrd=0x4f000000,0x40000`). The full QEMU arm64 initrd now contains the
 native services plus C fixtures (hello, cfiletest, stdintest, dirtest), C shell,
 u utilities and POSIX service. During the per-client POSIX reply work it reached
 268,696 bytes, so it no longer fit the H618 serial limit.

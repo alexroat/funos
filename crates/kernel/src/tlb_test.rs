@@ -47,12 +47,12 @@ pub fn after_tick(root: usize) {
         let stats = crate::sched::tlb_shootdown(target_root, target, 4096);
         FIRED.store(true, Ordering::Release);
         crate::console::print(format_args!(
-            "funos: tlb shootdown va={:#x} acks={} matched={} mask={:#x}\n",
+            "capax: tlb shootdown va={:#x} acks={} matched={} mask={:#x}\n",
             target, stats.acks, stats.matched, stats.matched_mask
         ));
     } else {
         crate::console::print(format_args!(
-            "funos: tlb shootdown failed va={:#x} root={:#x}\n",
+            "capax: tlb shootdown failed va={:#x} root={:#x}\n",
             target, target_root
         ));
     }

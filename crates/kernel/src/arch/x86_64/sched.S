@@ -13,7 +13,7 @@ x86_64_scheduler_start:
 .global x86_64_thread_trampoline
 .type x86_64_thread_trampoline, @function
 x86_64_thread_trampoline:
-    call funos_thread_start
+    call capax_thread_start
 1:
     cli
     hlt

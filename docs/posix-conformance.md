@@ -11,7 +11,7 @@ bring-up bridge with listed limits; **N** not implemented.
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| Persistent hierarchical FS | I | FUNOFS v2: inodes, directories, path resolution, 4 KiB files, 16-byte names (ADR-0076). |
+| Persistent hierarchical FS | P | CAPAXFS v2 bring-up format (inodes, directories, path resolution, 4 KiB files, 16-byte names, ADR-0076); legacy—FAT32 then ext4 are the target standard formats (ADR-0093, not implemented yet). |
 | Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per client PID. |
 | open/read/write/close | P | C wrappers over `MSG_POSIX_*`; per-PID fd tables (16 clients, 16 fds, 3..18), chunks 40/52 bytes, ref-counted shared FS descriptors; no `O_APPEND`/`O_EXCL`, mode ignored (ADRs 0080/0088). |
 | chdir/getcwd | P | C wrappers; cwd ≤48 bytes per PID, lazily cloned from parent at first POSIX request; not inherited from native shell (ADRs 0081/0088). |
@@ -28,7 +28,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | Native process create/wait | I | Kernel `spawn`/`wait`; native shell `run` (ADR-0020). |
-| C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_spawn_caps`/`funos_wait`/`funos_release` (non-POSIX names); argv via fifth cap; C `fork` returns native PID; full caps inherited; child POSIX state clones parent lazily by PID. |
+| C `spawn`/`wait` wrappers | P | `capax_spawn`/`capax_spawn_caps`/`capax_wait`/`capax_release` (non-POSIX names); argv via fifth cap; C `fork` returns native PID; full caps inherited; child POSIX state clones parent lazily by PID. |
 | fork | P | C `fork()` returns 1:1 native PID; arm64 CoW for writable private pages, read-only code copied, TLB shootdown, 512-entry COW table; shared/device/DMA/surface mappings inherited; POSIX fd/cwd per PID and per-client reply endpoint registration; arm64-only (ADRs 0084/0086/0088/0089/0091). |
 | exec from POSIX/C | P | C `execv()` replaces the current initrd image and passes argv through the exec path (arm64); no PATH/filesystem exec, environment, interpreter or dynamic loader (ADR-0087). |
 | exit/_exit | P | C `_exit` sends POSIX_EXIT cleanup then native syscall; no atexit; status encoded by waitpid. |
@@ -43,11 +43,11 @@ bring-up bridge with listed limits; **N** not implemented.
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| C compiler wrapper | P | `tools/funos-cc` (clang + rust-lld + compact C linker script, `--strip-all`), static arm64 (ADR-0078, ADR-0083). |
+| C compiler wrapper | P | `tools/capax-cc` (clang + rust-lld + compact C linker script, `--strip-all`), static arm64 (ADR-0078, ADR-0083). |
 | crt0/startup | P | `_start` → `main` → `_exit`; no argv/env, no constructors, no TLS. |
 | libc I/O | P | console read/write, file open/read/write/close, chdir/getcwd, mkdir/unlink/rmdir, string functions; no stdio/printf, malloc, errno, locale. |
 | Directories | P | `opendir/readdir/closedir`; no `struct stat`, no seek/tell on directories. |
-| sysroot/headers | P | Minimal own headers (`unistd.h`, `fcntl.h`, `dirent.h`, `string.h`, `sys/stat.h`, `funos.h`); not musl/POSIX-complete. |
+| sysroot/headers | P | Minimal own headers (`unistd.h`, `fcntl.h`, `dirent.h`, `string.h`, `sys/stat.h`, `capax.h`); not musl/POSIX-complete. |
 | Standard C library | N | No printf/scanf, malloc/free, stdio streams, environment. |
 | dynamic linking | N | Static ELF only. |
 
@@ -59,7 +59,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | Base utilities | P | Multicall `u` image: echo/pwd/ls/cat/mkdir/rmdir/rm/echoargs/true/false; no options, PATH, pipes or general utilities. |
 | Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
 | Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. |
-| Source-level compatibility | P | Applications must be compiled with `funos-cc` and adapted; no Linux binary/syscall ABI. |
+| Source-level compatibility | P | Applications must be compiled with `capax-cc` and adapted; no Linux binary/syscall ABI. |
 
 ## Test evidence in the current tree
 
@@ -68,7 +68,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-stdin-smoke`: C `read(0)` from console.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
-- `desktop-posix-smoke`: graphical terminal native `posix` command, `funos-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
+- `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild after the per-client reply-endpoint/H618-initrd changes:
   **113.34 s**; incremental follow-up: **107.33 s**, 149 smoke OK, 0 warnings,
   105 host tests. Smoke evidence includes external utilities,

@@ -74,25 +74,25 @@ hardening; ADR-0046 closes the gate GREEN.
   tests.
 - M3.5b: `make ap-smoke` brings CPU1..3 online on arm64 with `-smp 2/4`;
   `make ap-init-smoke` runs init/shared-memory/notification/shell with two
-  vCPUs and requires `funos: smp online=2`. APs park in WFE; no per-CPU
+  vCPUs and requires `capax: smp online=2`. APs park in WFE; no per-CPU
   scheduler/timer/IPI yet. `make ci` passed in 77 s with 90 host tests on the
   M3.5b code.
 - M3.5c1: arm64 APs install their own vectors, enable their banked GICv2 timer
   PPI, and take local timer interrupts. `make ap-smoke` requires
-  `funos: cpu N timer ok` and `funos: smp ap_timers=1/3`; the init/shell path
+  `capax: cpu N timer ok` and `capax: smp ap_timers=1/3`; the init/shell path
   still passes with two vCPUs. APs still do not run scheduler threads.
   `make ci` passed in 63 s with 90 host tests.
 - M3.5c2: `SmpScheduler` adds per-CPU run queues/current threads with a global
   thread table and owner-CPU pinning. APs enter their own scheduler and pinned
   workers run on CPU1..N; `make smp-sched-smoke` requires `sched worker` and
-  `funos: smp sched ok` with 2/4 vCPUs. Host tests cover per-CPU scheduling.
+  `capax: smp sched ok` with 2/4 vCPUs. Host tests cover per-CPU scheduling.
   `make ci` passed in 81 s with 94 host tests.
 - M3.5c3: GIC SGI 0 carries reschedule IPIs; remote thread creation/wakeup posts
   a pending bit and kicks an idle target. `make smp-sched-smoke` additionally
-  requires exact `funos: smp ipi=1` / `=3` markers. `make ci` passed in 63 s
+  requires exact `capax: smp ipi=1` / `=3` markers. `make ci` passed in 63 s
   with 94 host tests.
 - M3.5d1: `make ap-smoke` now also boots x86_64 with 2/4 vCPUs via LAPIC
-  INIT/SIPI and requires `funos: cpu 1/3 online` plus `smp online=2/4`. The
+  INIT/SIPI and requires `capax: cpu 1/3 online` plus `smp online=2/4`. The
   x86_64 PIT scheduler still passes with the LAPIC enabled. `make ci` passed in
   64 s with 94 host tests.
 - M3.5d2: x86_64 APs load the shared GDT/IDT, run a 100 Hz QEMU LAPIC timer,
@@ -100,7 +100,7 @@ hardening; ADR-0046 closes the gate GREEN.
   `make smp-sched-smoke` now covers arm64 and x86_64 with exact IPI counts.
   `make ci` passed in 63 s with 94 host tests.
 - M3.5e1: arm32 APs start via PSCI HVC CPU_ON and x86_32 APs via LAPIC
-  INIT/SIPI; `make ap-smoke` now requires `funos: cpu 1/3 online` plus
+  INIT/SIPI; `make ap-smoke` now requires `capax: cpu 1/3 online` plus
   `smp online=2/4` on all four targets. `make ci` passed in 65 s with 94 host
   tests.
 - M3.5e2: all four targets now run per-CPU schedulers, local timers, and

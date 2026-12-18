@@ -3,14 +3,14 @@
 #include <unistd.h>
 
 int main(void) {
-    const char mkdir_error[] = "funos-dir: mkdir failed\n";
-    const char chdir_error[] = "funos-dir: chdir failed\n";
-    const char getcwd_error[] = "funos-dir: getcwd failed\n";
-    const char cwd_prefix[] = "funos-dir: cwd ";
-    const char file_error[] = "funos-dir: file failed\n";
-    const char unlink_error[] = "funos-dir: unlink failed\n";
-    const char rmdir_error[] = "funos-dir: rmdir failed\n";
-    const char ok[] = "funos-dir: ok\n";
+    const char mkdir_error[] = "capax-dir: mkdir failed\n";
+    const char chdir_error[] = "capax-dir: chdir failed\n";
+    const char getcwd_error[] = "capax-dir: getcwd failed\n";
+    const char cwd_prefix[] = "capax-dir: cwd ";
+    const char file_error[] = "capax-dir: file failed\n";
+    const char unlink_error[] = "capax-dir: unlink failed\n";
+    const char rmdir_error[] = "capax-dir: rmdir failed\n";
+    const char ok[] = "capax-dir: ok\n";
     const char data[] = "d";
 
     if (mkdir("cdir", 0755) != 0) {

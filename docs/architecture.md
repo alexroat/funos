@@ -1,4 +1,4 @@
-# funos architecture
+# capax architecture
 
 Status: M0/M1 baseline implemented and verified on the four QEMU targets. This
 document records the architecture that the MVP is being built against and
@@ -8,7 +8,7 @@ module ordering is ADR-0008 and the multicore plan/gate is ADR-0009.
 
 ## Goals
 
-funos is a small capability-based microkernel with a native, asynchronous,
+capax is a small capability-based microkernel with a native, asynchronous,
 non-blocking service model. The kernel supplies mechanisms only: address spaces,
 threads, capabilities, IPC endpoints, notifications, shared memory, interrupts,
 DMA/MMIO access, and timers. Device drivers, filesystems, networking, display,
@@ -103,7 +103,7 @@ and the UART Device page, and splits the kernel's 2 MiB block. arm32 uses ARMv7
 short descriptors (no LPAE), a 16 KiB aligned first-level table from the
 contiguous aligned frame allocator, 1 MiB RAM sections, a split kernel section,
 and a Device UART section. Every target self-checks leaf permissions and prints
-`funos: mmu=wx`. The bootstrap mapping remains only as an early-boot window; the
+`capax: mmu=wx`. The bootstrap mapping remains only as an early-boot window; the
 kernel is supervisor-mapped. M2.3 adds feature-gated user-mode slices on all
 four targets; the scheduler/task model is still pending.
 
@@ -143,7 +143,7 @@ implemented in M2.5/M3.
 
 Threads are scheduled by a simple O(1) priority scheduler with round-robin within
 a priority. An idle thread always exists, one per CPU once SMP is active. M2.4
-implements the policy in `funos-kernel-core`: `ThreadTable` owns thread metadata,
+implements the policy in `capax-kernel-core`: `ThreadTable` owns thread metadata,
 `RunQueue` owns per-CPU ready/current/tick state, and the `SchedulerN` facade
 keeps the M2 API. The kernel configures 64 threads; host tests use the 16-thread
 default. ThreadId is slot+generation, dead non-current slots are reclaimed by a
@@ -265,7 +265,7 @@ initrd and falls back to the serial console/shell when no GPU/input is present
 (ADR-0073). M4b.2 is complete on arm64 virt: init hands
 the block Device to a block service, the block service serves sector I/O over
 separate request/reply endpoints, and a separate filesystem service mounts a
-persistent FUNOFS v1 format; the graphical terminal shell gets output, input,
+persistent CAPAXFS v1 format; the graphical terminal shell gets output, input,
 fs-request and fs-reply as its four bootstrap capabilities and exposes
 `ls`/`cat`/`save`/`rm` (ADR-0064..0066). A separate net service owns virtio-net
 and has completed ARP/ICMP over QEMU user-mode networking (ADR-0067); a
@@ -296,7 +296,7 @@ init
 The filesystem creates one shared page, maps it and sends a duplicate through
 the block request endpoint and the fs reply endpoint. The shell maps the same
 page to read/write file bytes; the block service copies between the shared page
-and its queue DMA page. No kernel syscall knows about file names or FUNOFS.
+and its queue DMA page. No kernel syscall knows about file names or CAPAXFS.
 
 ## Multicore model
 
@@ -398,7 +398,7 @@ bootloaders and missing drivers. ARMv6 is a future ISA target beyond the four
 required targets; ARMv9 remains covered by the arm64 target with CPU feature
 detection. An Apple Silicon Mac is a build/QEMU host, not a bare-metal target;
 the M1 cannot be repurposed without the iBoot/Asahi/m1n1 boot chain and
-security-policy changes, and funos does not require dual boot.
+security-policy changes, and capax does not require dual boot.
 
 ## Native services and drivers
 
@@ -491,7 +491,7 @@ yet.
 
 Reuse is planned at the source level, not via a Linux binary ABI (ADR-0007).
 The preferred base is a permissively licensed libc (musl) and LLVM's C/C++
-runtime behind the optional POSIX personality, with `funos-cc`/toolchain files,
+runtime behind the optional POSIX personality, with `capax-cc`/toolchain files,
 a dynamic linker after the MVP, and optional source-level Linux-extension shims
 (epoll, eventfd, getrandom, ...) mapped onto native notifications/timers/shared
 memory. Large open-source C/C++ projects are compiled in that compatibility
@@ -550,7 +550,7 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
   strategy (ADR-0007). Dynamic linking is planned for that layer, not required
   for the native MVP.
 - Board support is added behind the arch/platform seam. Apple Silicon Macs are
-  development hosts, not funos hardware targets in this plan.
+  development hosts, not capax hardware targets in this plan.
 
 ## Architecture decision records
 
@@ -628,7 +628,7 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0063: Orange Pi Zero 3 H618 target and QEMU-first validation path.
 - ADR-0064: M4b.1 virtio-blk block-service probe.
 - ADR-0065: four bootstrap capabilities and unidirectional service channels.
-- ADR-0066: M4b.2 FUNOFS persistent filesystem and graphical shell.
+- ADR-0066: M4b.2 CAPAXFS persistent filesystem and graphical shell.
 - ADR-0067: M4c.1 virtio-net service with ARP/ICMP.
 - ADR-0068: M4d.1 virtio-snd playback.
 - ADR-0069: M4e.1 desktop shell on QEMU.
@@ -638,9 +638,9 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0073: H618 serial-initrd boot variant.
 - ADR-0074: M4e.2 desktop pointer, clickable launchers and window hide/show.
 - ADR-0075: POSIX base architecture, device-model clarification and source-level toolchain plan.
-- ADR-0076: FUNOFS v2 hierarchical filesystem and path shell.
-- ADR-0077: POSIX-style file descriptors over FUNOFS v2.
-- ADR-0078: source-level C toolchain (`funos-cc`) and minimal libc.
+- ADR-0076: CAPAXFS v2 hierarchical filesystem and path shell.
+- ADR-0077: POSIX-style file descriptors over CAPAXFS v2.
+- ADR-0078: source-level C toolchain (`capax-cc`) and minimal libc.
 - ADR-0079: C file I/O over the native FS protocol (bring-up bridge).
 - ADR-0080: POSIX personality/VFS service and mediated C file I/O.
 - ADR-0081: per-process cwd/chdir and directory operations in the POSIX VFS.
@@ -655,3 +655,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0090: reduced H618 serial initrd packaging.
 - ADR-0091: copy-on-write fork and shared/device/DMA/surface mapping inheritance.
 - ADR-0092: graphical POSIX shell access (`posix` command and desktop icon).
+- ADR-0093: Capax rename; standard FAT32/ext4 filesystem and POSIX-first UI direction.

@@ -4,8 +4,8 @@
 //! user/kernel virtual-memory layout are built on top of it in later M2
 //! increments.
 
-use funos_abi::BootInfo;
-use funos_kernel_core::alloc::FrameAllocator;
+use capax_abi::BootInfo;
+use capax_kernel_core::alloc::FrameAllocator;
 
 use crate::sync::IrqLock;
 
@@ -48,8 +48,8 @@ pub fn init(info: &BootInfo) -> usize {
     // physical frames from that range, so keep them out of the allocator.
     #[cfg(target_pointer_width = "32")]
     frames.reserve_range(
-        funos_abi::USER_SPACE_BASE_32,
-        (1u64 << 32) - funos_abi::USER_SPACE_BASE_32,
+        capax_abi::USER_SPACE_BASE_32,
+        (1u64 << 32) - capax_abi::USER_SPACE_BASE_32,
     );
 
     if let Some(dtb) = info.dtb {
@@ -60,7 +60,7 @@ pub fn init(info: &BootInfo) -> usize {
     }
 
     let free = frames.free_frames();
-    crate::console::print(format_args!("funos: frames free={}\n", free));
+    crate::console::print(format_args!("capax: frames free={}\n", free));
     free
 }
 
@@ -88,7 +88,7 @@ pub fn alloc_zeroed_page() -> Option<u64> {
         core::ptr::write_bytes(
             (address as usize) as *mut u8,
             0,
-            funos_kernel_core::alloc::PAGE_SIZE,
+            capax_kernel_core::alloc::PAGE_SIZE,
         );
     }
     Some(address)
@@ -111,7 +111,7 @@ pub fn alloc_zeroed_pages(count: usize) -> Option<u64> {
         frames.alloc_contiguous_aligned(count, 1)?
     };
     let address = frame.addr();
-    let bytes = count.checked_mul(funos_kernel_core::alloc::PAGE_SIZE)?;
+    let bytes = count.checked_mul(capax_kernel_core::alloc::PAGE_SIZE)?;
     // SAFETY: the frames were just reserved by the allocator as one contiguous
     // run and are identity mapped for the kernel. No other owner exists.
     unsafe {
@@ -130,7 +130,7 @@ pub fn alloc_zeroed_pages_aligned(count: usize, align_frames: usize) -> Option<u
         frames.alloc_contiguous_aligned(count, align_frames)?
     };
     let address = frame.addr();
-    let bytes = count.checked_mul(funos_kernel_core::alloc::PAGE_SIZE)?;
+    let bytes = count.checked_mul(capax_kernel_core::alloc::PAGE_SIZE)?;
     // SAFETY: the frames were just reserved by the allocator as one contiguous
     // run and physical memory is identity mapped before the MMU is enabled. No
     // other CPU or task owns them.
@@ -155,10 +155,10 @@ pub fn alloc_zeroed_pages_aligned(count: usize, align_frames: usize) -> Option<u
 ))]
 pub fn free_zeroed_pages(base: u64, count: usize) {
     let mut frames = FRAME_ALLOCATOR.lock();
-    let page_size = funos_kernel_core::alloc::PAGE_SIZE as u64;
+    let page_size = capax_kernel_core::alloc::PAGE_SIZE as u64;
     for index in 0..count {
         let address = base.saturating_add((index as u64).saturating_mul(page_size));
-        if let Some(frame) = funos_kernel_core::alloc::Frame::from_addr(address) {
+        if let Some(frame) = capax_kernel_core::alloc::Frame::from_addr(address) {
             let _ = frames.free_frame(frame);
         }
     }

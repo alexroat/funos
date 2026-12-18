@@ -1,9 +1,9 @@
 #include <unistd.h>
 
 int main(void) {
-    const char prompt[] = "funos-stdin: ready\n";
-    const char prefix[] = "funos-stdin: got: ";
-    const char error[] = "funos-stdin: read failed\n";
+    const char prompt[] = "capax-stdin: ready\n";
+    const char prefix[] = "capax-stdin: got: ";
+    const char error[] = "capax-stdin: read failed\n";
     char line[64];
     write(1, prompt, sizeof(prompt) - 1);
     ssize_t length = read(0, line, sizeof(line));

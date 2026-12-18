@@ -9,23 +9,23 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
-use funos_virtio::{Buffer, PciConfig, Transport, VirtQueue};
+use capax_runtime as rt;
+use capax_virtio::{Buffer, PciConfig, Transport, VirtQueue};
 
-static START: &[u8] = b"funos-audio: start\n";
-static MAPPED: &[u8] = b"funos-audio: device mapped\n";
-static MMIO_OK: &[u8] = b"funos-audio: virtio mmio ok\n";
-static PCI_OK: &[u8] = b"funos-audio: virtio pci ok\n";
-static STREAMS: &[u8] = b"funos-audio: streams ";
-static QUEUES_OK: &[u8] = b"funos-audio: queues ok\n";
-static PARAMS_OK: &[u8] = b"funos-audio: params ok\n";
-static PREPARE_OK: &[u8] = b"funos-audio: prepare ok\n";
-static START_OK: &[u8] = b"funos-audio: start ok\n";
-static TONE_OK: &[u8] = b"funos-audio: tone ok\n";
-static STOP_OK: &[u8] = b"funos-audio: stop ok\n";
-static RELEASE_OK: &[u8] = b"funos-audio: release ok\n";
-static READY: &[u8] = b"funos-audio: ready\n";
-static FAILED: &[u8] = b"funos-audio: failed\n";
+static START: &[u8] = b"capax-audio: start\n";
+static MAPPED: &[u8] = b"capax-audio: device mapped\n";
+static MMIO_OK: &[u8] = b"capax-audio: virtio mmio ok\n";
+static PCI_OK: &[u8] = b"capax-audio: virtio pci ok\n";
+static STREAMS: &[u8] = b"capax-audio: streams ";
+static QUEUES_OK: &[u8] = b"capax-audio: queues ok\n";
+static PARAMS_OK: &[u8] = b"capax-audio: params ok\n";
+static PREPARE_OK: &[u8] = b"capax-audio: prepare ok\n";
+static START_OK: &[u8] = b"capax-audio: start ok\n";
+static TONE_OK: &[u8] = b"capax-audio: tone ok\n";
+static STOP_OK: &[u8] = b"capax-audio: stop ok\n";
+static RELEASE_OK: &[u8] = b"capax-audio: release ok\n";
+static READY: &[u8] = b"capax-audio: ready\n";
+static FAILED: &[u8] = b"capax-audio: failed\n";
 
 const AUDIO_DEVICE_ID: u32 = 25;
 const QUEUE_NUM: u16 = 8;

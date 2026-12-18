@@ -16,14 +16,14 @@ not fit the H618 256 KiB initrd (currently about 248.6 KiB).
 Use one **multicall C utility image** `u` and make the C shell dispatch
 non-builtin commands to it:
 
-- `u` is compiled with the same `funos-cc`/libc and compact C linker as other C
+- `u` is compiled with the same `capax-cc`/libc and compact C linker as other C
   programs. It reads `argv` from the fifth capability and dispatches on
   `argv[1]`:
   `echo`, `echoargs`, `pwd`, `ls`, `cat`, `mkdir`, `rmdir`, `rm`,
   `true`, `false`.
 - The C shell keeps only `cd`, `run`, `forktest`, `help` and `exit` as builtins.
   A command that is not one of these is executed by spawning `u` with argv
-  `[u, command, arguments...]` through `funos_spawn_caps`, wait and release.
+  `[u, command, arguments...]` through `capax_spawn_caps`, wait and release.
 - `ls`/`cat`/`mkdir`/`rmdir`/`rm`/`pwd` use the active POSIX service state
   (the child shares the service cwd/fd table in this bridge); `cd` remains a
   shell builtin because it modifies that shared cwd.
@@ -37,7 +37,7 @@ non-builtin commands to it:
 - C-shell QEMU smoke now runs `ls`, `mkdir box`, `ls` (shows `box`), `cd box`,
   `pwd` (`/box`), `cd ..`, `rmdir box`, `run hello`, `echoargs one two`,
   `forktest`, `exit`, with each non-builtin executed as a separate `u` process.
-- `echoargs one two` prints `funos-args: 3 echoargs one two`; `forktest` still
+- `echoargs one two` prints `capax-args: 3 echoargs one two`; `forktest` still
   proves the native arm64 fork path; all existing C/POSIX, native, desktop, FS,
   all-target and H618 checks remain green.
 - Full `make ci`: exit 0 in 69.43 s incremental, 0 warnings, 105 host tests,

@@ -1,10 +1,10 @@
-# funos status
+# capax status
 
 **Current objective (2026-12-18): POSIX base (ADR-0075).** The user requested a
 POSIX layer, filesystem/VFS, C toolchain to rebuild POSIX applications, and base
-utilities, with an architecture simpler than Linux. FUNOFS v2 (hierarchical filesystem + path shell), service-local POSIX-style
+utilities, with an architecture simpler than Linux. CAPAXFS v2 (hierarchical filesystem + path shell), service-local POSIX-style
 open/read/write/close descriptors, a first source-level C toolchain
-(`funos-cc`, crt0, minimal libc) C file I/O over the native FS protocol, a separate POSIX
+(`capax-cc`, crt0, minimal libc) C file I/O over the native FS protocol, a separate POSIX
 personality/VFS service mediating fds and console input, and per-process
 cwd/chdir plus mkdir/unlink/rmdir, a minimal C POSIX shell with builtins
 and directory listing, native `spawn_caps` with a fifth argv capability and
@@ -59,7 +59,7 @@ device-manager service (ADR-0059), terminal scrollback and QMP Shift
 (ADR-0060), and x86_64 native exec/exec-smoke (ADR-0061). The current board target is the **Orange Pi Zero 3 (Allwinner H618, arm64,
 64-bit)** (ADR-0063). QEMU has no H618 model, so QEMU arm64 `virt` is the
 pre-hardware validation platform. M4b.2 is complete on QEMU arm64 virt:
-virtio-blk sector I/O, a separate FUNOFS persistent filesystem service, and a
+virtio-blk sector I/O, a separate CAPAXFS persistent filesystem service, and a
 graphical terminal shell with `ls`/`cat`/`save`/`rm`; save + QMP screenshot +
 reboot persistence are verified (ADR-0065, ADR-0066). M4c.1 adds a separate
 virtio-net service on QEMU arm64 virt: MAC negotiation, RX/TX queues, ARP for
@@ -96,7 +96,7 @@ and QMP Shift are present (ADR-0060), and x86_64 exec/exec-smoke is present
 progress. Board target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64 virt is
 the pre-hardware path. The arm32 H3 QEMU target boots with serial output
 (ADR-0062) but is only a board-like test, not the target. M4b.2, M4c.1, M4d.1 and M4e.1 now provide
-persistent FUNOFS files/block I/O, a desktop shell with a terminal window,
+persistent CAPAXFS files/block I/O, a desktop shell with a terminal window,
 virtio-net ARP/ICMP and virtio-snd playback on QEMU arm64 virt
 (ADR-0064..0069), the H618 early-boot scaffold is build-checked (ADR-0070), and
 the optional U-Boot/SPL/ATF firmware build is verified (ADR-0071), the early SD
@@ -188,7 +188,7 @@ gate is closed green by ADR-0046.
 - Kept QEMU's real arm64 DTB for M4a instead of the synthetic initrd DTB; the
   real tree exposes the 32 `virtio,mmio` transports and their interrupted
   resources. The initrd is loaded explicitly and passed as
-  `funos.initrd=<start>,<size>` on `/chosen/bootargs`; standard
+  `capax.initrd=<start>,<size>` on `/chosen/bootargs`; standard
   `/chosen/linux,initrd-start/end` remains the primary path.
 - `BootInfo` now carries up to 32 typed platform devices with MMIO base/length
   and resolved GICv2 INTID. The FDT parser resolves the root-level
@@ -248,7 +248,7 @@ gate is closed green by ADR-0046.
   `virtio-keyboard-device`; `make m4a-probe-smoke` requires the GPU/input
   markers. Normal init/shell/exec/AP-init runs require `device probe done`.
 - Kernel self-test: DeviceDirectory/count/exclusive claim/reclaim on all four
-  targets (`funos: device self-test ok`).
+  targets (`capax: device self-test ok`).
 - Verification: `make ci` exit 0 in 149 s, 0 warnings, 104 host tests (25 ABI +
   79 kernel-core), all four builds, and `m4a-probe-smoke`. See ADR-0050.
 
@@ -265,7 +265,7 @@ gate is closed green by ADR-0046.
   (640x480x4) surface, reads their physical bases, and writes/reads the first
   and last mapped pages. The buffers remain capabilities for the display work.
 - Kernel self-test creates/releases DMA and surface buffers and checks frame
-  cleanup on all four targets (`funos: dma self-test ok`).
+  cleanup on all four targets (`capax: dma self-test ok`).
 - Verification: `make ci` exit 0 in 58 s (incremental), 0 warnings, 105 host
   tests (26 ABI + 79 kernel-core), all four builds, init/shell/exec/AP-init, and
   `m4a-probe-smoke` with GPU/input markers. See ADR-0051.
@@ -292,11 +292,11 @@ gate is closed green by ADR-0046.
 
 ## M4a.4: VirtIO MMIO transport, virtio-gpu 2D and display service (complete 2026-12-18)
 
-- Added a no_std user-space `funos-virtio` modern virtio-mmio transport:
+- Added a no_std user-space `capax-virtio` modern virtio-mmio transport:
   version/device checks, VERSION_1 feature negotiation, split queue setup,
   descriptor/available/used rings, queue notification, interrupt status/ack,
   config accessors, and one in-flight chain helper.
-- Added `funos-display-service`. Init hands it the GPU Device capability and
+- Added `capax-display-service`. Init hands it the GPU Device capability and
   revokes its own GPU capability; display is the only GPU owner. It maps MMIO,
   builds a 4-page DMA queue and a 640x480 B8G8R8A8 surface, drives control
   queue 0 through real Device IRQ wait/ack, and issues GET_DISPLAY_INFO,
@@ -310,7 +310,7 @@ gate is closed green by ADR-0046.
   no host image library is used.
 - `m4a-display-smoke` requires the init/display markers, a 640x480 screenshot,
   and four quadrant pixel checks. The first live device-generated GIC SPI and
-  blocking wake were validated by this run (`funos-display: irq ok`).
+  blocking wake were validated by this run (`capax-display: irq ok`).
 - Verification: `make ci` exit 0 in 31 s (incremental), 0 warnings, 105 host
   tests, 125 smoke OK results, and QMP 640x480 4-pixel verification. See
   ADR-0053.
@@ -320,14 +320,14 @@ gate is closed green by ADR-0046.
 
 ## M4a.5: virtio-input and input service (complete 2026-12-18)
 
-- Added `funos-input-service`. Init creates an input event endpoint, hands the
+- Added `capax-input-service`. Init creates an input event endpoint, hands the
   keyboard Device capability as cap0 and the endpoint as cap1, and revokes its
   own keyboard Device capability. The shell/console never receive either.
-- Added a reusable `MultiQueue` to `funos-virtio`. QEMU virtio-input consumes
+- Added a reusable `MultiQueue` to `capax-virtio`. QEMU virtio-input consumes
   one descriptor per EV_KEY/EV_SYN event, so the service pre-posts 8 event
   buffers, consumes used entries, and re-posts each descriptor.
 - The service uses the live keyboard GIC SPI through Device IRQ wait/ack,
-  parses raw events, prints `funos-input: key type=1 code=30 value=1/0`, and
+  parses raw events, prints `capax-input: key type=1 code=30 value=1/0`, and
   forwards `MSG_INPUT_EVENT` messages on the endpoint for the future terminal.
   No key-to-text mapping is in the input service.
 - QMP runner `--script` actions now support raw `qmp` commands; the runner sends
@@ -348,7 +348,7 @@ gate is closed green by ADR-0046.
   terminal maps the surface; damage rectangles return on the private endpoint.
   The display remains the only GPU/scanout owner. Partial transfers use the
   correct `(y*surface_width+x)*4` guest offset.
-- Terminal service (`funos-terminal-service`) maps the 640x480 B8G8R8A8
+- Terminal service (`capax-terminal-service`) maps the 640x480 B8G8R8A8
   surface, renders an 80x30 text grid with embedded ASCII 8x16 glyphs and a
   cursor bar, handles screen-height scrolling, maps evdev codes to ASCII with
   shift state, and sends dirty rectangles to display.
@@ -380,7 +380,7 @@ gate is closed green by ADR-0046.
 
 ## M4a.7: x86_64 user boot and virtio-pci visual port (complete 2026-12-18)
 
-- Added a dedicated x86_64 user target/linker (`targets/x86_64-user-funos.json`,
+- Added a dedicated x86_64 user target/linker (`targets/x86_64-user-capax.json`,
   `targets/x86_64-user.ld`), x86_64 builds of init/child/console/shell/shared/
   notifier/display/input/terminal, and an x86_64 initrd. The runtime uses
   `int 0x80` with rax/rdi/rsi/rdx/r10/r8/r9 on x86_64 and the existing
@@ -397,12 +397,12 @@ gate is closed green by ADR-0046.
   kernel parses common/ISR/device/notify capabilities and the notify
   multiplier, enables memory/bus mastering, and appends DeviceInfo entries.
   BAR assignment remains firmware-owned.
-- Added `funos_virtio::Pci` and a transport enum. Display and input services
+- Added `capax_virtio::Pci` and a transport enum. Display and input services
   select Mmio/Pci from DeviceDescription and use the same surface, damage,
   terminal, shell, and raw-event capability contracts. x86_64 completion is
   polled; `device_irq_wait` is a non-blocking WouldBlock / blocking
   NotSupported stub and ack validates the Device capability. Markers are
-  `virtio pci ok`, `poll ok`, and `funos-init: device polling path ok`.
+  `virtio pci ok`, `poll ok`, and `capax-init: device polling path ok`.
 - QEMU x86_64 visual mode attaches virtio-gpu-pci/virtio-keyboard-pci and
   passes `-vga none` so QMP screendump captures the 640x480 virtio-gpu scanout.
   `--gpu-only` keeps the static test pattern.
@@ -442,17 +442,17 @@ gate is closed green by ADR-0046.
   request/response I/O, filesystem, persistent files, or shell file commands.
 - **M4b.2:** the block service adds sector read/write over block request/reply
   endpoints with a shared page; the filesystem service mounts a flat persistent
-  FUNOFS v1 (superblock, 16 entries of up to 512 bytes) and the shell
+  CAPAXFS v1 (superblock, 16 entries of up to 512 bytes) and the shell
   exposes `ls`, `cat`, `save`, `rm` through a four-capability contract (output,
   input, fs request, fs reply). A QMP test saves `hello`, verifies `cat`
   returns `world`, takes a 640x480 screendump, reboots QEMU with the same disk
-  and verifies persistence; the host checks `FUNOFS01` and file bytes. The
+  and verifies persistence; the host checks `CAPAXFS1` and file bytes. The
   screenshot is `docs/images/m4b2-graphical-shell-fs.png`. See ADR-0065/0066.
 - **M4b.2 evidence:** `make ci` exit 0 in 231.1 s (full rebuild), 0 warnings,
   105 host tests (26 ABI + 79 kernel-core), 140 smoke OK results including
   two visual filesystem boots, block self-test, all baseline targets, and the
   x86_64 visual stack with the new four-cap spawn ABI.
-- **Limits/next:** FUNOFS is a flat 16x512-byte demo filesystem with no
+- **Limits/next:** CAPAXFS is a flat 16x512-byte demo filesystem with no
   directories, permissions, free-sector allocator, fsck or journaling; the
   graphical shell is an 80x30 terminal, not a desktop; block/fs services are
   arm64 QEMU virt only. Next: network (M4c), audio, and H618 U-Boot/SPL/DTB plus
@@ -519,7 +519,7 @@ gate is closed green by ADR-0046.
   save-under pointer, moves it with EV_REL, and implements clickable
   Terminal/Files/System launchers plus hide/show title buttons. Files/System
   send `ls`/`help` to the shell. `desktop-mouse-smoke` drives the pointer via
-  QMP, clicks Files and verifies `funos> ls`/`mouse` with four screenshot
+  QMP, clicks Files and verifies `capax> ls`/`mouse` with four screenshot
   pixels. Full CI: 72.80 s incremental, 0 warnings, 149 smokes. See ADR-0074.
 - Limits/next: single window; no drag, maximize, multi-window compositor or
   task switcher; Files/System launch shell commands, not applications; QEMU
@@ -534,7 +534,7 @@ gate is closed green by ADR-0046.
 - The arm64 entry drops EL2->EL1 when U-Boot enters at EL2, preserves x0 and
   validates a bounded FDT magic before accepting the bootloader DTB; otherwise
   it uses the 0x4e000000 fallback.
-- Artifacts: kernel ELF linked at 0x40200000, flattened raw `funos.bin` for
+- Artifacts: kernel ELF linked at 0x40200000, flattened raw `capax.bin` for
   U-Boot `go`, minimal 1/2/4 GiB DTBs, and `boot.cmd` loading kernel/DTB. The
   boot chain uses the board's existing U-Boot/SPL/ATF.
 - `make h618-check` passes: ELF entry 0x40200000, 40,960-byte raw image, four
@@ -544,13 +544,13 @@ gate is closed green by ADR-0046.
   `out/h618/firmware/u-boot-sunxi-with-spl.bin` (931,409 bytes), `u-boot.bin`,
   `sunxi-spl.bin`, `bl31.bin` (45,164 bytes) and `boot.scr`; it is optional,
   network-dependent and not part of CI. See ADR-0071.
-- `make h618-sd` assembles `out/h618/funos-h618-sd.img` (64 MiB): MBR, U-Boot at
-  8 KiB and a FAT16 partition with `FUNOS.BIN`, `FUNOS1G/2G/4G.DTB` and
+- `make h618-sd` assembles `out/h618/capax-h618-sd.img` (64 MiB): MBR, U-Boot at
+  8 KiB and a FAT16 partition with `CAPAX.BIN`, `CAPAX1G/2G/4G.DTB` and
   `BOOT.SCR`. macOS mounts it as `Windows_FAT_16` with the expected files; it
   was not written to a real SD. See ADR-0072.
 - The serial-initrd variant is built with the H618 `init-smoke` kernel and a
   256 KiB initrd; its serial DTB adds
-  `funos.initrd=0x4f000000,0x40000`, and `make h618-serial-sd` produces a
+  `capax.initrd=0x4f000000,0x40000`, and `make h618-serial-sd` produces a
   second 64 MiB image with `INITRD.BIN`. The no-GPU/input init fallback to
   serial console/shell is already covered by QEMU; H618 hardware remains
   unvalidated. See ADR-0073.
@@ -588,7 +588,7 @@ gate is closed green by ADR-0046.
 - The arm64 custom DTB for initrd boot now includes `/cpus` nodes because QEMU
   does not add them to an externally supplied DTB.
 - `tools/qemu.py --smp N` plus `make smp-smoke` boot each target with 2 and 4
-  vCPUs and require `funos: cpus=2/4` and the last CPU hardware id.
+  vCPUs and require `capax: cpus=2/4` and the last CPU hardware id.
 - At M3.5a, secondary vCPUs were not executing kernel code; M3.5b now brings
   arm64 APs online. Per-CPU scheduler/timer, IPIs, TLB shootdown, and SMP stress
   remain next.
@@ -604,10 +604,10 @@ gate is closed green by ADR-0046.
   `0xc4000003`.
 - The AP enables stage-1 translation with the boot CPU's shared `KERNEL_ROOT`
   (without rebuilding page tables), installs vectors on user-smoke builds,
-  prints `funos: cpu N online`, marks its online bit, and parks in WFE.
+  prints `capax: cpu N online`, marks its online bit, and parks in WFE.
 - The boot CPU starts APs after boot OK, waits for all successful `CPU_ON`
   targets to report online, and prints
-  `funos: smp online=N boot=<boot-index>`. Failed CPU_ON calls report the PSCI
+  `capax: smp online=N boot=<boot-index>`. Failed CPU_ON calls report the PSCI
   return code.
 - `make ap-smoke` verifies CPU1..3 online with 2/4 vCPU; `make ap-init-smoke`
   runs the initrd/shared-memory/notification/shell stack with two vCPUs while
@@ -627,9 +627,9 @@ gate is closed green by ADR-0046.
 - APs install a minimal 2 KiB-aligned vector table with a full trap-frame IRQ
   entry and a Rust AP IRQ dispatcher. The handler acknowledges GIC interrupts,
   rearms the local timer, increments a per-CPU tick counter, and prints
-  `funos: cpu N timer ok` after three ticks.
+  `capax: cpu N timer ok` after three ticks.
 - The boot CPU initializes the distributor before PSCI startup, waits for each
-  AP's timer evidence, and prints `funos: smp ap_timers=N`.
+  AP's timer evidence, and prints `capax: smp ap_timers=N`.
 - APs still do not run scheduler or user threads; per-CPU scheduler/current
   thread and reschedule IPI are M3.5c2.
 - `make ap-smoke` and `make ap-init-smoke` now require `timer ok` and
@@ -648,7 +648,7 @@ gate is closed green by ADR-0046.
   its own scheduler after GIC/timer setup. AP timer IRQs drive that scheduler.
   Non-scheduler builds keep APs timer-only.
 - `make smp-sched-smoke` pins a worker to CPU1..N and a waiter to CPU0; workers
-  print `funos: cpu N sched worker` and the waiter prints `funos: smp sched ok`
+  print `capax: cpu N sched worker` and the waiter prints `capax: smp sched ok`
   with 2/4 vCPUs.
 - Host tests cover independent per-CPU currents, owner-CPU wakeups, per-CPU
   round-robin queues, and reclamation excluding current/idle on all CPUs.
@@ -666,8 +666,8 @@ gate is closed green by ADR-0046.
   target after releasing the scheduler lock; self-kicks are skipped.
 - Boot-CPU and AP IRQ entries classify timer PPIs and reschedule SGIs. A
   reschedule SGI runs `sched::reschedule_cpu` without advancing the timer tick.
-- `make smp-sched-smoke` now requires exact `funos: smp ipi=1` (2 vCPUs) and
-  `funos: smp ipi=3` (4 vCPUs) markers, proving real SGI delivery.
+- `make smp-sched-smoke` now requires exact `capax: smp ipi=1` (2 vCPUs) and
+  `capax: smp ipi=3` (4 vCPUs) markers, proving real SGI delivery.
 - The scheduler is still serialized by one global `IrqLock`; the lock split,
   AP-to-boot IPI exercise, TLB/function-call IPIs, and x86/arm32 AP bring-up
   remain.
@@ -680,7 +680,7 @@ gate is closed green by ADR-0046.
 - The AP reads its APIC id via CPUID and selects a 16 KiB per-AP stack from a
   256-entry stack-top table. The BSP enables the local APIC, preserves PIC
   delivery through LINT0 ExtINT, and sends broadcast INIT + two broadcast SIPIs.
-- APs print `funos: cpu N online`, mark their online bit, and park in
+- APs print `capax: cpu N online`, mark their online bit, and park in
   `cli; hlt`. The boot CPU waits for all BootInfo CPUs; x86_64 APs do not yet
   have an IDT/TSS, LAPIC timer, IPIs, or scheduler participation.
 - `make ap-smoke` now covers x86_64 with 2/4 vCPUs and requires the last AP's
@@ -701,7 +701,7 @@ gate is closed green by ADR-0046.
   scheduler; the BSP waits for online/timer evidence.
 - Vector 0x21 is an ICR-delivered reschedule IPI. The shared pending-IPI path
   and `kick_cpu` now work on x86_64; `smp-sched-smoke` covers arm64 and x86_64
-  with pinned AP workers and exact `funos: smp ipi=1/3` markers.
+  with pinned AP workers and exact `capax: smp ipi=1/3` markers.
 - Host tests remain 94. `make smp-sched-smoke` passes on both architectures
   with 2/4 vCPUs.
 
@@ -717,7 +717,7 @@ gate is closed green by ADR-0046.
   0xF0000 by splitting an entry in the existing first-2 MiB page table; user
   address spaces share the lower table. LINT0 ExtINT keeps PIC/PIT delivery.
 - `make ap-smoke` now runs all four targets with `-smp 2` and `-smp 4`,
-  requiring the last AP's `funos: cpu N online` and `smp online=2/4`.
+  requiring the last AP's `capax: cpu N online` and `smp online=2/4`.
 - x86_32 PIT scheduler tests still pass with the LAPIC enabled.
 - 32-bit APs park after online; per-CPU timers/vectors/scheduler remain next.
 
@@ -731,9 +731,9 @@ gate is closed green by ADR-0046.
   generic timer, enter the per-CPU scheduler, and receive SGI 0 reschedule
   IPIs.
 - On arm32 the timer IRQ only marks timer evidence; the AP idle thread prints
-  `funos: cpu N timer ok` to keep timer IRQ handlers print-free.
+  `capax: cpu N timer ok` to keep timer IRQ handlers print-free.
 - `make smp-sched-smoke` now covers all four targets with 2/4 vCPUs, pinned
-  workers, `funos: smp sched ok`, and exact `funos: smp ipi=1/3` markers.
+  workers, `capax: smp sched ok`, and exact `capax: smp ipi=1/3` markers.
 - Host tests remain 94. AP workers are kernel threads; per-AP x86 TSS/user-mode
   scheduling still remains.
 
@@ -781,7 +781,7 @@ gate is closed green by ADR-0046.
   `Blocked` state, signals the notification, and wakes the user thread with a
   reschedule IPI.
 - The payload retries the wait, observes the notification bit, prints
-  `funos-user: smp ipc ok`, and exits code 42.
+  `capax-user: smp ipc ok`, and exits code 42.
 - `make smp-ipc-smoke` runs with 2 and 4 vCPUs and requires
   signal-on-CPU1 -> user-ok -> task-exit.
 - `docs/locking.md` records the lock inventory/order; `RefCount` has a new
@@ -840,7 +840,7 @@ gate is closed green by ADR-0046.
 - CPU0 also posts a reschedule IPI to one AP per round. Every AP keeps a
   runnable worker so TLB IPIs, reschedule IPIs, and timer preemption execute
   under load; a CPU0 waiter prints the final result.
-- The target requires `funos: smp irq tlb stress ok rounds=64 cpus=N ipi=M`
+- The target requires `capax: smp irq tlb stress ok rounds=64 cpus=N ipi=M`
   with a positive IPI count.
 - The stress uses one TLB initiator; multi-initiator TLB polling is recorded as
   post-gate hardening.
@@ -850,12 +850,12 @@ gate is closed green by ADR-0046.
 - ADR-0013 is accepted: `ThreadId` stays scheduler-private; user-visible thread
   handles are capabilities; thread objects and run queues will be split with
   generation invalidation.
-- Native ABI types added in `funos-abi`: 32-bit `Handle` (corrected in M3.2b
+- Native ABI types added in `capax-abi`: 32-bit `Handle` (corrected in M3.2b
   to 15-bit slot + 16-bit generation with bit 31 reserved zero), monotonic
   `Rights`, opaque `Badge`, and the stable `Error` taxonomy.
   `Error::as_wire()`/`from_wire()` define the signed-word syscall result
   (negative is error).
-- `funos-kernel-core::cap::CapabilityTable<N>` is a host-tested per-process
+- `capax-kernel-core::cap::CapabilityTable<N>` is a host-tested per-process
   table model: slot 0 reserved, generation checks on lookup/revoke, rights
   checks, badge storage, and permanent slot retirement on generation wrap.
   The global object table and `RefCount` ownership wiring are the next step.
@@ -864,7 +864,7 @@ gate is closed green by ADR-0046.
 
 ## M3.1a: global object table (complete 2026-12-17)
 
-- `funos-kernel-core::object::ObjectId` is a 16-bit-slot/16-bit-generation
+- `capax-kernel-core::object::ObjectId` is a 16-bit-slot/16-bit-generation
   internal reference; it is not a user handle. `ObjectKind` names Thread,
   AddressSpace, Endpoint, Notification, and SharedMemory objects.
 - `ObjectTable<N>` owns object slots and reference counts: `create` returns the
@@ -884,7 +884,7 @@ gate is closed green by ADR-0046.
 - `Scheduler::block_current_and_switch` saves the current context, marks the
   thread Blocked, and immediately selects the next runnable thread; blocking no
   longer depends on the next timer tick.
-- `funos-kernel-core::wait::WaitQueue<N>` is a fixed-capacity FIFO of blocked
+- `capax-kernel-core::wait::WaitQueue<N>` is a fixed-capacity FIFO of blocked
   `ThreadId`s: duplicate and full pushes are rejected, `remove` preserves order,
   and `wake_one`/`wake_all` mark waiters runnable through the scheduler.
 - Host tests cover immediate switch, saved context, FIFO/bounded queue
@@ -895,9 +895,9 @@ gate is closed green by ADR-0046.
 
 ## M3.1b2a: thread table / run-queue split (complete 2026-12-17)
 
-- `funos-kernel-core::thread::ThreadTable<N>` now owns thread metadata: state,
+- `capax-kernel-core::thread::ThreadTable<N>` now owns thread metadata: state,
   priority, kind, saved context, stack top, entry, argument, and address space.
-  `funos-kernel-core::runqueue::RunQueue` owns ready bitmaps, round-robin
+  `capax-kernel-core::runqueue::RunQueue` owns ready bitmaps, round-robin
   cursors, current/idle, tick count, and the reschedule flag.
 - `SchedulerN<N>` is the compatibility facade over the two pieces; `Scheduler`
   remains the default 16-thread alias used by host tests, while the kernel uses
@@ -925,10 +925,10 @@ gate is closed green by ADR-0046.
 
 ## M3.2a: native IPC ABI and object models (complete 2026-12-17)
 
-- `funos-abi::Message` is exactly 64 bytes: 32-bit tag, 32-bit valid-word count
+- `capax-abi::Message` is exactly 64 bytes: 32-bit tag, 32-bit valid-word count
   (0..=14), and fourteen 32-bit words. Larger payloads use shared-memory
   capabilities; addresses are never cross-process message payloads.
-- `funos-kernel-core::cap::CapabilitySpace` pairs a per-process capability table
+- `capax-kernel-core::cap::CapabilitySpace` pairs a per-process capability table
   with the global object table: create consumes the initial object reference,
   install/duplicate retain, revoke releases, duplicate requires `DUPLICATE` and
   can only remove rights, and duplicate preserves the badge.
@@ -984,8 +984,8 @@ gate is closed green by ADR-0046.
   notification signal/take/WouldBlock, revokes both object capabilities, and
   destroys the process. It prints both capability and IPC markers on all four
   task-smoke targets.
-- The task-smoke harness now requires `funos: capability self-test ok` and
-  `funos: ipc self-test ok` markers explicitly.
+- The task-smoke harness now requires `capax: capability self-test ok` and
+  `capax: ipc self-test ok` markers explicitly.
 - M3.2c2 adds message byte serialization, user write validation/copy-to-user,
   the user endpoint/notification syscall numbers, and the arm64 EL0 IPC smoke.
 
@@ -1002,7 +1002,7 @@ gate is closed green by ADR-0046.
   and SIGNAL/WAIT rights, badges, and the signed error convention are enforced.
 - arm64 EL0 payload through real trap entry: creates an endpoint, sends and
   receives a tagged message, checks payload/badge, creates a notification,
-  signals/takes a mask, revokes both capabilities, prints `funos-user: ipc ok`,
+  signals/takes a mask, revokes both capabilities, prints `capax-user: ipc ok`,
   and exits 42. `task-ipc-smoke` is an explicit arm64-first CI target; the
   syscall dispatch and copy helpers build on all four targets.
 - Still nonblocking: WouldBlock is returned instead of waiting. Blocking paths,
@@ -1013,8 +1013,8 @@ gate is closed green by ADR-0046.
 
 - A standalone no_std user crate under `user/init` builds a static arm64 ELF at
   USER_CODE_64 with R+X text, R rodata, and R+W data segments. It writes
-  `funos-init: hello` through the native write syscall and exits 42.
-- `funos-kernel-core::elf` parses little-endian ELF64 executables without
+  `capax-init: hello` through the native write syscall and exits 42.
+- `capax-kernel-core::elf` parses little-endian ELF64 executables without
   allocation: bounded program-header table, non-overlapping PT_LOAD segments,
   file/memory range checks inside the user window, and an entry point in an
   executable segment.
@@ -1028,7 +1028,7 @@ gate is closed green by ADR-0046.
 - The arm64 linker boot stack is increased from 32 KiB to 128 KiB in BSS after
   the loader exposed an overrun; the loaded file size is unaffected.
 - `init-smoke` requires the capability/IPC self-test markers, init start,
-  `funos-init: hello`, exit 42, and idle scheduling. It is arm64-first; other
+  `capax-init: hello`, exit 42, and idle scheduling. It is arm64-first; other
   targets still compile with their existing smokes.
 
 ## M3.3b1: user address-space teardown (complete 2026-12-17)
@@ -1044,14 +1044,14 @@ gate is closed green by ADR-0046.
 - A kernel self-test creates a private user address space, maps one user page,
   destroys it, and checks that the free-frame count returns to its initial
   value. `task-smoke`, `task-ipc-smoke`, and `init-smoke` require the marker
-  `funos: vm self-test ok` (the base task-smoke runs it on all four targets).
+  `capax: vm self-test ok` (the base task-smoke runs it on all four targets).
 - Process-table/address-space ownership, spawn/exec/wait, init capabilities,
   and the console service were deferred at this point; they were later completed
   in M3.3b2a/M3.3b2b/M3.3b3/M3.4a, and shared memory in M3.2c3a.
 
 ## M3.3b2a: initrd archive, process objects, and spawn/wait (complete 2026-12-17)
 
-- The initrd boot module is now a validated `FUNOIRD1` archive with named
+- The initrd boot module is now a validated `CAPXIRD1` archive with named
   entries (`init`, `child`); `tools/make_initrd.py` builds it, and the arm64
   init path finds `init`.
 - The process table tracks `Running`/`Exited` state and a 32-bit exit code.
@@ -1062,14 +1062,14 @@ gate is closed green by ADR-0046.
   `SYS_SPAWN(name)` loads a named static ELF from the initrd, and `SYS_WAIT`
   returns the exit code. No raw process id crosses the ABI.
 - The kernel process self-test covers running/wait/exit/revoke/reclaim and
-  prints `funos: process self-test ok`. The arm64 initrd spawns `child`, waits
+  prints `capax: process self-test ok`. The arm64 initrd spawns `child`, waits
   for exit 7, revokes the handle, and exits 42.
 - Still pending: exec, process-owned address spaces, init capabilities/manifest,
   service restart, blocking wait, console service/runtime/shell.
 
 ## M3.3b3/M3.4a: native runtime, console service, and serial shell (complete 2026-12-17)
 
-- A shared no_std `funos-runtime` crate wraps the arm64 native syscall ABI,
+- A shared no_std `capax-runtime` crate wraps the arm64 native syscall ABI,
   fixed 64-byte messages, endpoints, spawn/wait/revoke, console read, write,
   and exit.
 - `SYS_CONSOLE_READ` polls COM1/PL011 and returns a byte or `WouldBlock`.
@@ -1169,12 +1169,12 @@ gate is closed green by ADR-0046.
   can be preempted and then terminate via the SVC/data-abort path. `exit` and user faults call `terminate_current`, which marks the task
   dead, immediately selects the next thread, and returns the next frame to the
   shared trap restore path. A low-priority idle kernel thread then continues.
-- `make task-smoke` verifies `funos-user: hello`, `funos: task exit code=42`,
-  and `funos: task idle`; `make task-fault-smoke` verifies the data-abort path
-  and `funos: task fault terminated` followed by idle. Both run on all four
+- `make task-smoke` verifies `capax-user: hello`, `capax: task exit code=42`,
+  and `capax: task idle`; `make task-fault-smoke` verifies the data-abort path
+  and `capax: task fault terminated` followed by idle. Both run on all four
   targets.
 - `make task-guard-smoke` reads the absent top stack guard page from user mode
-  on all four targets; the kernel reports `funos: user guard-page fault`, kills
+  on all four targets; the kernel reports `capax: user guard-page fault`, kills
   only the task, and continues with idle. `make task-badptr-smoke` calls `write`
   with a pointer to the guard page, observes `SYSCALL_ERROR`, and exits with
   code 7; the kernel does not fault. Both tests run on all four targets.
@@ -1196,7 +1196,7 @@ gate is closed green by ADR-0046.
   `LR_irq - 4`, the standard IRQ return PC, which the stack-touching test
   exposed.
 - `make task-tlb-smoke` unmaps the user stack page on a timer tick, performs the
-  local TLB shootdown, and requires `funos: tlb fault observed` in that exact
+  local TLB shootdown, and requires `capax: tlb fault observed` in that exact
   page before the task terminates. Without invalidation the task would keep
   using a stale translation. The interface is currently single-CPU; cross-CPU
   IPI shootdown belongs to the M3.5 SMP gate.
@@ -1204,7 +1204,7 @@ gate is closed green by ADR-0046.
   spaces (four guard-fault, four hello/exit). All four exits and four faults are
   counted before idle runs, exercising scheduling, per-thread root switching,
   and fault containment.
-- SMP foundations in `funos-kernel-core`: `smp::CpuId`, `smp::IpiKind`, and
+- SMP foundations in `capax-kernel-core`: `smp::CpuId`, `smp::IpiKind`, and
   `smp::PendingIpis` provide validated CPU identities and a per-CPU pending-IPI
   interface; `object::RefCount` provides the atomic object/capability lifetime
   primitive. Both are host-tested. Hardware IPI delivery and active per-CPU
@@ -1239,7 +1239,7 @@ and all drivers/filesystems/network/display/POSIX work. Those are not M2 claims.
 
 ## M2.4: kernel threads, scheduler, and timer (complete 2026-12-16)
 
-- `funos-kernel-core::sched` is a no-heap, fixed-capacity policy engine: 16
+- `capax-kernel-core::sched` is a no-heap, fixed-capacity policy engine: 16
   threads, eight priority levels, one ready bitset per priority, a per-priority
   round-robin cursor, and explicit `Ready`/`Running`/`Blocked`/`Dead` states.
   It has 17 host tests, including priority order, round-robin, idle fallback,
@@ -1292,7 +1292,7 @@ and all drivers/filesystems/network/display/POSIX work. Those are not M2 claims.
   VBAR vector table, a SVC handler with banked SP/LR, and an abort handler that
   switches from Abort mode to SVC before using the kernel stack. Code is mapped
   RX, stack RW/NX, and guard pages are never mapped. The loader self-check
-  (`funos: user guards=ok`) verifies guard absence before entering user mode.
+  (`capax: user guards=ok`) verifies guard absence before entering user mode.
 - The x86 slices install GDT/TSS/IDT, switch stacks on privilege entry, enter
   ring 3 with `iretq`/`iret`, and handle `int 0x80`. arm64 enters EL0 with
   `eret` and handles `svc #0`; arm32 enters USR mode via SPSR/LR and handles
@@ -1318,7 +1318,7 @@ and all drivers/filesystems/network/display/POSIX work. Those are not M2 claims.
   writable and executable simultaneously.
 - The page-table self-check runs before translation is enabled and verifies the
   leaf permissions for every kernel section plus the direct-map policy. All
-  four targets print `funos: mmu=wx`; every QEMU smoke test requires that marker.
+  four targets print `capax: mmu=wx`; every QEMU smoke test requires that marker.
 - x86_64: 4-level paging, 4 GiB supervisor direct map of 2 MiB NX pages, and a
   4 KiB split for the first 2 MiB (kernel image). `EFER.NXE` is required.
 - x86_32: PAE 3-level paging with NX, the same 2 MiB split, and CR0.WP. PAE+NX
@@ -1339,8 +1339,8 @@ Verification at M2.2 completion:
 
 - `make ci` exited 0 with 16 host tests (5 ABI + 11 kernel-core), four builds,
   four smoke tests, four panic-smoke tests, runner self-test, and size check.
-- `make smoke` requires `frames free>0` and `funos: mmu=wx` on all four targets;
-  all four reach `funos: boot OK`.
+- `make smoke` requires `frames free>0` and `capax: mmu=wx` on all four targets;
+  all four reach `capax: boot OK`.
 - Kernel image sizes: x86_32=28,996; x86_64=33,328; arm32=98,628; arm64=94,704
   bytes. All remain under the 256 KiB hard budget and the 128 KiB stretch
   target.
@@ -1361,7 +1361,7 @@ Verification at M2.2 completion:
   free, double-free rejection, out-of-range memory, cross-thread mutual
   exclusion, and (added in M2.2) contiguous aligned allocation.
 - Kernel integration reserves the first 1 MiB, the linked kernel image, DTB, and
-  all boot modules, then reports `funos: frames free=N`. All four QEMU smoke
+  all boot modules, then reports `capax: frames free=N`. All four QEMU smoke
   tests require a positive frame count. On the current 128 MiB configurations
   the pre-page-table counts are x86_32=32433, x86_64=32426, arm32=32463, and
   arm64=32464.
@@ -1412,18 +1412,18 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 112.52 s (incremental; full rebuild after the graphical POSIX-access change was 113.43 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 111.43 s full rebuild after the Capax rename (150 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
-| `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
-| `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
-| `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
+| `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
+| `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
+| `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `capax: cpu 1/3 online` + `smp online=2/4` |
 | `make ap-init-smoke` | arm64 initrd/console/shell run with two vCPUs while CPU1 is online and taking timer interrupts; all init/shell markers still pass |
 | `make smp-sched-smoke` | all four targets run pinned AP workers, per-CPU timers, reschedule IPIs, and the kernel-root TLB self-test (`acks=matched=online`) with `-smp 2` and `-smp 4` |
-| `make smoke-panic` | all four targets print `funos: PANIC: ...`, then `funos: HALT` after the W^X switch |
+| `make smoke-panic` | all four targets print `capax: PANIC: ...`, then `capax: HALT` after the W^X switch |
 | `make runner-self-test` | a missing marker is rejected with a non-zero exit after the timeout |
 | `make size-check` | 28,996 / 33,328 / 98,628 / 94,704 bytes for x86_32 / x86_64 / arm32 / arm64; all under the 256 KiB budget |
-| `make user-smoke` | all four feature images print `funos: user guards=ok`, `funos-user: hello`, and `funos: user exit code=42` after entering user mode |
-| `make user-fault-smoke` | all four feature images write to a read-only user code page; the kernel reports a user fault, `funos: user write-protection fault`, and `funos: user fault handled` |
+| `make user-smoke` | all four feature images print `capax: user guards=ok`, `capax-user: hello`, and `capax: user exit code=42` after entering user mode |
+| `make user-fault-smoke` | all four feature images write to a read-only user code page; the kernel reports a user fault, `capax: user write-protection fault`, and `capax: user fault handled` |
 | `make sched-smoke` | all four feature images print `sched worker=2`, `sched preempt ok`, and `sched idle ticks=N` with N>0; the idle thread runs only after both workers exit |
 | `make task-smoke` | all four feature images print `task starting`, user hello, `task exit code=42`, and `task idle ticks=N`; the kernel continues after the user task dies |
 | `make task-fault-smoke` | all four feature images fault, print `user write-protection fault`, `task fault terminated`, and `task idle ticks=N`; the kernel continues after the user fault |
@@ -1433,7 +1433,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 | `make task-timer-smoke` | all four feature images preempt a long-loop user task with a same-priority kernel worker before the user task exits |
 | `make task-tlb-smoke` | all four feature images unmap the user stack page, perform a local TLB shootdown, and require a fault in that page |
 | `make task-stress-smoke` | all four feature images run eight user tasks with separate roots (four guard faults, four exits) before idle |
-| `make task-ipc-smoke` | arm64 EL0 endpoint/notification smoke prints `funos-user: ipc ok` and exits 42 |
+| `make task-ipc-smoke` | arm64 EL0 endpoint/notification smoke prints `capax-user: ipc ok` and exits 42 |
 | `make init-smoke` | arm64 init supervisor verifies spawn/wait, shared memory, and blocking notification wait, starts console service and shell, and observes the shell prompt |
 | `make shell-smoke` | scripted QEMU input exercises help (with DEL correction), echo, `run child` (exit 7), and exit (shell 42, init 0) |
 | `make exec-smoke` | scripted `exec child` replaces the shell image, keeps capabilities, and reports shell exit 7 / init exit 0 |
@@ -1442,24 +1442,24 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 Representative headless smoke output:
 
 ```text
-funos: arch=x86_64 protocol=pvh
-funos: memory_regions=7 usable_bytes=133692416 modules=0
+capax: arch=x86_64 protocol=pvh
+capax: memory_regions=7 usable_bytes=133692416 modules=0
 ...
-funos: frames free=32426
-funos: mmu=wx
-funos: boot OK
-funos-smoke: OK x86_64 in 107 ms (33328 bytes)
+capax: frames free=32426
+capax: mmu=wx
+capax: boot OK
+capax-smoke: OK x86_64 in 107 ms (33328 bytes)
 ```
 
 x86_64 user-mode smoke output (feature-gated image):
 
 ```text
-funos: mmu=wx
-funos: boot OK
-funos: user guards=ok
-funos: entering user mode
-funos-user: hello
-funos: user exit code=42
+capax: mmu=wx
+capax: boot OK
+capax: user guards=ok
+capax: entering user mode
+capax-user: hello
+capax: user exit code=42
 ```
 
 Observed boot-info evidence per target:
@@ -1525,7 +1525,7 @@ Observed boot-info evidence per target:
   profile; `docs/porting-drivers.md` is an M4 design skeleton.
 - CI GitHub Actions is blocked by GitHub's account billing lock; the job does
   not start. The local `make ci` gate passes. Cross-kernel clippy is not wired;
-  clippy currently covers the host `funos-abi` and `funos-kernel-core` crates.
+  clippy currently covers the host `capax-abi` and `capax-kernel-core` crates.
 - Metric regression gating (>10%) is not automated yet; the current boot
   baseline is in `docs/metrics.md`.
 - Active SMP, per-CPU scheduling, init/console/shell, and the M4a device
@@ -1548,7 +1548,7 @@ and input service), M4a.6 (terminal service, bitmap font and visual shell), and
 M4a.7 (x86_64 user boot, virtio-pci and visual stack) are complete. The
 post-acceptance remediation (INTx/PIC, separate device manager, scrollback/QMP
 Shift, x86_64 exec-smoke) is also complete (ADR-0058..0061). The current target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64
-virt is the pre-hardware path. M4b.2 now provides persistent FUNOFS files and
+virt is the pre-hardware path. M4b.2 now provides persistent CAPAXFS files and
 `ls`/`cat`/`save`/`rm` in the graphical terminal shell; M4c.1 adds a virtio-net
 ARP/ICMP service, M4d.1 adds virtio-snd playback and M4e.1 adds the desktop
 shell (ADR-0065..0069). Next: network API/DHCP and protocol stack, mouse/window
@@ -1620,7 +1620,7 @@ boundary
 - 2026-12-16: M2.5 user-mode timer preemption: arm32 IRQ entry saves/restores the USR SP/LR bank, user CPSR enables IRQ, and a long-loop user task is preempted by a same-priority kernel worker before exit on all four targets. Clean-tree `make ci` passed in 89 s with 30 host tests.
 - 2026-12-16: M2.5 local TLB-shootdown interface and test: unmap the user stack page during a timer tick, invalidate the local TLB, and require a fault in that page (`tlb fault observed`). Also fixed the arm32 IRQ frame to store `LR_irq - 4`. Clean-tree `make ci` passed in 94 s with 30 host tests.
 - 2026-12-16: M2 completion evidence: clean-tree `make ci` passed in 99 s with 35 host tests. Eight-task stress smoke (four guard faults, four exits) passes on all four targets; atomic RefCount and per-CPU pending-IPI foundations are host-tested. M2 is complete on the boot CPU; active SMP/cross-CPU IPI/TLB delivery is deferred to M3.5.
-- 2026-12-17: M3.0 native ABI and capability-table model: ADR-0013 accepted; 32-bit handles, rights/badges, and error taxonomy added to `funos-abi`; host-tested per-process capability table added. Clean-tree `make ci` passed in 131 s with 45 host tests (17 ABI + 28 kernel-core).
+- 2026-12-17: M3.0 native ABI and capability-table model: ADR-0013 accepted; 32-bit handles, rights/badges, and error taxonomy added to `capax-abi`; host-tested per-process capability table added. Clean-tree `make ci` passed in 131 s with 45 host tests (17 ABI + 28 kernel-core).
 - 2026-12-17: M3.1a global object table: ObjectId/ObjectKind/ObjectTable with generation-protected slots, RefCount ownership, last-reference reclaim, and capability reference pairing. Clean-tree `make ci` passed in 122 s with 50 host tests.
 - 2026-12-17: M3.1b1 explicit blocking and wait queues: immediate block/switch with saved context, fixed FIFO WaitQueue with remove/wake-one/wake-all, and host tests. Clean-tree `make ci` passed in 137 s with 54 host tests.
 - 2026-12-17: M3.1b2a thread table / run-queue split: ThreadTable metadata, RunQueue per-CPU state, SchedulerN facade, 64-thread kernel configuration. Clean-tree `make ci` passed in 120 s with 62 host tests.
@@ -1672,13 +1672,14 @@ boundary
 - 2026-12-18: Allwinner H3 / Orange Pi PC QEMU serial boot: arm32 `board-h3`, H3 UART0/GIC/RAM platform constants, 16550 UART, synthetic BootInfo, shared UART/GIC MMU section, QEMU `orangepi-pc` runner and `h3-smoke`. `make ci` passed in 169.5 s with 105 host tests, 0 warnings, and 137 smoke OK results. See ADR-0062. No storage/display/input/network/audio/physical-board support yet.
 - 2026-12-18: Target corrected to Orange Pi Zero 3 / Allwinner H618, 64-bit (ADR-0063); QEMU arm64 virt is the pre-hardware path because QEMU has no H618 model. H3 QEMU remains an arm32 board-like test.
 - 2026-12-18: M4b.1 virtio-blk block-service probe: init discovers block id 2 and spawns the block service; the service initializes virtio, sets up its queue and reads 2048-sector capacity from a 1 MiB QEMU disk. `make ci` passed in 51.2 s (incremental) with 105 host tests, 0 warnings, and 138 smoke OK results. See ADR-0064.
-- 2026-12-18: M4b.2 persistent FUNOFS and graphical shell: block sector I/O via request/reply endpoints and a shared page; separate filesystem service; four bootstrap caps; shell `ls`/`cat`/`save`/`rm`; visual QMP save/screenshot/reboot persistence and host image check. `make ci` passed in 231.1 s (full rebuild) with 105 host tests, 0 warnings, and 140 smoke OK results. See ADR-0065/0066.
+- 2026-12-18: M4b.2 persistent CAPAXFS and graphical shell: block sector I/O via request/reply endpoints and a shared page; separate filesystem service; four bootstrap caps; shell `ls`/`cat`/`save`/`rm`; visual QMP save/screenshot/reboot persistence and host image check. `make ci` passed in 231.1 s (full rebuild) with 105 host tests, 0 warnings, and 140 smoke OK results. See ADR-0065/0066.
 - 2026-12-18: M4c.1 virtio-net ARP/ICMP: net service, `--net` runner, MAC/RX/TX, ARP and ICMP over QEMU user-mode networking. `make ci` passed in 58.8 s (incremental) with 105 host tests, 0 warnings, and 141 smoke OK results. See ADR-0067.
 - 2026-12-18: M4d.1 virtio-snd playback: audio service, `--audio` runner, stream 0 S16/48 kHz stereo, sixteen 440 Hz periods, control/TX queue completion. `make ci` passed in 57.1 s (incremental) with 105 host tests, 0 warnings, and 142 smoke OK results. See ADR-0068.
 - 2026-12-18: M4e.1 desktop shell on QEMU arm64: terminal `desktop` feature, 64x20 terminal window with panel/icons/taskbar, separate desktop init/initrd, QMP screenshot checks and interactive demo. `make ci` passed in 57.2 s with 105 host tests, 0 warnings, and 143 smoke OK results. See ADR-0069.
 - 2026-12-18: H618 early-boot scaffold: board-h618 platform, UART/GIC/SMC PSCI/EL2 drop, DTB fallback, raw image, 1/2/4 GiB DTBs, U-Boot boot script and `h618-check`. `make ci` passed in 175.1 s (full) with 105 host tests, 0 warnings, 143 smokes and H618 artifact check. No physical H618 boot. See ADR-0070.
 - 2026-12-18: H618 firmware build: optional script builds mainline U-Boot 2027.01-rc4/SPL and ATF v2.16.0 with host clang/lld, producing a 931,409-byte U-Boot+SPL+BL31 image and boot.scr. Verified build, not flashed. `make ci` passed in 54.5 s incremental with 0 warnings, 143 smokes and h618-check. See ADR-0071.
-- 2026-12-18: H618 SD image: 64 MiB raw image with MBR, U-Boot at 8 KiB and FAT16 partition containing FUNOS.BIN, three DTBs and BOOT.SCR. Build/mount-checked on macOS; not written to a real SD or booted. See ADR-0072. `make ci` passed in 54.5 s with 0 warnings, 143 smokes and h618-check.
+- 2026-12-18: H618 SD image: 64 MiB raw image with MBR, U-Boot at 8 KiB and FAT16 partition containing CAPAX.BIN, three DTBs and BOOT.SCR. Build/mount-checked on macOS; not written to a real SD or booted. See ADR-0072. `make ci` passed in 54.5 s with 0 warnings, 143 smokes and h618-check.
+- 2026-12-18: Capax rename + standard FS/POSIX-UI direction: global funos→capax rename, target/ABI/tool/image/H618/test/docs updates, CAPXIRD1/CAPAXFS magics, U-Boot CRC refresh. Full CI 111.43 s, 150 smokes, 0 warnings. FAT32 then ext4, POSIX process server/signals and POSIX UI are next (ADR-0093).
 - 2026-12-18: graphical POSIX access: native `posix` command, desktop POSIX icon, GUI keyboard/mouse smokes; full rebuild CI 113.43 s, incremental 112.52 s, 150 smokes, 0 warnings. See ADR-0092.
 - 2026-12-18: CoW fork and special mappings: 512-entry CoW table, read-only shared writable pages, write-fault copy/make-writable, TLB shootdown, ref-counted teardown, shared/device/DMA/surface inheritance; memory-ok and shared-ok tests. Full rebuild CI 144.63 s, incremental 101.81 s, 149 smokes, 0 warnings. See ADR-0091.
 - 2026-12-18: per-client POSIX reply endpoints: private reply capability per C process (registered by cap transfer), service stores/replaces/revokes it per PID; forktest runs 64 concurrent parent/child POSIX calls; H618 serial initrd split to a 226,368-byte base (padded 262,144); full rebuild CI 113.34 s, incremental 107.33 s, 149 smokes, 0 warnings. See ADRs 0089/0090.
@@ -1686,14 +1687,14 @@ boundary
 - 2026-12-18: C execv with argv: SYSCALL_EXEC third arg argv endpoint handle delivered in x0; C runtime fallback, libc execv, shell exectest; full rebuild CI 93.51 s, incremental 68.02 s, 149 smokes, 0 warnings. See ADR-0087.
 - 2026-12-18: native PIDs/full capability inheritance: native pid syscalls, full cap-table clone on fork, C fork/getpid/waitpid with 1:1 PID mapping; full rebuild CI 205.14 s, incremental 67.23 s, 149 smokes, 0 warnings. See ADR-0086.
 - 2026-12-18: multicall utilities: `u` image (echo/pwd/ls/cat/mkdir/rmdir/rm/echoargs/true/false), C shell external command dispatch with argv; initrd 248,592 bytes. `make ci` passed in 69.43 s, 149 smokes, 0 warnings. See ADR-0085.
-- 2026-12-18: arm64 native fork: address-space clone, trap-frame clone, bootstrap-cap inheritance, C funos_fork and shell forktest; full CI 210.27 s, incremental 73.01 s, 149 smokes, 0 warnings. See ADR-0084.
+- 2026-12-18: arm64 native fork: address-space clone, trap-frame clone, bootstrap-cap inheritance, C capax_fork and shell forktest; full CI 210.27 s, incremental 73.01 s, 149 smokes, 0 warnings. See ADR-0084.
 - 2026-12-18: spawn_caps/argv: fifth bootstrap cap and argv endpoint, C runtime main(argc,argv), shell run <image> [args...], echoargs, compact/stripped C ELFs. Full rebuild CI 209.48 s, 149 smokes, 0 warnings. See ADR-0083.
 - 2026-12-18: minimal C shell: builtins, POSIX list for opendir/readdir, C spawn/wait/release wrappers; `posix-shell-smoke` passes. `make ci` passed in 72.80 s, 149 smokes, 0 warnings. Working conformance matrix added. See ADR-0082.
 - 2026-12-18: cwd/chdir and directory operations: FS stat-by-path, POSIX service per-active-process cwd and chdir/getcwd/mkdir/unlink/rmdir, C wrappers and `dirtest` serial QEMU test. `make ci` passed in 72.80 s, 149 smokes, 0 warnings. See ADR-0081.
 - 2026-12-18: POSIX personality service: shell-started `posix` service owns app fd table, mediates C open/read/write/close and restored console read(0) via POSIX endpoints; C apps no longer receive raw FS capabilities. `posix-file-smoke` and `posix-stdin-smoke` pass. `make ci` passed in 72.80 s, 149 smokes, 0 warnings. See ADR-0080.
-- 2026-12-18: C file I/O: shell loader passes FS request/reply/shared to C children; libc implements local fd mapping and open/read/write/close over FUNOFS; cfiletest run and persistence verified. `make ci` passed in 72.80 s, 149 smokes, 0 warnings. See ADR-0079.
-- 2026-12-18: first C toolchain: `funos-cc`, crt0, minimal libc (`write` via console endpoint and `_exit`), C hello included in initrds and run with `run hello`; `posix-hello-smoke` passes. `make ci` passed in 72.80 s, 149 smokes, 0 warnings. See ADR-0078.
+- 2026-12-18: C file I/O: shell loader passes FS request/reply/shared to C children; libc implements local fd mapping and open/read/write/close over CAPAXFS; cfiletest run and persistence verified. `make ci` passed in 72.80 s, 149 smokes, 0 warnings. See ADR-0079.
+- 2026-12-18: first C toolchain: `capax-cc`, crt0, minimal libc (`write` via console endpoint and `_exit`), C hello included in initrds and run with `run hello`; `posix-hello-smoke` passes. `make ci` passed in 72.80 s, 149 smokes, 0 warnings. See ADR-0078.
 - 2026-12-18: POSIX-style fd layer: 32-entry service-local table, open/read/write/close with create/truncate, shell cat/save via fds. `make ci` passed in 72.80 s, 149 smokes, 0 warnings. See ADR-0077.
-- 2026-12-18: FUNOFS v2 hierarchical filesystem: 64-inode persistent FS with directories, cwd, paths; shell `mkdir/cd/pwd`; extended FS smoke with reboot persistence. `make ci` passed in 72.80 s with 0 warnings, 105 host tests and 149 smokes. See ADR-0076.
+- 2026-12-18: CAPAXFS v2 hierarchical filesystem: 64-inode persistent FS with directories, cwd, paths; shell `mkdir/cd/pwd`; extended FS smoke with reboot persistence. `make ci` passed in 72.80 s with 0 warnings, 105 host tests and 149 smokes. See ADR-0076.
 - 2026-12-18: M4e.2 desktop pointer/launchers: opt-in virtio mouse, second input service, save-under pointer, clickable icons/window hide, `desktop-mouse-smoke`, 149 smokes. See ADR-0074.
-- 2026-12-18: H618 serial-initrd variant: init-smoke kernel, 256 KiB initrd, serial DTBs with funos.initrd bootargs and a second 64 MiB SD image. Built/mount-checked on macOS; not booted. See ADR-0073. `make ci` passed in 72.80 s with 0 warnings, 143 smokes, h618-check and h618-serial-check.
+- 2026-12-18: H618 serial-initrd variant: init-smoke kernel, 256 KiB initrd, serial DTBs with capax.initrd bootargs and a second 64 MiB SD image. Built/mount-checked on macOS; not booted. See ADR-0073. `make ci` passed in 72.80 s with 0 warnings, 143 smokes, h618-check and h618-serial-check.

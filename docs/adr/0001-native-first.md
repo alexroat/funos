@@ -6,7 +6,7 @@
 
 ## Context
 
-funos must be a small capability-based microkernel with a native asynchronous
+capax must be a small capability-based microkernel with a native asynchronous
 service model. At the same time, source-compatible reuse of large open-source
 projects eventually requires POSIX and a C/C++ runtime. Putting POSIX concepts
 in the kernel would corrupt the native model and make the minimal image larger.

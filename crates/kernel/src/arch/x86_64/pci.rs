@@ -9,7 +9,7 @@
 
 use core::arch::asm;
 
-use funos_abi::{BootInfo, DeviceInfo, DeviceKind};
+use capax_abi::{BootInfo, DeviceInfo, DeviceKind};
 
 const PCI_CONFIG_ADDRESS: u16 = 0x0cf8;
 const PCI_CONFIG_DATA: u16 = 0x0cfc;

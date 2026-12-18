@@ -37,7 +37,7 @@ separate decision.
    entry code.
 3. **Self-checks and smoke gates.** Each architecture builds its final tables,
    validates the leaf permissions for every kernel section and the direct-map
-   policy before switching, and prints `funos: mmu=wx` after the switch. The
+   policy before switching, and prints `capax: mmu=wx` after the switch. The
    QEMU smoke suite requires that marker on all four targets. Actual user-fault
    containment tests are an M2.3 responsibility.
 4. **x86_64.** A 4-level page table identity/direct-maps 4 GiB with 2 MiB
@@ -68,7 +68,7 @@ separate decision.
 8. **Page-table storage.** Page-table frames come from the M2.1 frame
    allocator and are zeroed before use. Hardware roots that require contiguous
    aligned storage use the host-tested contiguous aligned allocation primitive
-   added to `funos-kernel-core`; this currently applies to the ARM32 16 KiB L1
+   added to `capax-kernel-core`; this currently applies to the ARM32 16 KiB L1
    table and is a foundation for later DMA/IOMMU work.
 9. **Bootstrap window.** The architectural entry still starts with the M1
    bootstrap map (x86) or MMU off (ARM). That window ends before `boot OK` and

@@ -9,17 +9,17 @@
 #![no_main]
 
 mod font8x16;
-use funos_runtime as rt;
+use capax_runtime as rt;
 
-static START: &[u8] = b"funos-terminal: start\n";
-static SURFACE_PREFIX: &[u8] = b"funos-terminal: surface ";
-static READY: &[u8] = b"funos-terminal: ready\n";
-static FAILED: &[u8] = b"funos-terminal: failed\n";
-static OUT_PREFIX: &[u8] = b"funos-terminal: out ";
-static PROMPT_MARK: &[u8] = b"funos-terminal: prompt\n";
-static PROMPT: &[u8] = b"funos> ";
-static SCROLL_UP: &[u8] = b"funos-terminal: scrollback up\n";
-static SCROLL_DOWN: &[u8] = b"funos-terminal: scrollback down\n";
+static START: &[u8] = b"capax-terminal: start\n";
+static SURFACE_PREFIX: &[u8] = b"capax-terminal: surface ";
+static READY: &[u8] = b"capax-terminal: ready\n";
+static FAILED: &[u8] = b"capax-terminal: failed\n";
+static OUT_PREFIX: &[u8] = b"capax-terminal: out ";
+static PROMPT_MARK: &[u8] = b"capax-terminal: prompt\n";
+static PROMPT: &[u8] = b"capax> ";
+static SCROLL_UP: &[u8] = b"capax-terminal: scrollback up\n";
+static SCROLL_DOWN: &[u8] = b"capax-terminal: scrollback down\n";
 
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
@@ -473,11 +473,11 @@ impl Terminal {
         self.fill_rect(0, 28, self.width, 1, accent);
         self.fill_rect(0, 452, self.width, 28, panel_dark);
         self.fill_rect(0, 452, self.width, 1, border);
-        self.draw_text(14, 6, b"funos", text);
+        self.draw_text(14, 6, b"capax", text);
         self.draw_text(70, 6, b"desktop", accent);
         self.draw_text(212, 6, b"QEMU arm64", dim);
         self.draw_text(548, 6, b"640x480", dim);
-        self.draw_text(14, 460, b"funos desktop", text);
+        self.draw_text(14, 460, b"capax desktop", text);
         self.draw_text(520, 460, b"QEMU virt", dim);
 
         // Desktop icons (decorative launcher).
@@ -515,7 +515,7 @@ impl Terminal {
             self.fill_rect(88, 36, 528, 348, border);
             self.fill_rect(92, 40, 520, 20, title);
             self.fill_rect(96, 60, 512, 320, PIXEL_BLACK);
-            self.draw_text(102, 42, b"Terminal - funos shell", text);
+            self.draw_text(102, 42, b"Terminal - capax shell", text);
             self.fill_rect(564, 44, 10, 10, 0xFF4CAF50);
             self.fill_rect(580, 44, 10, 10, 0xFFFFC107);
             self.fill_rect(596, 44, 10, 10, 0xFFE53935);

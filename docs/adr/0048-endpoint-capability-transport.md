@@ -66,7 +66,7 @@ device and display details and make the display service lose surface ownership.
   endpoint is destroyed.
 - The user `init` image exercises the same path through the native syscall ABI;
   init, shell, exec, and AP-init smokes require
-  `funos-init: capability transfer ok`.
+  `capax-init: capability transfer ok`.
 - `make ci`: exit 0 in 143 s, 0 warnings, 103 host tests, all four kernel builds,
   and the full smoke/SMP matrix.
 

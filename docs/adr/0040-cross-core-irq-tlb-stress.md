@@ -27,7 +27,7 @@ and the scheduler under sustained cross-core interrupts.
    reschedule IPI handlers, and timer preemption while the initiator runs.
    A CPU0 waiter (priority 2) runs after the initiator exits, waits for all AP
    workers, and prints:
-   `funos: smp irq tlb stress ok rounds=64 cpus=N ipi=M`.
+   `capax: smp irq tlb stress ok rounds=64 cpus=N ipi=M`.
 4. **Verification.** `make smp-irq-tlb-smoke` runs on all four targets with
    2 and 4 vCPUs and requires the success line with `cpus=2`/`cpus=4` and a
    positive reschedule-IPI count. It is part of `make ci`.

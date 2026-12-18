@@ -29,7 +29,7 @@ No cross-process capability transfer existed yet.
    capability is rejected. Source rights are reduced by removing MANAGE and
    TRANSFER; DUPLICATE is preserved so the shell can delegate the same console
    endpoints to its own children.
-3. **Native runtime.** A standalone no_std `funos-runtime` crate wraps the arm64
+3. **Native runtime.** A standalone no_std `capax-runtime` crate wraps the arm64
    native syscall ABI, the 64-byte message layout, endpoint send/recv, spawn,
    wait, revoke, console read, write, and exit. User images link it statically;
    it is not POSIX/libc.

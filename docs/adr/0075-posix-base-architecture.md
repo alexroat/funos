@@ -6,14 +6,14 @@
 
 ## Context
 
-The user expects, once funos reaches M4, a usable POSIX base for recompiling
+The user expects, once capax reaches M4, a usable POSIX base for recompiling
 POSIX applications, with files, processes and device handlers that are simpler
 and more linear than Linux. M4a-d delivered the native microkernel services and
 the QEMU desktop, but no POSIX layer, C library, C toolchain or hierarchical
 filesystem. `docs/posix-profile.md` therefore still declares no POSIX support.
 
 Linux complexity comes from placing filesystems, process policy, device
-drivers, namespaces and a large syscall ABI in one kernel. funos must not copy
+drivers, namespaces and a large syscall ABI in one kernel. capax must not copy
 that shape.
 
 ## Decision
@@ -27,7 +27,7 @@ that shape.
    graph. POSIX processes are backed by kernel address spaces and threads. The
    process server uses native spawn/exec/Wait and address-space mechanisms;
    no Linux syscall ABI or Linux binary personality is introduced (ADR-0007).
-3. **Files.** A persistent hierarchical filesystem replaces the flat FUNOFS
+3. **Files.** A persistent hierarchical filesystem replaces the flat CAPAXFS
    shell-only format. A user-space VFS/fs server owns path resolution, file
    descriptors, directories, metadata and open/read/write/close/stat operations.
    The kernel only sees block/device endpoints.
@@ -39,8 +39,8 @@ that shape.
    are an optional POSIX VFS front-end that maps names to device services;
    native clients use typed endpoints directly. The kernel never creates
    `/dev` nodes.
-5. **Toolchain.** `funos-cc`/`funos-c++` wrappers around the installed clang,
-   a funos sysroot with headers, crt0, linker script and a libc (musl is the
+5. **Toolchain.** `capax-cc`/`capax-c++` wrappers around the installed clang,
+   a capax sysroot with headers, crt0, linker script and a libc (musl is the
    preferred source-level base per ADR-0007) let applications be recompiled
    from source for QEMU arm64. Static linking comes first; dynamic linking,
    C++ exceptions and a wide libc surface are later milestones. Linux-specific
@@ -70,7 +70,7 @@ that shape.
 ## First deliverable (not yet implemented)
 
 A declared POSIX bring-up subset with a hierarchical persistent filesystem,
-POSIX file descriptors/path resolution and `funos-cc` able to build a static C
+POSIX file descriptors/path resolution and `capax-cc` able to build a static C
 program. Tests must show the built program running under QEMU and performing
 open/read/write/close/stat plus directory operations before POSIX support is
 claimed.

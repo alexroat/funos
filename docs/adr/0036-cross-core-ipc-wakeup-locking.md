@@ -28,10 +28,10 @@ not a thread that is blocked on an IPC object and woken by another CPU.
    kicks CPU0 with a reschedule IPI.
 3. **Wakeup verification.** CPU0 resumes the blocked user thread. The payload
    retries the wait, observes the notification bit, prints
-   `funos-user: smp ipc ok`, and exits with code 42. `make smp-ipc-smoke` runs
+   `capax-user: smp ipc ok`, and exits with code 42. `make smp-ipc-smoke` runs
    this with 2 and 4 vCPUs and requires:
-   `funos: smp ipc signal cpu=1` -> `funos-user: smp ipc ok` ->
-   `funos: task exit code=42`.
+   `capax: smp ipc signal cpu=1` -> `capax-user: smp ipc ok` ->
+   `capax: task exit code=42`.
 4. **Locking inventory.** `docs/locking.md` records the lock types, the
    `KERNEL -> SCHEDULER` ordering, leaf locks (`CONSOLE_LOCK`,
    `FRAME_ALLOCATOR`, `tlb::LOCK`), the rule that the scheduler is not held

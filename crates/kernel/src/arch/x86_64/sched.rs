@@ -2,7 +2,7 @@
 //!
 //! Provides the first-time kernel thread frame, the trap-frame entry used by
 //! the scheduler, and the legacy PIT/PIC timer that drives preemption on QEMU's
-//! `pc` machine. The scheduler policy itself lives in `funos-kernel-core`.
+//! `pc` machine. The scheduler policy itself lives in `capax-kernel-core`.
 
 use core::arch::asm;
 

@@ -44,7 +44,7 @@ The build uses host clang wrappers for the aarch64 target and Rust 1.62's
 
 The script copies `u-boot-sunxi-with-spl.bin`, `u-boot.bin`, `sunxi-spl.bin`,
 `bl31.bin` and generates `boot.scr` into `out/h618/firmware/`. The boot script
-loads `funos.bin` at `0x40200000`, `funos-h618-1g.dtb` at `0x4e000000` and
+loads `capax.bin` at `0x40200000`, `capax-h618-1g.dtb` at `0x4e000000` and
 jumps with `go`; it does not depend on U-Boot's `$fdtfile` path.
 
 ## Evidence

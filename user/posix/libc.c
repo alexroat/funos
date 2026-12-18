@@ -1,5 +1,5 @@
 /*
- * Minimal C runtime and POSIX file wrappers for funos arm64 user processes.
+ * Minimal C runtime and POSIX file wrappers for capax arm64 user processes.
  *
  * Bootstrap contract for a child started by the native shell loader:
  *   cap 0: console/terminal output endpoint
@@ -14,7 +14,7 @@
  */
 #include <dirent.h>
 #include <fcntl.h>
-#include <funos.h>
+#include <capax.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -183,7 +183,7 @@ static int ensure_posix_client(void) {
     long transferred = syscall3(0x11, (unsigned long)endpoint,
                                 (unsigned long)(16 | 32 | 256 | 512), 0);
     if (transferred < 0) {
-        funos_release(endpoint);
+        capax_release(endpoint);
         return -1;
     }
     struct message request;
@@ -199,14 +199,14 @@ static int ensure_posix_client(void) {
                           (unsigned long)transferred, 1);
     } while (result == -8);
     if (result < 0) {
-        funos_release(transferred);
-        funos_release(endpoint);
+        capax_release(transferred);
+        capax_release(endpoint);
         return -1;
     }
     struct message reply;
     if (endpoint_recv_blocking((unsigned long)endpoint, &reply) < 0 ||
         reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
-        funos_release(endpoint);
+        capax_release(endpoint);
         return -1;
     }
     posix_reply_handle = (unsigned long)endpoint;
@@ -496,7 +496,7 @@ int close(int fd) {
     return 0;
 }
 
-long funos_spawn(const char *name, unsigned long cap0, unsigned long cap1,
+long capax_spawn(const char *name, unsigned long cap0, unsigned long cap1,
                  unsigned long cap2, unsigned long cap3) {
     size_t length = string_length(name);
     if (length == 0 || length > 16) {
@@ -505,7 +505,7 @@ long funos_spawn(const char *name, unsigned long cap0, unsigned long cap1,
     return syscall6(0x15, (unsigned long)name, length, cap0, cap1, cap2, cap3);
 }
 
-long funos_wait(long handle) {
+long capax_wait(long handle) {
     for (;;) {
         long result = syscall3(0x16, (unsigned long)handle, 1, 0);
         if (result == -8) {
@@ -515,31 +515,31 @@ long funos_wait(long handle) {
     }
 }
 
-long funos_release(long handle) {
+long capax_release(long handle) {
     return syscall3(0x12, (unsigned long)handle, 0, 0);
 }
 
-long funos_fork(void) {
+long capax_fork(void) {
     return syscall3(0x2a, 0, 0, 0);
 }
 
-long funos_process_pid(long handle) {
+long capax_process_pid(long handle) {
     return syscall3(0x2c, (unsigned long)handle, 0, 0);
 }
 
-long funos_getpid(void) {
+long capax_getpid(void) {
     return syscall3(0x2b, 0, 0, 0);
 }
 
-long funos_getppid(void) {
+long capax_getppid(void) {
     return syscall3(0x2d, 0, 0, 0);
 }
 
-long funos_shared_create(long pages) {
+long capax_shared_create(long pages) {
     return syscall3(0x19, (unsigned long)pages, 0, 0);
 }
 
-long funos_shared_map(long handle) {
+long capax_shared_map(long handle) {
     return syscall3(0x1a, (unsigned long)handle, 0, 0);
 }
 
@@ -582,7 +582,7 @@ static long wait_child(long handle, int blocking) {
 }
 
 pid_t fork(void) {
-    long result = funos_fork();
+    long result = capax_fork();
     if (result == 0) {
         clear_children();
         posix_registered = 0;
@@ -592,21 +592,21 @@ pid_t fork(void) {
     if (result < 0) {
         return -1;
     }
-    long pid = funos_process_pid(result);
+    long pid = capax_process_pid(result);
     if (pid <= 0 || record_child((pid_t)pid, result) != 0) {
-        funos_release(result);
+        capax_release(result);
         return -1;
     }
     return (pid_t)pid;
 }
 
 pid_t getpid(void) {
-    long pid = funos_getpid();
+    long pid = capax_getpid();
     return pid > 0 ? (pid_t)pid : -1;
 }
 
 pid_t getppid(void) {
-    long pid = funos_getppid();
+    long pid = capax_getppid();
     return pid > 0 ? (pid_t)pid : -1;
 }
 
@@ -632,7 +632,7 @@ pid_t waitpid(pid_t pid, int *status, int options) {
     pid_t result = child_slots[slot].pid;
     long handle = child_slots[slot].handle;
     child_slots[slot].used = 0;
-    funos_release(handle);
+    capax_release(handle);
     if (status != 0) {
         *status = (int)((code & 0xff) << 8);
     }
@@ -692,7 +692,7 @@ static void read_arguments(unsigned long argv_handle) {
     }
 }
 
-long funos_spawn_caps(const char *name, const unsigned long *caps, unsigned long count) {
+long capax_spawn_caps(const char *name, const unsigned long *caps, unsigned long count) {
     if (name == 0 || caps == 0 || count == 0 || count > 8) {
         return -1;
     }
@@ -708,7 +708,7 @@ long funos_spawn_caps(const char *name, const unsigned long *caps, unsigned long
                     (unsigned long)handles, count, 0, 0);
 }
 
-long funos_setup_argv(const char *stream, unsigned long length) {
+long capax_setup_argv(const char *stream, unsigned long length) {
     if (stream == 0 || length == 0 || length > 7 * 52) {
         return -1;
     }
@@ -739,7 +739,7 @@ long funos_setup_argv(const char *stream, unsigned long length) {
                               (unsigned long)&request, 1);
         } while (result == -8);
         if (result < 0) {
-            funos_release(endpoint);
+            capax_release(endpoint);
             return result;
         }
         offset += chunk;
@@ -755,7 +755,7 @@ long funos_setup_argv(const char *stream, unsigned long length) {
         result = syscall3(0x13, (unsigned long)endpoint, (unsigned long)&end, 1);
     } while (result == -8);
     if (result < 0) {
-        funos_release(endpoint);
+        capax_release(endpoint);
         return result;
     }
     return endpoint;
@@ -765,7 +765,7 @@ long funos_setup_argv(const char *stream, unsigned long length) {
 #define MAX_DIR_ENTRIES 32
 #define MAX_DIR_NAME 16
 
-struct __funos_dir {
+struct __capax_dir {
     int used;
     int count;
     int index;
@@ -773,7 +773,7 @@ struct __funos_dir {
     char names[MAX_DIR_ENTRIES][MAX_DIR_NAME];
 };
 
-static struct __funos_dir directories[MAX_DIRS];
+static struct __capax_dir directories[MAX_DIRS];
 static struct dirent current_dirent;
 
 DIR *opendir(const char *path) {
@@ -894,18 +894,18 @@ int execv(const char *path, char *const argv[]) {
         stream[length] = 0;
         length++;
     }
-    long endpoint = funos_setup_argv(stream, (unsigned long)length);
+    long endpoint = capax_setup_argv(stream, (unsigned long)length);
     if (endpoint < 0) {
         return -1;
     }
     size_t path_length = string_length(path);
     if (path_length == 0 || path_length > 16) {
-        funos_release(endpoint);
+        capax_release(endpoint);
         return -1;
     }
     long result = syscall3(0x18, (unsigned long)path, (unsigned long)path_length,
                            (unsigned long)endpoint);
-    funos_release(endpoint);
+    capax_release(endpoint);
     return result < 0 ? -1 : 0;
 }
 

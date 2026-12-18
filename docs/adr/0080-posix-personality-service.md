@@ -59,10 +59,10 @@ creation/write/read through the service; `user/posix/examples/stdin.c`
 
 ## Evidence
 
-- Serial QEMU with a block disk: `run cfiletest` prints `funos-cfile: read:
-  funos-cfile: written from C`, exits 0, and the host image contains the
+- Serial QEMU with a block disk: `run cfiletest` prints `capax-cfile: read:
+  capax-cfile: written from C`, exits 0, and the host image contains the
   persisted text.
-- Serial QEMU: `run stdintest` prints `funos-stdin: ready`, receives
+- Serial QEMU: `run stdintest` prints `capax-stdin: ready`, receives
   `hello from stdin` from the console and echoes it; exit 0.
 - Both new targets are in `make ci`, which passed in 69.04 s incremental with
   147 smoke OK, 0 warnings and 105 host tests. The existing C hello, shell,

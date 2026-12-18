@@ -17,7 +17,7 @@ about 54 MB each (mostly `lib.rmeta`), so checking them in is also undesirable.
 
 ## Decision
 
-- Target-specific constraints remain in `targets/*-funos.json` and linker
+- Target-specific constraints remain in `targets/*-capax.json` and linker
   scripts in `targets/*.ld`.
 - `rust-toolchain.toml` selects the installed `stable` channel with `rust-src`,
   `rustfmt`, and `clippy`; `tools/check-toolchain.sh` enforces the exact

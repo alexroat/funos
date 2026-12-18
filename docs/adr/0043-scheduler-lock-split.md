@@ -22,7 +22,7 @@ temporary lock and to harden concurrent TLB initiation.
    - `RUNQUEUES: [IrqLock<RunQueue>; MAX_CPUS]` for per-CPU ready bitsets,
      round-robin cursors, current thread, idle thread, tick count, and
      need-reschedule state.
-   The combined `SmpScheduler` type remains in `funos-kernel-core` for its host
+   The combined `SmpScheduler` type remains in `capax-kernel-core` for its host
    tests, but the kernel now uses the split `ThreadTable`/`RunQueue` components
    directly.
 2. **Lock order.** `KERNEL -> THREADS -> RUNQUEUES[cpu]`. No path takes a

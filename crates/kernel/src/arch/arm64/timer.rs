@@ -224,7 +224,7 @@ pub fn rearm_local_timer() {
 /// interface ID equal to the BootInfo CPU index on QEMU virt.
 #[cfg(feature = "sched-smoke")]
 pub fn send_reschedule_ipi(target_cpu: usize) {
-    if target_cpu >= funos_abi::MAX_CPUS {
+    if target_cpu >= capax_abi::MAX_CPUS {
         return;
     }
     let target = (1u32 << target_cpu) << 16;

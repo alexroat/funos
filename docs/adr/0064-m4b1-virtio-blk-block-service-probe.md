@@ -22,8 +22,8 @@ the target is arm64 first (H618 route in ADR-0063).
 2. `user/block-service` maps the Device, reads `DeviceDescription`, selects the
    mmio/pci transport, negotiates modern virtio, sets up queue 0 with a 4-page
    DMA buffer, enables the device, and reads the virtio-blk config `capacity`
-   (u64, 512-byte sectors). It prints `funos-block: capacity <sectors>` and
-   `funos-block: ready`, then remains alive waiting on its control endpoint.
+   (u64, 512-byte sectors). It prints `capax-block: capacity <sectors>` and
+   `capax-block: ready`, then remains alive waiting on its control endpoint.
 3. QEMU runner gains `--block PATH`; for arm64 it attaches a raw image with
    `-drive ... -device virtio-blk-device`. The M4b.1 smoke uses a 1 MiB raw image
    (2048 sectors) and asserts init discovery, service startup and capacity.
@@ -33,8 +33,8 @@ the target is arm64 first (H618 route in ADR-0063).
 
 ## Verification
 
-- `make m4b-block-smoke` passes on QEMU arm64 virt: `funos-init: block device
-  found`, `funos-init: block started`, `funos-block: virtio mmio ok`,
+- `make m4b-block-smoke` passes on QEMU arm64 virt: `capax-init: block device
+  found`, `capax-init: block started`, `capax-block: virtio mmio ok`,
   `queue ok`, `capacity 2048`, `ready`.
 - Final `make ci`: exit 0 in 51.2 s (incremental), 0 warnings, 105 host tests,
   138 smoke OK results including `m4b-block-smoke-arm64`.

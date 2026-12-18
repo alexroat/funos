@@ -41,7 +41,7 @@ remaining fork limit.
 
 - C-shell `forktest` creates `/pdir`, forks, the child chdirs to `/pdir` and
   exits; the parent verifies its own cwd is still the pre-fork directory
-  (`funos-fork: cwd-ok`) and removes `/pdir`.
+  (`capax-fork: cwd-ok`) and removes `/pdir`.
 - External utilities after shell `cd` (e.g. `pwd` → `/box`, `ls`, `mkdir`,
   `rmdir`) work with per-process state; all POSIX file/dir/stdin smokes pass.
 - `fork`, `exectest`, external argv, waitpid and native services still pass.

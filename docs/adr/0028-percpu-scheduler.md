@@ -16,7 +16,7 @@ threads, and APs that execute real threads.
 
 ## Decision
 
-1. **Scheduler split.** `funos_kernel_core::smp_sched::SmpScheduler<N, C>`
+1. **Scheduler split.** `capax_kernel_core::smp_sched::SmpScheduler<N, C>`
    owns one global `ThreadTable<N>` and `C` independent `RunQueue`s. Each
    thread records an owner CPU. `reserve_on`/`publish_on` publish to a CPU's
    ready queue; `wake` enqueues back on the owner CPU; `block_current`,
@@ -42,8 +42,8 @@ threads, and APs that execute real threads.
    scheduling decisions serialize across CPUs until the metadata/runqueue lock
    split and IPI wakeups land.
 5. **Verification smoke.** `smp-sched-smoke` creates a worker pinned to every
-   online AP and a CPU0 waiter. Workers print `funos: cpu N sched worker`; the
-   waiter prints `funos: smp sched ok`. It runs arm64 with `-smp 2` and `-smp 4`
+   online AP and a CPU0 waiter. Workers print `capax: cpu N sched worker`; the
+   waiter prints `capax: smp sched ok`. It runs arm64 with `-smp 2` and `-smp 4`
    and is part of CI.
 
 ## Verification

@@ -29,8 +29,8 @@ def main():
         return 1
     with open(args.initrd, "rb") as handle:
         initrd = handle.read()
-    if len(initrd) != 0x40000 or initrd[:8] != b"FUNOIRD1":
-        print("H618 serial initrd is not a 0x40000 FUNOIRD1 archive", file=sys.stderr)
+    if len(initrd) != 0x40000 or initrd[:8] != b"CAPXIRD1":
+        print("H618 serial initrd is not a 0x40000 CAPXIRD1 archive", file=sys.stderr)
         return 1
     dtc = shutil.which("dtc")
     if dtc is None:
@@ -42,14 +42,14 @@ def main():
         "4g": "reg = <0x00 0x40000000 0x01 0x00>;",
     }
     for name, memory in expected.items():
-        path = "{}/funos-h618-{}.dtb".format(args.dtb_dir, name)
+        path = "{}/capax-h618-{}.dtb".format(args.dtb_dir, name)
         text = subprocess.check_output([dtc, "-I", "dtb", "-O", "dts", path], stderr=subprocess.DEVNULL).decode("utf-8", "replace")
-        if "funos.initrd=0x4f000000,0x40000" not in text or memory not in text:
+        if "capax.initrd=0x4f000000,0x40000" not in text or memory not in text:
             print("{} lacks the serial initrd bootargs or memory map".format(path), file=sys.stderr)
             return 1
     with open(args.boot, "r", encoding="utf-8") as handle:
         script = handle.read()
-    for needed in ("fatload", "FUNOS.BIN", "FUNOS1G.DTB", "INITRD.BIN", "0x4f000000", "go 0x40200000"):
+    for needed in ("fatload", "CAPAX.BIN", "CAPAX1G.DTB", "INITRD.BIN", "0x4f000000", "go 0x40200000"):
         if needed not in script:
             print("H618 serial boot script is missing {!r}".format(needed), file=sys.stderr)
             return 1
@@ -58,7 +58,7 @@ def main():
     if len(scr) < 8 or scr[:4] != b"\x27\x05\x19\x56":
         print("H618 serial boot.scr is not a U-Boot script image", file=sys.stderr)
         return 1
-    print("funos-h618-serial: ok (init-smoke ELF/raw, 256 KiB initrd, 1g/2g/4g DTBs, serial boot script/scr)")
+    print("capax-h618-serial: ok (init-smoke ELF/raw, 256 KiB initrd, 1g/2g/4g DTBs, serial boot script/scr)")
     return 0
 
 

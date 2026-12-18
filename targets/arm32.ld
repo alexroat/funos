@@ -1,4 +1,4 @@
-/* funos arm32 image, loaded by QEMU virt ELF direct boot at 0x40000000. */
+/* capax arm32 image, loaded by QEMU virt ELF direct boot at 0x40000000. */
 ENTRY(_start)
 
 SECTIONS {

@@ -1,7 +1,7 @@
 / {
 	#address-cells = <2>;
 	#size-cells = <2>;
-	model = "Orange Pi Zero 3 (funos)";
+	model = "Orange Pi Zero 3 (capax)";
 	compatible = "xunlong,orangepi-zero3", "allwinner,sun50i-h618";
 	interrupt-parent = <&gic>;
 

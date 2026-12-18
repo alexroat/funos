@@ -1,6 +1,6 @@
 #include <dirent.h>
 #include <fcntl.h>
-#include <funos.h>
+#include <capax.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -33,7 +33,7 @@ static void print_decimal(long value) {
 }
 
 static void command_error(const char *command) {
-    print_text("funos-sh: ");
+    print_text("capax-sh: ");
     print_text(command);
     print_text(": failed\n");
 }
@@ -75,25 +75,25 @@ static long spawn_with_argv(const char *image, const char *stream, size_t length
     if (length == 0 || length > 7 * 52) {
         return -1;
     }
-    long argv_handle = funos_setup_argv(stream, (unsigned long)length);
+    long argv_handle = capax_setup_argv(stream, (unsigned long)length);
     if (argv_handle < 0) {
         return -1;
     }
     unsigned long caps[5] = {
-        FUNOS_CAP_OUTPUT,
-        FUNOS_CAP_INPUT,
-        FUNOS_CAP_POSIX_REQUEST,
-        FUNOS_CAP_POSIX_REPLY,
+        CAPAX_CAP_OUTPUT,
+        CAPAX_CAP_INPUT,
+        CAPAX_CAP_POSIX_REQUEST,
+        CAPAX_CAP_POSIX_REPLY,
         (unsigned long)argv_handle,
     };
-    long handle = funos_spawn_caps(image, caps, 5);
+    long handle = capax_spawn_caps(image, caps, 5);
     if (handle < 0) {
-        funos_release(argv_handle);
+        capax_release(argv_handle);
         return -1;
     }
-    long status = funos_wait(handle);
-    funos_release(handle);
-    funos_release(argv_handle);
+    long status = capax_wait(handle);
+    capax_release(handle);
+    capax_release(argv_handle);
     return status;
 }
 
@@ -158,20 +158,20 @@ static int run_builtin(const char *name, const char *arguments) {
             command_error("run");
             return 1;
         }
-        print_text("funos-sh: exit ");
+        print_text("capax-sh: exit ");
         print_decimal(status);
         print_text("\n");
         return status == 0 ? 0 : 1;
     }
     if (strcmp(name, "shmemtest") == 0) {
-        long shared_handle = funos_shared_create(1);
+        long shared_handle = capax_shared_create(1);
         if (shared_handle < 0) {
             command_error("shmemtest");
             return 1;
         }
-        long shared_address = funos_shared_map(shared_handle);
+        long shared_address = capax_shared_map(shared_handle);
         if (shared_address < 0) {
-            funos_release(shared_handle);
+            capax_release(shared_handle);
             command_error("shmemtest");
             return 1;
         }
@@ -180,21 +180,21 @@ static int run_builtin(const char *name, const char *arguments) {
         pid_t child = fork();
         if (child == 0) {
             shared[0] = 0x2222UL;
-            write(1, "funos-shmem: child wrote\n", 26);
+            write(1, "capax-shmem: child wrote\n", 26);
             _exit(7);
         }
         if (child < 0) {
-            funos_release(shared_handle);
+            capax_release(shared_handle);
             command_error("shmemtest");
             return 1;
         }
         int status = 0;
         pid_t waited = waitpid(child, &status, 0);
         int shared_ok = shared[0] == 0x2222UL;
-        funos_release(shared_handle);
+        capax_release(shared_handle);
         if (waited == child && shared_ok && WIFEXITED(status) &&
             WEXITSTATUS(status) == 7) {
-            write(1, "funos-shmem: shared-ok\n", 24);
+            write(1, "capax-shmem: shared-ok\n", 24);
             return 0;
         }
         command_error("shmemtest");
@@ -214,7 +214,7 @@ static int run_builtin(const char *name, const char *arguments) {
         int status = 0;
         pid_t waited = waitpid(child, &status, 0);
         if (waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-            write(1, "funos-exec: ok\n", 15);
+            write(1, "capax-exec: ok\n", 15);
             return 0;
         }
         command_error("exectest");
@@ -246,7 +246,7 @@ static int run_builtin(const char *name, const char *arguments) {
                     _exit(8);
                 }
             }
-            write(1, "funos-fork: child marker=456\n", 29);
+            write(1, "capax-fork: child marker=456\n", 29);
             _exit(7);
         }
         if (child < 0 || self <= 0) {
@@ -271,9 +271,9 @@ static int run_builtin(const char *name, const char *arguments) {
         if (marker == 123 && waited == child && self != child && cwd_isolated &&
             fork_memory_probe == 0x11111111UL &&
             WIFEXITED(status) && WEXITSTATUS(status) == 7) {
-            write(1, "funos-fork: parent marker=123 status=7\n", 39);
-            write(1, "funos-fork: cwd-ok\n", 18);
-            write(1, "funos-fork: memory-ok\n", 23);
+            write(1, "capax-fork: parent marker=123 status=7\n", 39);
+            write(1, "capax-fork: cwd-ok\n", 18);
+            write(1, "capax-fork: memory-ok\n", 23);
             return 0;
         }
         command_error("forktest");
@@ -291,11 +291,11 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "funos-sh builtins: help cd run shmemtest forktest exectest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
-    print_text("funos-sh: ready\n");
+        "capax-sh builtins: help cd run shmemtest forktest exectest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
+    print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {
-        print_text("funos-sh> ");
+        print_text("capax-sh> ");
         ssize_t length = read(0, line, sizeof(line) - 1);
         if (length <= 0) {
             return 1;

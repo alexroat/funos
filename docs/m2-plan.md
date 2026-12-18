@@ -37,7 +37,7 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   builders, supervisor direct map, section permissions, NX/XN, MMU enable for
   x86_64, x86_32 (PAE+NX), arm64, arm32. Boot-time self-check verifies all
   kernel leaf permissions and the direct-map policy; all four targets print
-  `funos: mmu=wx`. Mapping policy is recorded in ADR-0010.
+  `capax: mmu=wx`. Mapping policy is recorded in ADR-0010.
 - **C. Address spaces and user mode (complete 2026-12-16):** per-process roots,
   user mappings, guard pages, ELF or embedded test payload, user/kernel
   transition and a minimal syscall ABI. First isolation/fault test. ADR-0011
@@ -48,7 +48,7 @@ mappings and ARM MMU-off execution must no longer be the normal model.
   halt after exit/fault; scheduler-driven task termination remains E work.
 - **D. Threads, scheduler, timer (complete 2026-12-16):** kernel thread objects,
   trap-frame context switching, per-CPU-shaped run queues/timer state, priority
-  + round-robin, idle, and timer IRQ on all four targets. `funos-kernel-core::sched`
+  + round-robin, idle, and timer IRQ on all four targets. `capax-kernel-core::sched`
   is complete and host-tested; x86 uses PIT/PIC and ARM uses GICv2 plus the
   generic physical timer. Kernel threads are smoke-tested; user-task scheduling
   and fault-to-task-exit move to E.

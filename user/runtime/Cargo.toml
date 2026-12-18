@@ -1,11 +1,11 @@
 [workspace]
 
 [package]
-name = "funos-runtime"
+name = "capax-runtime"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
 [lib]
-name = "funos_runtime"
+name = "capax_runtime"
 path = "src/lib.rs"

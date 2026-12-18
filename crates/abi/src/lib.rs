@@ -1,4 +1,4 @@
-//! Architecture-independent funos ABI types.
+//! Architecture-independent capax ABI types.
 //!
 //! The crate defines normalized boot information, the M2 user virtual-layout
 //! and syscall scaffolding, and the native M3 handle/rights/error ABI. IPC

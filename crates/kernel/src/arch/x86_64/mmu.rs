@@ -16,14 +16,14 @@ use core::arch::asm;
 use core::arch::x86_64::__cpuid;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use funos_kernel_core::alloc::PAGE_SIZE;
+use capax_kernel_core::alloc::PAGE_SIZE;
 
 #[cfg(feature = "user-smoke")]
-use funos_abi::{
+use capax_abi::{
     user_device_page_64, user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64,
 };
 #[cfg(feature = "task-smoke")]
-use funos_abi::{
+use capax_abi::{
     USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DEVICE_STRIDE_PAGES, USER_DMA_BASE_64,
     USER_DMA_PAGES_MAX, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX, USER_SURFACE_BASE_64,
     USER_SURFACE_PAGES_MAX,
@@ -341,7 +341,7 @@ pub fn enable_kernel_wx() {
         asm!("mov cr3, {0}", in(reg) pml4, options(nostack, preserves_flags));
     }
 
-    crate::console::print(format_args!("funos: mmu=wx\n"));
+    crate::console::print(format_args!("capax: mmu=wx\n"));
 }
 
 /// A private user address space. The root includes the supervisor kernel

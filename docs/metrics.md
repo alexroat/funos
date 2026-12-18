@@ -1,4 +1,4 @@
-# funos metrics
+# capax metrics
 
 This file stores the current measured baseline. M2.2 numbers are still
 bootstrap measurements (kernel entry to serial `boot OK`, including frame
@@ -17,7 +17,7 @@ Environment:
 - Serial console output; QEMU started by `tools/qemu.py` with the target
   machine/CPU listed in that file.
 - Command: `make metrics`. Five fresh QEMU boots per target; the reported boot
-  value is the median from QEMU launch until the serial line `funos: boot OK`
+  value is the median from QEMU launch until the serial line `capax: boot OK`
   is observed. It includes QEMU process startup and TCG warm-up, and is not a
   hardware measurement.
 
@@ -55,8 +55,8 @@ timing is reported and compared manually against this baseline.
 
 The smoke assertions cover, for each target: architecture/protocol marker,
 `memory_regions` > 0, `usable_bytes` > 0, DTB address for ARM, a positive
-physical-frame count (`frames free`), `funos: mmu=wx`, and the final
-`funos: boot OK` marker. Missing markers or a QEMU timeout exits non-zero; the
+physical-frame count (`frames free`), `capax: mmu=wx`, and the final
+`capax: boot OK` marker. Missing markers or a QEMU timeout exits non-zero; the
 failure path is checked by `make runner-self-test`.
 
 ## M2.3 user-mode smoke evidence (all four targets, 2026-12-16)
@@ -70,13 +70,13 @@ is made yet.
 
 Observed markers (QEMU/TCG, one vCPU):
 
-- `make user-smoke`: on all four targets, `funos: user guards=ok`,
-  `funos-user: hello`, `funos: user exit code=42`. This exercises the `write`
+- `make user-smoke`: on all four targets, `capax: user guards=ok`,
+  `capax-user: hello`, `capax: user exit code=42`. This exercises the `write`
   and `exit` syscalls and a validated copy from a user RX page.
-- `make user-fault-smoke`: on all four targets, `funos-user: about to fault`,
+- `make user-fault-smoke`: on all four targets, `capax-user: about to fault`,
   then a kernel-reported user fault at the read-only user code page (x86 #PF,
-  ARM data abort), `funos: user write-protection fault`, and
-  `funos: user fault handled`.
+  ARM data abort), `capax: user write-protection fault`, and
+  `capax: user fault handled`.
 - On 32-bit targets (x86_32 and arm32) the kernel direct map stops below 3 GiB
   and physical frames in 3-4 GiB are reserved for user mappings. The QEMU
   128 MiB configurations have no RAM there, so the normal frame counts and boot
@@ -103,8 +103,8 @@ through a GICv2 PPI at 100 Hz.
 
 Observed markers (QEMU/TCG, one vCPU):
 
-- `make sched-smoke`: `funos: sched starting`, `funos: sched worker=2`,
-  `funos: sched preempt ok`, and `funos: sched idle ticks=N` with N>0 on all
+- `make sched-smoke`: `capax: sched starting`, `capax: sched worker=2`,
+  `capax: sched preempt ok`, and `capax: sched idle ticks=N` with N>0 on all
   four targets. The idle marker proves the two worker threads were both
   scheduled; worker one spins until worker two has run, so the sequence cannot
   be produced by a cooperative yield alone.
@@ -117,15 +117,15 @@ Observed markers (QEMU/TCG, one vCPU):
 
 ## M2.5 user-task termination evidence (all four targets, 2026-12-16)
 
-- `make task-smoke`: on all four targets, `funos: task starting`,
-  `funos-user: hello`, `funos: task exit code=42`, and `funos: task idle
+- `make task-smoke`: on all four targets, `capax: task starting`,
+  `capax-user: hello`, `capax: task exit code=42`, and `capax: task idle
   ticks=N`. The exit path immediately marks the user task dead and selects the
   idle kernel thread; a timer tick is not required. Images are 37,732 bytes
   (x86_32), 38,296 bytes (x86_64), 110,916 bytes (arm32), and 111,088 bytes
   (arm64).
 - `make task-fault-smoke`: the user payload writes to its read-only code page;
   the kernel reports the data abort and write-protection fault, then
-  `funos: task fault terminated` and `funos: task idle ticks=N`. The kernel
+  `capax: task fault terminated` and `capax: task idle ticks=N`. The kernel
   continues after the fault; images are 37,732 bytes (x86_32), 38,296 bytes
   (x86_64), 110,916 bytes (arm32), and 111,088 bytes (arm64).
 - `task-smoke` does not claim timer preemption: its payload can exit or fault
@@ -166,8 +166,8 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M2.5 user-mode timer preemption evidence (all four targets, 2026-12-16)
 
 - `make task-timer-smoke` creates a long-loop user task and a same-priority
-  kernel worker. The ordered marker check requires `funos: timer worker` to
-  appear before `funos: task exit code=42`, then `funos: task idle` with a
+  kernel worker. The ordered marker check requires `capax: timer worker` to
+  appear before `capax: task exit code=42`, then `capax: task idle` with a
   non-zero tick count.
 - Independent runs observed 21/24/1/10 idle ticks on x86_32/x86_64/arm32/arm64.
   On arm32 the IRQ entry saves the USR SP/LR bank and the restore path selects
@@ -301,7 +301,7 @@ Observed markers (QEMU/TCG, one vCPU):
   queue bounds, badges, receiver/sender wakeup, notification coalescing, and
   non-scheduler signal bits.
 - Kernel task-smoke images now print and require both
-  `funos: capability self-test ok` and `funos: ipc self-test ok`. The self-test
+  `capax: capability self-test ok` and `capax: ipc self-test ok`. The self-test
   creates a process, endpoint capability, sends/receives a tagged message,
   checks badge equality, exercises notification signal/take/WouldBlock, revokes
   both object capabilities, and destroys the process on all four targets.
@@ -323,12 +323,12 @@ Observed markers (QEMU/TCG, one vCPU):
   consuming queue state.
 - The arm64 `task-ipc-smoke` image exits EL0 through the real syscall path:
   endpoint create/send/receive, notification create/signal/wait, capability
-  revokes, `funos-user: ipc ok`, exit code 42, then idle scheduling. The task
+  revokes, `capax-user: ipc ok`, exit code 42, then idle scheduling. The task
   also runs the kernel capability and IPC self-tests.
 - Task-ipc image: arm64 152,048 bytes. The new target is arm64-only by design;
   the other targets still compile the syscall/copy code.
 - `make ci`: exit 0 in 62 s (incremental full run), 81 host tests, all target
-  smokes plus the arm64 `task-ipc-smoke` with `funos-user: ipc ok`. The warning
+  smokes plus the arm64 `task-ipc-smoke` with `capax-user: ipc ok`. The warning
   cleanup gates copy-to-user helpers under `task-smoke` so user-smoke-only
   images stay warning-free.
 - Still deferred: blocking waits, shared-memory mapping, reply ordering, and
@@ -344,12 +344,12 @@ Observed markers (QEMU/TCG, one vCPU):
   image is 156,144 bytes.
 - QEMU arm64 `init-smoke`: initrd is delivered through a generated DTB and
   QEMU loader; the kernel reports module length, maps the ELF with W^X, starts
-  the init process, and receives `funos-init: hello` with exit code 42.
+  the init process, and receives `capax-init: hello` with exit code 42.
 - The arm64 boot stack was increased to 128 KiB in BSS after the loader exposed
   an overrun at the original 32 KiB size.
 - `make ci`: exit 0 in 80 s (incremental full run), 83 host tests, all target
   builds/smokes plus arm64 `task-ipc-smoke` and `init-smoke`; init logs
-  `funos: init starting` and `funos-init: hello`.
+  `capax: init starting` and `capax-init: hello`.
 - Not yet claimed: spawn/exec/wait, init capabilities/console service, process
   and address-space teardown, x86_64/arm32/x86_32 initrd, and blocking/shared
   memory IPC.
@@ -358,14 +358,14 @@ Observed markers (QEMU/TCG, one vCPU):
 
 - Host tests remain 21 ABI + 62 kernel-core (83 total); the new verification is
   an architecture/VM kernel self-test.
-- `funos: vm self-test ok` runs on x86_32, x86_64, arm32, and arm64 task-smoke
+- `capax: vm self-test ok` runs on x86_32, x86_64, arm32, and arm64 task-smoke
   images: each creates a private user address space, maps one user page,
   destroys the tree, and requires the free-frame count to return to baseline.
 - The timer reaper now releases user address spaces after switching away from a
   dead user thread; the M2 multi-task/guard/stress suites continue to pass.
 - `make ci`: exit 0 in 57 s (incremental full run), 83 host tests, all target
   smokes plus arm64 `task-ipc-smoke` and `init-smoke`; every task-smoke image
-  printed `funos: vm self-test ok`.
+  printed `capax: vm self-test ok`.
 - Address-space teardown is private-root only; shared address spaces and
   process-table ownership remain M3.3b2.
 
@@ -375,9 +375,9 @@ Observed markers (QEMU/TCG, one vCPU):
   parsing/find/bounds and process exit status.
 - User images: init 8,608 bytes, child 8,496 bytes, initrd archive 17,168 bytes
   with `init` and `child`; kernel init-smoke image 160,240 bytes.
-- QEMU arm64 init transcript: `funos-init: hello`, spawn, `funos-child: hello`,
+- QEMU arm64 init transcript: `capax-init: hello`, spawn, `capax-child: hello`,
   child exit code 7, init exit code 42. The kernel also prints
-  `funos: process self-test ok` after its process-object wait/revoke checks.
+  `capax: process self-test ok` after its process-object wait/revoke checks.
 - Address spaces remain thread-owned; per-process address-space ownership and
   exec are M3.3b2b. Wait is nonblocking (`WouldBlock`) and the init test polls.
 - `make ci`: exit 0 in 91 s (incremental full run), 87 host tests, all target
@@ -392,9 +392,9 @@ Observed markers (QEMU/TCG, one vCPU):
   shell 8,640 bytes; initrd archive 34,416 bytes with four named entries;
   kernel init-smoke image 160,240 bytes.
 - `make init-smoke` boots init -> console service -> shell and observes
-  `funos-init: spawned child`, `funos-child: hello`, child exit 7,
-  `funos-init: services started`, `funos-console: ready`,
-  `funos-shell: ready`, and the `funos> ` prompt.
+  `capax-init: spawned child`, `capax-child: hello`, child exit 7,
+  `capax-init: services started`, `capax-console: ready`,
+  `capax-shell: ready`, and the `capax> ` prompt.
 - `make shell-smoke` drives serial input via QEMU: help with a DEL correction,
   echo, `run child` (exit 7), and exit (shell exit 42, init exit 0). Service
   ordering is deterministic through the console endpoint FIFO; direct kernel
@@ -411,7 +411,7 @@ Observed markers (QEMU/TCG, one vCPU):
   arm64 process/exec integration.
 - Shell image 8,664 bytes, initrd 34,440 bytes, init-smoke kernel 160,240 bytes.
 - `make exec-smoke` sends `exec child` at the shell prompt. The process keeps
-  its console capabilities, the child image prints `funos-child: hello` through
+  its console capabilities, the child image prints `capax-child: hello` through
   the console service, exits 7, the init supervisor observes `shell exit=7`,
   and init exits 0.
 - Old address-space teardown is performed after TTBR0 switch; failure paths
@@ -427,9 +427,9 @@ Observed markers (QEMU/TCG, one vCPU):
   coverage and a capability bootstrap-generation reset test.
 - Images: shared child 4,392 bytes; initrd 38,920 bytes with five entries;
   init-smoke kernel 164,336 bytes.
-- Kernel self-test: `funos: shared-memory self-test ok` (create/revoke one-page
+- Kernel self-test: `capax: shared-memory self-test ok` (create/revoke one-page
   object returns the free-frame count to baseline).
-- Init transcript: `funos-init: shared memory ok` after spawning the `shared`
+- Init transcript: `capax-init: shared memory ok` after spawning the `shared`
   child with one SharedMemory capability; the child maps and writes the magic,
   exits 7, and init verifies it. Teardown runs while the parent still maps the
   page.
@@ -447,7 +447,7 @@ Observed markers (QEMU/TCG, one vCPU):
   exercised by user waits.
 - Images: notifier child 4,352 bytes; initrd 43,376 bytes with six entries;
   init-smoke kernel 164,336 bytes.
-- `make init-smoke` logs `funos-init: notification wait ok` after init blocks
+- `make init-smoke` logs `capax-init: notification wait ok` after init blocks
   in notification wait while the notifier child signals bits 0b101 and exits 7.
 - `make shell-smoke`/`make exec-smoke` pass with blocking endpoint send/recv and
   blocking process wait. Console service remains nonblocking on endpoints to
@@ -463,7 +463,7 @@ Observed markers (QEMU/TCG, one vCPU):
 - Host tests: 23 ABI + 67 kernel-core (90 total). Added bounded CPU-list and
   CPU-start-method BootInfo coverage.
 - `make smp-smoke` boots x86_32, x86_64, arm32, and arm64 with QEMU `-smp 2`
-  and `-smp 4`; each run prints `funos: cpus=2/4`, the matching `start=apic`
+  and `-smp 4`; each run prints `capax: cpus=2/4`, the matching `start=apic`
   or `start=psci`, and CPU hardware ids.
 - FDT path: QEMU virt DTB has `/cpus` with `cpu@0`/`cpu@1`, `reg`, and
   `enable-method = "psci"`. The custom arm64 DTB now emits CPU nodes for initrd
@@ -481,7 +481,7 @@ Observed markers (QEMU/TCG, one vCPU):
 - Images: arm64 normal kernel 102,896 bytes and init-smoke kernel 168,432 bytes;
   four secondary stacks add 64 KiB of BSS.
 - `make ap-smoke` boots arm64 with `-smp 2` and `-smp 4`; CPU1..3 print
-  `funos: cpu N online`, and the boot CPU prints `funos: smp online=2/4 boot=0`.
+  `capax: cpu N online`, and the boot CPU prints `capax: smp online=2/4 boot=0`.
 - `make ap-init-smoke` runs initrd + shared memory + notification + console +
   shell with two vCPUs while CPU1 is online.
 - Non-arm64 targets still report `smp online=1` with `-smp 2/4`; their AP
@@ -493,8 +493,8 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M3.5c1 per-CPU timer evidence (2026-12-17)
 
 - Host tests remain 23 ABI + 67 kernel-core (90 total).
-- `make ap-smoke` with two vCPUs requires CPU1 `funos: cpu 1 timer ok` and
-  `funos: smp ap_timers=1`; with four vCPUs it requires CPU3 `timer ok` and
+- `make ap-smoke` with two vCPUs requires CPU1 `capax: cpu 1 timer ok` and
+  `capax: smp ap_timers=1`; with four vCPUs it requires CPU3 `timer ok` and
   `ap_timers=3`.
 - `make ap-init-smoke` runs initrd/shared-memory/notification/console/shell with
   two vCPUs while CPU1 is taking timer interrupts.
@@ -512,8 +512,8 @@ Observed markers (QEMU/TCG, one vCPU):
   independent per-CPU currents, owner-CPU wakeups, per-CPU round-robin queues,
   and reclamation excluding current/idle across all CPUs.
 - `make smp-sched-smoke` boots arm64 with `-smp 2` and `-smp 4`; workers pinned
-  to CPU1..N print `funos: cpu N sched worker` and the CPU0 waiter prints
-  `funos: smp sched ok`.
+  to CPU1..N print `capax: cpu N sched worker` and the CPU0 waiter prints
+  `capax: smp sched ok`.
 - `make ap-init-smoke` still passes with APs scheduling idle threads while the
   boot CPU runs init/shared-memory/notification/shell.
 - Locking remains transitional: one global `IrqLock<SmpScheduler>` protects the
@@ -524,8 +524,8 @@ Observed markers (QEMU/TCG, one vCPU):
 
 ## M3.5c3 reschedule IPI evidence (2026-12-17)
 
-- `make smp-sched-smoke` with two vCPUs requires exactly `funos: smp ipi=1`;
-  with four vCPUs it requires `funos: smp ipi=3`, one handled SGI per remotely
+- `make smp-sched-smoke` with two vCPUs requires exactly `capax: smp ipi=1`;
+  with four vCPUs it requires `capax: smp ipi=3`, one handled SGI per remotely
   created AP worker.
 - Remote thread creation and wake call `kick_cpu`; the target CPU handles the
   SGI and reschedules without advancing its timer tick.
@@ -537,7 +537,7 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M3.5d1 x86_64 AP bring-up evidence (2026-12-17)
 
 - `make ap-smoke` boots x86_64 with `-smp 2` and `-smp 4`; CPU1..3 print
-  `funos: cpu N online` and the boot CPU prints `funos: smp online=2/4`.
+  `capax: cpu N online` and the boot CPU prints `capax: smp online=2/4`.
 - The x86_64 PIT/PIC scheduler smokes still pass with the local APIC enabled
   and APs online. Host tests remain 94 (23 ABI + 71 kernel-core).
 - x86_64 APs currently park in `cli; hlt`: no local timer, IDT/TSS, IPI, or
@@ -547,8 +547,8 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M3.5d2 x86_64 per-CPU timer/scheduler evidence (2026-12-17)
 
 - `make smp-sched-smoke` now covers x86_64 as well as arm64. With 2 vCPUs it
-  requires pinned AP workers and `funos: smp ipi=1`; with 4 vCPUs it requires
-  `funos: smp ipi=3` and workers on CPU1..3.
+  requires pinned AP workers and `capax: smp ipi=1`; with 4 vCPUs it requires
+  `capax: smp ipi=3` and workers on CPU1..3.
 - x86_64 APs run a 100 Hz QEMU LAPIC timer and per-CPU scheduler idle threads;
   BSP PIT scheduling continues to pass.
 - Host tests remain 94 (23 ABI + 71 kernel-core).
@@ -570,7 +570,7 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M3.5e2 32-bit per-CPU scheduler evidence (2026-12-17)
 
 - `make smp-sched-smoke` now covers all four targets with 2 and 4 vCPUs and
-  exact `funos: smp ipi=1/3` markers.
+  exact `capax: smp ipi=1/3` markers.
 - x86_32 APs run LAPIC timers and ICR IPIs through the LAPIC fixmap.
 - arm32 APs run GIC generic timers and SGI IPIs; timer-ok announcement is made
   by the AP idle thread, not from the timer IRQ.
@@ -623,7 +623,7 @@ Observed markers (QEMU/TCG, one vCPU):
 
 - `make smp-user-smoke`: all four targets, 2/4 vCPUs; one user thread per
   online CPU, each with its own process/address space. Required N
-  `funos-user: hello` and N `funos: task exit code=42` markers.
+  `capax-user: hello` and N `capax: task exit code=42` markers.
 - x86_32: 9-entry GDT with four TSS descriptors; x86_64: 13-entry GDT with
   four 16-byte TSS descriptors and per-CPU double-fault stacks. Both load the
   per-AP TSS selector with `ltr`.
@@ -648,7 +648,7 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make smp-ipc-smoke`: arm64, x86_64, x86_32, arm32, 2/4 vCPUs.
 - CPU0 user thread blocks on a real notification; CPU1 kernel worker waits for
   `Blocked`, signals, and the reschedule IPI wakes CPU0. Required sequence:
-  signal cpu=1 -> `funos-user: smp ipc ok` -> exit 42.
+  signal cpu=1 -> `capax-user: smp ipc ok` -> exit 42.
 - arm32 SVC now saves/restores the full scheduler TrapFrame, including USR
   SP/LR; blocking passes the full frame to `block_current`.
 - `make ci`: exit 0 in 39 s, 95 host tests, no warnings.
@@ -662,7 +662,7 @@ Observed markers (QEMU/TCG, one vCPU):
   to acknowledge and match the kernel root.
 - Every round also posted a reschedule IPI to an AP; AP workers remained
   runnable under timer preemption so IPI handling executed under load.
-- Required marker: `funos: smp irq tlb stress ok rounds=64 cpus=N ipi=M` with
+- Required marker: `capax: smp irq tlb stress ok rounds=64 cpus=N ipi=M` with
   M > 0. Observed IPI counts vary with timing (e.g. 65/67 on arm64).
 - `make ci`: exit 0 in 89 s, 95 host tests, no warnings.
 - Limits: single TLB initiator; multi-initiator polling path not stressed.
@@ -746,7 +746,7 @@ Observed markers (QEMU/TCG, one vCPU):
 - arm32 and arm64 boot summaries report 32 `virtio,mmio` transports; the first
   descriptor is `base=0xa000000 len=0x200 irq=48` (GIC INTID).
 - arm64 init, shell, exec, SMP-exec, and AP-init tests pass with QEMU's real DTB
-  and the `funos.initrd` bootarg handoff.
+  and the `capax.initrd` bootarg handoff.
 - Scope limit: discovery only; no device capability, MMIO mapping, IRQ
   delivery, DMA, or VirtIO driver yet. See ADR-0047 and `docs/m4a-plan.md`.
 
@@ -754,8 +754,8 @@ Observed markers (QEMU/TCG, one vCPU):
 
 - `make ci`: exit 0 in 143 s, 0 warnings, 103 host tests (24 ABI + 79
   kernel-core), all four kernel builds, and the full smoke/SMP matrix.
-- Kernel self-test (`funos: capability-transfer self-test ok`) and user init
-  self-test (`funos-init: capability transfer ok`) run on all four targets;
+- Kernel self-test (`capax: capability-transfer self-test ok`) and user init
+  self-test (`capax-init: capability transfer ok`) run on all four targets;
   init, shell, exec, and AP-init smokes require the user marker.
 - Host tests cover one-capability queue metadata, normal-receive refusal,
   `CapabilitySpace::take`, and the transfer whitelist; the kernel self-test
@@ -772,7 +772,7 @@ Observed markers (QEMU/TCG, one vCPU):
 - `make ci`: exit 0 in 149 s, 0 warnings, 104 host tests (25 ABI + 79
   kernel-core), all four kernel builds, and the full smoke/SMP matrix.
 - Kernel self-test on all four targets: DeviceDirectory create/count,
-  exclusive claim/reclaim, and claim cleanup (`funos: device self-test ok`).
+  exclusive claim/reclaim, and claim cleanup (`capax: device self-test ok`).
 - arm64 init device manager: enumerates 32 transports, maps each device page,
   reads VirtIO DeviceID, finds GPU (16) and input (18) under
   `tools/qemu.py --visual`; `make m4a-probe-smoke` requires the GPU/input and
@@ -790,7 +790,7 @@ Observed markers (QEMU/TCG, one vCPU):
   (26 ABI + 79 kernel-core), all four kernel builds, and the full smoke/SMP
   matrix.
 - Kernel self-test on all four targets: one-page DMA and four-page surface
-  create/release with frame-count checks (`funos: dma self-test ok`).
+  create/release with frame-count checks (`capax: dma self-test ok`).
 - arm64 init/shell/exec/AP-init and `m4a-probe-smoke` require
   `dma buffer mapping ok` and `surface mapping ok`. The init test maps a
   300-page 640x480x4 surface and writes/reads a page at the end of the
@@ -803,8 +803,8 @@ Observed markers (QEMU/TCG, one vCPU):
 
 - `make ci`: exit 0 in 149 s, 0 warnings, 105 host tests (26 ABI + 79
   kernel-core), all four kernel builds, 124 smoke OK results, 22 aarch64
-  kernel `funos: device irq self-test ok` markers, and 5 user
-  `funos-init: device irq path ok` markers.
+  kernel `capax: device irq self-test ok` markers, and 5 user
+  `capax-init: device irq path ok` markers.
 - Kernel self-test: software injection through the real `handle_spi` path,
   pending wait/ack, and GIC SPI enable/target register readback. The target
   check is skipped on QEMU's uniprocessor GICv2 because its `ITARGETSR`
@@ -818,11 +818,11 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M4a.4 virtio-mmio/display evidence (2026-12-18)
 
 - `make ci`: exit 0 in 31 s (incremental final run), 0 warnings, 105 host tests
-  (26 ABI + 79 kernel-core), all four kernel builds, 125 `funos-smoke: OK`
+  (26 ABI + 79 kernel-core), all four kernel builds, 125 `capax-smoke: OK`
   results.
 - `m4a-display-smoke`: QMP screendump 640x480 verified with four pixels
   (top-left red, top-right green, bottom-left blue, bottom-right white); the
-  display service printed the first live `funos-display: irq ok` from a real
+  display service printed the first live `capax-display: irq ok` from a real
   GIC SPI.
 - Init hands the GPU Device capability to the display service and revokes its
   own GPU capability; init/shell/exec/AP-init tests without a GPU still pass.
@@ -836,10 +836,10 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M4a.5 virtio-input/input evidence (2026-12-18)
 
 - `make ci`: exit 0 in 31 s (incremental final run), 0 warnings, 105 host tests
-  (26 ABI + 79 kernel-core), all four kernel builds, 126 `funos-smoke: OK`
+  (26 ABI + 79 kernel-core), all four kernel builds, 126 `capax-smoke: OK`
   results.
-- `m4a-input-smoke`: QMP `send-key` qcode `a` after `funos-input: ready`;
-  live `funos-input: irq ok`; raw key events `type=1 code=30 value=1` and
+- `m4a-input-smoke`: QMP `send-key` qcode `a` after `capax-input: ready`;
+  live `capax-input: irq ok`; raw key events `type=1 code=30 value=1` and
   `value=0` (Linux KEY_A). The input service forwards `MSG_INPUT_EVENT`
   messages on the init-owned endpoint for M4a.6.
 - Init hands the keyboard Device capability and event endpoint to the input
@@ -854,15 +854,15 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M4a.6 terminal/visual shell evidence (2026-12-18)
 
 - `make ci`: exit 0 in 33 s (incremental final run), 0 warnings, 105 host tests
-  (26 ABI + 79 kernel-core), all four kernel builds, 127 `funos-smoke: OK`
+  (26 ABI + 79 kernel-core), all four kernel builds, 127 `capax-smoke: OK`
   results.
 - `m4a-terminal-smoke`: QMP `keys` types `help` (5 keys), waits for the help
   transcript, then types `echo hi` (8 keys). The terminal transcript contains
-  `funos-terminal: out funos-shell: ready`,
-  `funos-terminal: out funos> help`,
-  `funos-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit`,
-  `funos-terminal: out funos> echo hi`, `funos-terminal: out hi`, and three
-  `funos-terminal: prompt` markers. The QMP screendump is 640x480 with two
+  `capax-terminal: out capax-shell: ready`,
+  `capax-terminal: out capax> help`,
+  `capax-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit`,
+  `capax-terminal: out capax> echo hi`, `capax-terminal: out hi`, and three
+  `capax-terminal: prompt` markers. The QMP screendump is 640x480 with two
   pixel checks (a known `f` glyph pixel and a black background pixel).
 - The framebuffer shows the prompt, `help` output, `echo hi` output, and the
   final prompt with cursor. The transcript and framebuffer are consistent.
@@ -888,17 +888,17 @@ Observed markers (QEMU/TCG, one vCPU):
 ## M4a.7 x86_64 visual-stack evidence (historical, 2026-12-18; polling superseded below)
 
 - `make ci`: exit 0 in 56 s (incremental final run), 0 warnings, 105 host tests
-  (26 ABI + 79 kernel-core), all four kernel builds, 133 `funos-smoke: OK`
+  (26 ABI + 79 kernel-core), all four kernel builds, 133 `capax-smoke: OK`
   results.
 - x86_64 `m4a-terminal-smoke-x86_64`: QMP keys type `help` then `echo hi`;
-  terminal transcript lines, three `funos-terminal: prompt` markers, and a
+  terminal transcript lines, three `capax-terminal: prompt` markers, and a
   640x480 screendump with two pixel checks. The x86_64 framebuffer image is
   pixel-identical to the arm64 terminal image.
 - x86_64 `m4a-display-smoke-x86_64`: GPU-only `virtio-gpu-pci` display service,
   QMP 640x480 screendump with four quadrant pixel checks, 2-pixel terminal
   checks on the other path; no VGA fallback (runner passes `-vga none`).
 - x86_64 `m4a-input-smoke-x86_64`: input service polling, QMP `send-key` qcode
-  `a`, raw KEY_A code 30 down/up, and `funos-input: poll ok`.
+  `a`, raw KEY_A code 30 down/up, and `capax-input: poll ok`.
 - x86_64 `init-smoke-x86_64` and `shell-smoke-x86_64`: initrd init, shared/
   notification/capability-transfer/DMA/surface/device probe, serial console
   and native shell.
@@ -915,15 +915,15 @@ Observed markers (QEMU/TCG, one vCPU):
 
 - `make ci`: exit 0 in 178 s (full rebuild after the kernel import change),
   0 warnings, 105 host tests (26 ABI + 79 kernel-core), four kernel builds,
-  136 `funos-smoke: OK` results.
+  136 `capax-smoke: OK` results.
 - x86_64 virtio-pci normal completion uses PCI INTx via the 8259 PIC, not
   polling. x86_64 display/input report `irq ok`; init reports
-  `funos-init: device irq path ok`. QMP display (4-pixel), input, terminal
+  `capax-init: device irq path ok`. QMP display (4-pixel), input, terminal
   (Shifted transcript + 640x480 screendump), and scrollback targets pass. The
   GPU/input INTx line is shared; display/input tolerate spurious wakes.
 - Separate device managing: arm64 and x86_64 init-smoke assert
-  `funos-init: device manager started` and `funos-dmanager: ready` before
-  `funos-init: device probe done`. The manager owns the DeviceDirectory and
+  `capax-init: device manager started` and `capax-dmanager: ready` before
+  `capax-init: device probe done`. The manager owns the DeviceDirectory and
   exclusive claims; init retains mapping/probe policy.
 - Terminal scrollback: arm64 and x86_64 `m4a-terminal-scrollback-smoke` each
   fill more than one screen with repeated `help` output, then QMP PageUp/PageDown
@@ -932,7 +932,7 @@ Observed markers (QEMU/TCG, one vCPU):
   types `echo Hello, World!` and verifies the transcript line; both
   architectures pass.
 - x86_64 exec: `exec-smoke-x86_64` replaces the shell image with the child,
-  prints `funos-child: hello`, shell exit=7, and task exit codes 7/0.
+  prints `capax-child: hello`, shell exit=7, and task exit codes 7/0.
 - Limits: no MSI-X/IOAPIC, one-shot (not restartable) manager, eight-screen
   history, no mouse/compositor/Unicode/multi-terminal, and some SMP/AP smokes
   remain arm64-only. M4a remains accepted (ADR-0057).
@@ -941,9 +941,9 @@ Observed markers (QEMU/TCG, one vCPU):
 
 - `make ci`: exit 0 in 169.5 s (full rebuild after H3 platform changes),
   0 warnings, 105 host tests, four baseline kernel builds plus arm32 H3, 137
-  `funos-smoke: OK` results.
+  `capax-smoke: OK` results.
 - `h3-smoke`: QEMU 9.2.1 `-M orangepi-pc -cpu cortex-a7 -m 1G`, H3 UART0
-  serial output, `funos: boot OK`, `funos: mmu=wx`, synthetic BootInfo
+  serial output, `capax: boot OK`, `capax: mmu=wx`, synthetic BootInfo
   `memory_regions=2 usable_bytes=1071644672`, `cpus=1 start=unknown`,
   `smp online=1 boot=0`. The CI run booted in about 146 ms.
 - The H3 target uses the Allwinner UART0 at 0x01c28000, GICD 0x01c81000,
@@ -952,7 +952,7 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: no H3 DTB/initrd, arm32 user-mode init/shell, SD/storage/filesystem,
   display/framebuffer, USB/input, EMAC/network, audio, H3 SMP, or physical
   Orange Pi PC/One validation. QEMU H3 device models are present but unused by
-  funos drivers.
+  capax drivers.
 
 ## M4b.1 virtio-blk block-service probe evidence (2026-12-18)
 
@@ -961,28 +961,28 @@ Observed markers (QEMU/TCG, one vCPU):
   service. The service prints `virtio mmio ok`, `queue ok`,
   `capacity 2048` sectors and `ready`.
 - `make ci`: exit 0 in 51.2 s (incremental), 0 warnings, 105 host tests, 138
-  `funos-smoke: OK` results including `m4b-block-smoke-arm64`.
+  `capax-smoke: OK` results including `m4b-block-smoke-arm64`.
 - Limits: capacity read only; no block request/response I/O, no filesystem, no
   persistent files or shell file commands; block service arm64-only.
 - Target note: current board target is Orange Pi Zero 3 / H618 64-bit
   (ADR-0063); QEMU arm64 virt is the pre-hardware path because QEMU has no H618
   model. H3 QEMU is an arm32 board-like test.
 
-## M4b.2 persistent FUNOFS and graphical shell evidence (2026-12-18)
+## M4b.2 persistent CAPAXFS and graphical shell evidence (2026-12-18)
 
 - QEMU arm64 `virt` with virtio-gpu/input and a 1 MiB virtio-blk raw disk: the
   graphical terminal shell is driven by QMP with `save hello world`, `cat
-  hello`, `ls` and `echo done`. The run produces `funos-fs: mounted`,
-  `funos-fs: ready`, shell output `saved`, `world`, `hello`, and a 640x480
+  hello`, `ls` and `echo done`. The run produces `capax-fs: mounted`,
+  `capax-fs: ready`, shell output `saved`, `world`, `hello`, and a 640x480
   screendump at `out/arm64/fs-terminal.ppm`.
 - A second QEMU boot with the same disk image runs `cat hello` and `ls` and
   verifies the file survived. Host-side checks assert sector 0 starts with
-  `FUNOFS01` and sector 1 starts with `world\n`.
+  `CAPAXFS1` and sector 1 starts with `world\n`.
 - `make m4b-block-smoke` also verifies the direct block-service write/read
   self-test (sector 2047) from the host.
 - Final `make ci`: exit 0 in 231.1 s (full rebuild), 0 warnings, 105 host tests
   (26 ABI + 79 kernel-core), 140 smoke OK results.
-- Limits: FUNOFS is a flat 16x512-byte demo filesystem without directories,
+- Limits: CAPAXFS is a flat 16x512-byte demo filesystem without directories,
   permissions, free-sector allocation, concurrency, fsck or journaling; the
   shell is an 80x30 graphical terminal, not a desktop environment; block and
   filesystem services are arm64 QEMU virt only; network, audio and H618 physical
@@ -993,11 +993,11 @@ Observed markers (QEMU/TCG, one vCPU):
 
 ## M4c.1 virtio-net ARP/ICMP evidence (2026-12-18)
 
-- QEMU arm64 `virt` with user-mode networking (`-netdev user,id=funosnet
-  -device virtio-net-device,netdev=funosnet`): the init-spawned `net` service
+- QEMU arm64 `virt` with user-mode networking (`-netdev user,id=capaxnet
+  -device virtio-net-device,netdev=capaxnet`): the init-spawned `net` service
   reads MAC `52:54:00:12:34:56`, configures RX/TX queues, receives an ARP reply
   from gateway MAC `52:55:0a:00:02:02`, and completes an ICMP echo request/reply
-  (`funos-net: arp ok`, `funos-net: icmp ok`, `funos-net: io ok`).
+  (`capax-net: arp ok`, `capax-net: icmp ok`, `capax-net: io ok`).
 - `make m4c-net-smoke` passes. Final `make ci`: exit 0 in 58.8 s (incremental),
   0 warnings, 105 host tests, 141 smoke OK results including the new net smoke.
 - Limits: self-test only, no network API consumer, DHCP, DNS, UDP, TCP, HTTP,
@@ -1011,7 +1011,7 @@ Observed markers (QEMU/TCG, one vCPU):
 - QEMU arm64 `virt` with a `wav` audio backend: init-spawned audio service
   reads `streams 2`, configures stream 0 S16/48000 stereo (16384-byte buffer,
   4096-byte periods), queues sixteen 440 Hz periods on TX and checks all
-  control responses; `funos-audio: tone ok`, `stop ok`, `release ok`, `ready`.
+  control responses; `capax-audio: tone ok`, `stop ok`, `release ok`, `ready`.
   Host check reads the WAV: stereo/16-bit, 15,052 frames, sample range +/-8000.
   Captured sample: `docs/audio/audio-tone.wav`.
 - `make m4c-audio-smoke` passes. `make m4c-audio-demo` uses coreaudio by default

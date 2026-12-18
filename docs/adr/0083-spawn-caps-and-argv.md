@@ -35,19 +35,19 @@ Add a generic process-startup mechanism, not POSIX policy:
   `main(argc, argv)`. Existing `main(void)` programs remain ABI-compatible.
   Without `cap4` (native-shell `run`), argc is zero and argv is null.
 - The C shell's `run <image> [args...]` now tokenizes arguments (whitespace,
-  no quoting yet), creates the argv endpoint, uses `funos_spawn_caps` and
+  no quoting yet), creates the argv endpoint, uses `capax_spawn_caps` and
   releases both the process and argv handles after wait.
 - `user/posix/examples/echoargs.c` demonstrates `main(argc, argv)` and is
   included in the initrds. To fit the H618 256 KiB initrd, C images now use
   `targets/arm64-user-c.ld` (RX text+rodata, RW data/bss without unnecessary
-  padding) and `funos-cc` links with `--strip-all`; each C ELF is about 12.6 KB.
+  padding) and `capax-cc` links with `--strip-all`; each C ELF is about 12.6 KB.
   The full initrd is 248,520 bytes.
 
 ## Evidence
 
 - C shell smoke: `run sh`, builtins, `run hello`, then
   `run echoargs one two` prints
-  `funos-args: 3 echoargs one two` and exits 0; all existing C hello/cfile/
+  `capax-args: 3 echoargs one two` and exits 0; all existing C hello/cfile/
   stdin/dir, shell/desktop, FS and H618 checks remain green.
 - Full rebuild CI after the kernel ABI change: exit 0 in 209.48 s, 0 warnings,
   105 host tests, 149 smoke OK. The follow-up incremental CI result is recorded

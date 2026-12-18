@@ -1,5 +1,5 @@
-#ifndef FUNOS_SYS_WAIT_H
-#define FUNOS_SYS_WAIT_H
+#ifndef CAPAX_SYS_WAIT_H
+#define CAPAX_SYS_WAIT_H
 
 #include <unistd.h>
 

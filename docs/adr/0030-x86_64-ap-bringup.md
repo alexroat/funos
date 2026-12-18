@@ -28,7 +28,7 @@ real-mode trampoline that enters long mode and then reaches the W^X kernel.
    ExtINT so the legacy PIC/PIT path keeps working, and sends a broadcast INIT
    then two broadcast SIPIs using the all-excluding-self shorthand. A short
    port-0x80 delay separates INIT and SIPI and the two SIPI attempts.
-4. **AP online.** Each AP prints `funos: cpu N online`, marks its per-CPU
+4. **AP online.** Each AP prints `capax: cpu N online`, marks its per-CPU
    online bit, and parks in `cli; hlt`. The boot CPU waits for all BootInfo
    CPUs before continuing. APs do not yet load an IDT/TSS, enable a LAPIC
    timer, handle IPIs, or enter the scheduler.
@@ -39,7 +39,7 @@ real-mode trampoline that enters long mode and then reaches the W^X kernel.
 ## Verification
 
 - `make ap-smoke` now covers x86_64 with `-smp 2` and `-smp 4`, requiring the
-  last AP's online marker and `funos: smp online=2/4`.
+  last AP's online marker and `capax: smp online=2/4`.
 - x86_64 `sched-smoke` continues to pass with 1 and 2 vCPUs while the LAPIC is
   enabled.
 - `make ci` remains the gate. Host tests remain 94.

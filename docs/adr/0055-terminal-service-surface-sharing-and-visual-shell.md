@@ -73,8 +73,8 @@ service, not a kernel driver.
    public-domain IBM VGA fonts by Marcel Sondaar); the attribution remains in
    the source and provenance. No external image asset is used.
 10. The terminal prints a deterministic line transcript to serial:
-    complete shell output lines as `funos-terminal: out <line>`, plus
-    `funos-terminal: prompt` whenever a fresh `funos> ` prompt appears. The
+    complete shell output lines as `capax-terminal: out <line>`, plus
+    `capax-terminal: prompt` whenever a fresh `capax> ` prompt appears. The
     prompt and command/output lines also appear on the framebuffer.
 
 ### QMP test path
@@ -84,7 +84,7 @@ service, not a kernel driver.
     Backspace and common punctuation; uppercase/shift injection is not part of
     the test action). A QMP socket is created for `keys` actions in addition to
     raw `qmp` and screendump actions.
-12. `tools/terminal-smoke.json` waits for `funos-terminal: ready`, types
+12. `tools/terminal-smoke.json` waits for `capax-terminal: ready`, types
     `help`, waits for the help output transcript, then types `echo hi`.
     `m4a-terminal-smoke` requires the init/display/input/terminal markers, the
     terminal surface marker, the shell-ready line, the echoed commands, the
@@ -96,13 +96,13 @@ service, not a kernel driver.
 
 - `make ci`: exit 0 in 33 s (incremental final run), 0 warnings, 105 host
   tests (26 ABI + 79 kernel-core), all four kernel builds, 127
-  `funos-smoke: OK` results.
+  `capax-smoke: OK` results.
 - `m4a-terminal-smoke`: 13 QMP `send-key` events for `help` and `echo hi`;
-  transcript lines `funos-terminal: out funos-shell: ready`,
-  `funos-terminal: out funos> help`,
-  `funos-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit`,
-  `funos-terminal: out funos> echo hi`, `funos-terminal: out hi`, and three
-  `funos-terminal: prompt` markers; QMP screendump 640x480 with two pixel
+  transcript lines `capax-terminal: out capax-shell: ready`,
+  `capax-terminal: out capax> help`,
+  `capax-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit`,
+  `capax-terminal: out capax> echo hi`, `capax-terminal: out hi`, and three
+  `capax-terminal: prompt` markers; QMP screendump 640x480 with two pixel
   checks.
 - The resulting framebuffer shows the prompt, help output, echoed `echo hi`,
   `hi`, and the final prompt with cursor. The earlier zero-offset partial

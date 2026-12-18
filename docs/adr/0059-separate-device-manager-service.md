@@ -15,7 +15,7 @@ remediation goal split that responsibility out of init.
 
 ## Decision
 
-1. **New user-space service.** Add `funos-device-manager` (`user/device-manager`)
+1. **New user-space service.** Add `capax-device-manager` (`user/device-manager`)
    and include it in the arm64 and x86_64 initrds. Init spawns it with two
    freshly-created endpoints in bootstrap slots 0 and 1 (request, reply).
 2. **Directory transfer.** Init retains its bootstrap DeviceDirectory capability
@@ -41,8 +41,8 @@ remediation goal split that responsibility out of init.
 
 ## Verification
 
-- arm64 and x86_64 init-smoke assert `funos-init: device manager started` and
-  `funos-dmanager: ready` before `funos-init: device probe done`.
+- arm64 and x86_64 init-smoke assert `capax-init: device manager started` and
+  `capax-dmanager: ready` before `capax-init: device probe done`.
 - x86_64 m4a probe/display/input/terminal and arm64 M4a smokes still find GPU and
   input through the transferred Device capabilities.
 - `make ci`: exit 0, 136 smoke OK results, all four kernel builds; see ADR-0058

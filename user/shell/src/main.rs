@@ -1,4 +1,4 @@
-//! Minimal native funos text shell.
+//! Minimal native capax text shell.
 //!
 //! The shell has four bootstrap capabilities: terminal/console output (cap0),
 //! terminal/console input (cap1), an optional filesystem request endpoint
@@ -9,7 +9,7 @@
 #![no_std]
 #![no_main]
 
-use funos_runtime as rt;
+use capax_runtime as rt;
 
 static HELP: &[u8] = b"commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit\n";
 static UNKNOWN: &[u8] = b"unknown command\n";
@@ -485,7 +485,7 @@ fn execute(
             send_output(FS_FAILED);
         }
     } else if line == b"exit" {
-        send_output(b"funos-shell: bye\n");
+        send_output(b"capax-shell: bye\n");
         rt::exit(42);
     } else {
         send_output(UNKNOWN);
@@ -554,12 +554,12 @@ pub extern "C" fn _start() -> ! {
     let (filesystem_request, filesystem_reply, shared, shared_cap) = attach_filesystem();
     let (posix_request, posix_reply) =
         start_posix(filesystem_request, filesystem_reply, shared_cap);
-    send_output(b"funos-shell: ready\n");
+    send_output(b"capax-shell: ready\n");
     let mut line = [0u8; 127];
     let mut length = 0usize;
     let mut swallow_lf = false;
     loop {
-        send_output(b"funos> ");
+        send_output(b"capax> ");
         loop {
             let byte = read_byte();
             if swallow_lf {

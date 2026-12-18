@@ -3,12 +3,12 @@
 version = 3
 
 [[package]]
-name = "funos-notifier"
+name = "capax-notifier"
 version = "0.1.0"
 dependencies = [
- "funos-runtime",
+ "capax-runtime",
 ]
 
 [[package]]
-name = "funos-runtime"
+name = "capax-runtime"
 version = "0.1.0"

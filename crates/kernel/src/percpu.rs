@@ -7,7 +7,7 @@
 
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-use funos_abi::{BootInfo, MAX_CPUS};
+use capax_abi::{BootInfo, MAX_CPUS};
 
 static ONLINE: AtomicU32 = AtomicU32::new(0);
 static BOOT_INDEX: AtomicUsize = AtomicUsize::new(usize::MAX);

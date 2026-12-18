@@ -10,7 +10,7 @@
 //! the thread, so the user runtime retries after a wake.
 
 use crate::process::Blockable;
-use funos_abi::{
+use capax_abi::{
     Badge, DeviceDescription, Error, Handle, Message, Rights, SysResult, DMA_FLAG_SURFACE,
     SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE, SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM,
     SYSCALL_DEVICE_COUNT, SYSCALL_DEVICE_INFO, SYSCALL_DEVICE_IRQ_ACK, SYSCALL_DEVICE_IRQ_WAIT,
@@ -468,32 +468,32 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
 pub fn self_test() {
     let process = match crate::process::create_process() {
         Some(process) => process,
-        None => panic!("funos: capability self-test: no process slot"),
+        None => panic!("capax: capability self-test: no process slot"),
     };
     let created = match dispatch_for_process(process, SYSCALL_ENDPOINT_CREATE, [0; 6]) {
         Some(value) => value,
-        None => panic!("funos: capability self-test: endpoint syscall missing"),
+        None => panic!("capax: capability self-test: endpoint syscall missing"),
     };
     if created < 0 {
-        panic!("funos: capability self-test: endpoint create failed");
+        panic!("capax: capability self-test: endpoint create failed");
     }
     let handle = Handle::from_raw(created as u32);
     if !handle.is_valid() {
-        panic!("funos: capability self-test: invalid handle");
+        panic!("capax: capability self-test: invalid handle");
     }
     let sent = match Message::with_words(0x1234, &[1, 2, 3]) {
         Some(message) => message,
-        None => panic!("funos: IPC self-test: message construction failed"),
+        None => panic!("capax: IPC self-test: message construction failed"),
     };
     if !matches!(crate::process::endpoint_send(process, handle, sent), Ok(())) {
-        panic!("funos: IPC self-test: endpoint send failed");
+        panic!("capax: IPC self-test: endpoint send failed");
     }
     let received = match crate::process::endpoint_recv(process, handle) {
         Ok(received) => received,
-        Err(_) => panic!("funos: IPC self-test: endpoint receive failed"),
+        Err(_) => panic!("capax: IPC self-test: endpoint receive failed"),
     };
     if received.message() != sent || received.sender_badge() != Badge::NONE {
-        panic!("funos: IPC self-test: message/badge mismatch");
+        panic!("capax: IPC self-test: message/badge mismatch");
     }
     let duplicate_rights = Rights::SEND.union(Rights::RECV).bits() as usize;
     let duplicate = match dispatch_for_process(
@@ -502,10 +502,10 @@ pub fn self_test() {
         [handle.raw() as usize, duplicate_rights, 0, 0, 0, 0],
     ) {
         Some(value) if value >= 0 => Handle::from_raw(value as u32),
-        _ => panic!("funos: capability self-test: duplicate failed"),
+        _ => panic!("capax: capability self-test: duplicate failed"),
     };
     if !duplicate.is_valid() || duplicate == handle {
-        panic!("funos: capability self-test: duplicate handle invalid");
+        panic!("capax: capability self-test: duplicate handle invalid");
     }
     if dispatch_for_process(
         process,
@@ -513,7 +513,7 @@ pub fn self_test() {
         [duplicate.raw() as usize, 0, 0, 0, 0, 0],
     ) != Some(0)
     {
-        panic!("funos: capability self-test: duplicate revoke failed");
+        panic!("capax: capability self-test: duplicate revoke failed");
     }
     if dispatch_for_process(
         process,
@@ -521,7 +521,7 @@ pub fn self_test() {
         [handle.raw() as usize, 0, 0, 0, 0, 0],
     ) != Some(0)
     {
-        panic!("funos: capability self-test: original revoke failed");
+        panic!("capax: capability self-test: original revoke failed");
     }
     let stale = match dispatch_for_process(
         process,
@@ -529,48 +529,48 @@ pub fn self_test() {
         [handle.raw() as usize, 0, 0, 0, 0, 0],
     ) {
         Some(value) => value,
-        None => panic!("funos: capability self-test: stale revoke missing"),
+        None => panic!("capax: capability self-test: stale revoke missing"),
     };
     if Error::from_wire(stale) != Some(Error::StaleHandle) {
-        panic!("funos: capability self-test: stale handle was accepted");
+        panic!("capax: capability self-test: stale handle was accepted");
     }
 
     let frames_before_shared = crate::memory::free_frame_count();
     let shared = match crate::process::create_shared_memory(process, 1) {
         Ok(handle) => handle,
-        Err(error) => panic!("funos: shared-memory self-test: create failed: {:?}", error),
+        Err(error) => panic!("capax: shared-memory self-test: create failed: {:?}", error),
     };
     if !matches!(crate::process::revoke_cap(process, shared), Ok(())) {
-        panic!("funos: shared-memory self-test: revoke failed");
+        panic!("capax: shared-memory self-test: revoke failed");
     }
     if crate::memory::free_frame_count() != frames_before_shared {
-        panic!("funos: shared-memory self-test: frames leaked");
+        panic!("capax: shared-memory self-test: frames leaked");
     }
 
     let notification = match crate::process::create_notification(process) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: IPC self-test: notification create failed"),
+        Err(_) => panic!("capax: IPC self-test: notification create failed"),
     };
     if !matches!(
         crate::process::notification_signal(process, notification, 0b101),
         Ok(0b101)
     ) {
-        panic!("funos: IPC self-test: notification signal failed");
+        panic!("capax: IPC self-test: notification signal failed");
     }
     if !matches!(
         crate::process::notification_take(process, notification, 0b101),
         Ok(0b101)
     ) {
-        panic!("funos: IPC self-test: notification take failed");
+        panic!("capax: IPC self-test: notification take failed");
     }
     if !matches!(
         crate::process::notification_take(process, notification, 0b101),
         Err(Error::WouldBlock)
     ) {
-        panic!("funos: IPC self-test: empty notification did not block");
+        panic!("capax: IPC self-test: empty notification did not block");
     }
     if !matches!(crate::process::revoke_cap(process, notification), Ok(())) {
-        panic!("funos: IPC self-test: notification revoke failed");
+        panic!("capax: IPC self-test: notification revoke failed");
     }
 
     // Capability transport: move a notification capability through an
@@ -579,11 +579,11 @@ pub fn self_test() {
     // queued shared-memory capability and its frame.
     let transfer_endpoint = match crate::process::create_endpoint(process) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: capability-transfer self-test: endpoint create failed"),
+        Err(_) => panic!("capax: capability-transfer self-test: endpoint create failed"),
     };
     let transfer_note = match crate::process::create_notification(process) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: capability-transfer self-test: notification create failed"),
+        Err(_) => panic!("capax: capability-transfer self-test: notification create failed"),
     };
     let moved_note = match crate::process::duplicate_cap(
         process,
@@ -591,7 +591,7 @@ pub fn self_test() {
         Rights::WAIT.union(Rights::SIGNAL).union(Rights::TRANSFER),
     ) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: capability-transfer self-test: duplicate failed"),
+        Err(_) => panic!("capax: capability-transfer self-test: duplicate failed"),
     };
     let transfer_message = Message::new(0x5151);
     if !matches!(
@@ -604,37 +604,37 @@ pub fn self_test() {
         ),
         Ok(Blockable::Ready(()))
     ) {
-        panic!("funos: capability-transfer self-test: send failed");
+        panic!("capax: capability-transfer self-test: send failed");
     }
     if !matches!(
         crate::process::endpoint_recv(process, transfer_endpoint),
         Err(Error::NotSupported)
     ) {
-        panic!("funos: capability-transfer self-test: normal receive accepted a capability");
+        panic!("capax: capability-transfer self-test: normal receive accepted a capability");
     }
     let (received, received_cap) =
         match crate::process::endpoint_recv_cap_blockable(process, transfer_endpoint, false) {
             Ok(Blockable::Ready(pair)) => pair,
-            _ => panic!("funos: capability-transfer self-test: receive failed"),
+            _ => panic!("capax: capability-transfer self-test: receive failed"),
         };
     if received.message() != transfer_message || received.sender_badge() != Badge::NONE {
-        panic!("funos: capability-transfer self-test: message/badge mismatch");
+        panic!("capax: capability-transfer self-test: message/badge mismatch");
     }
     let received_cap = match received_cap {
         Some(handle) if handle.is_valid() => handle,
-        _ => panic!("funos: capability-transfer self-test: no installed handle"),
+        _ => panic!("capax: capability-transfer self-test: no installed handle"),
     };
     if !matches!(
         crate::process::notification_signal(process, received_cap, 0b101),
         Ok(0b101)
     ) {
-        panic!("funos: capability-transfer self-test: transferred signal failed");
+        panic!("capax: capability-transfer self-test: transferred signal failed");
     }
     if !matches!(
         crate::process::notification_take(process, received_cap, 0b101),
         Ok(0b101)
     ) {
-        panic!("funos: capability-transfer self-test: transferred wait failed");
+        panic!("capax: capability-transfer self-test: transferred wait failed");
     }
     if !matches!(
         crate::process::endpoint_send_cap_blockable(
@@ -646,36 +646,36 @@ pub fn self_test() {
         ),
         Err(Error::InvalidArgument)
     ) {
-        panic!("funos: capability-transfer self-test: self-transfer was accepted");
+        panic!("capax: capability-transfer self-test: self-transfer was accepted");
     }
     if !matches!(
         crate::process::endpoint_send(process, transfer_endpoint, Message::new(0x5152)),
         Ok(())
     ) {
-        panic!("funos: capability-transfer self-test: plain send failed");
+        panic!("capax: capability-transfer self-test: plain send failed");
     }
     let (plain, no_cap) =
         match crate::process::endpoint_recv_cap_blockable(process, transfer_endpoint, false) {
             Ok(Blockable::Ready(pair)) => pair,
-            _ => panic!("funos: capability-transfer self-test: plain receive failed"),
+            _ => panic!("capax: capability-transfer self-test: plain receive failed"),
         };
     if plain.message().tag != 0x5152 || no_cap.is_some() {
-        panic!("funos: capability-transfer self-test: plain message metadata mismatch");
+        panic!("capax: capability-transfer self-test: plain message metadata mismatch");
     }
     for handle in [received_cap, transfer_note, transfer_endpoint] {
         if !matches!(crate::process::revoke_cap(process, handle), Ok(())) {
-            panic!("funos: capability-transfer self-test: revoke failed");
+            panic!("capax: capability-transfer self-test: revoke failed");
         }
     }
 
     let frames_before = crate::memory::free_frame_count();
     let cleanup_endpoint = match crate::process::create_endpoint(process) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: capability-transfer self-test: cleanup endpoint failed"),
+        Err(_) => panic!("capax: capability-transfer self-test: cleanup endpoint failed"),
     };
     let cleanup_shared = match crate::process::create_shared_memory(process, 1) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: capability-transfer self-test: shared create failed"),
+        Err(_) => panic!("capax: capability-transfer self-test: shared create failed"),
     };
     let frames_with_shared = crate::memory::free_frame_count();
     let cleanup_moved = match crate::process::duplicate_cap(
@@ -687,7 +687,7 @@ pub fn self_test() {
             .union(Rights::TRANSFER),
     ) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: capability-transfer self-test: shared duplicate failed"),
+        Err(_) => panic!("capax: capability-transfer self-test: shared duplicate failed"),
     };
     if !matches!(
         crate::process::endpoint_send_cap_blockable(
@@ -699,22 +699,22 @@ pub fn self_test() {
         ),
         Ok(Blockable::Ready(()))
     ) {
-        panic!("funos: capability-transfer self-test: queued shared send failed");
+        panic!("capax: capability-transfer self-test: queued shared send failed");
     }
     if !matches!(crate::process::revoke_cap(process, cleanup_shared), Ok(())) {
-        panic!("funos: capability-transfer self-test: shared revoke failed");
+        panic!("capax: capability-transfer self-test: shared revoke failed");
     }
     if crate::memory::free_frame_count() != frames_with_shared {
-        panic!("funos: capability-transfer self-test: queued frame released early");
+        panic!("capax: capability-transfer self-test: queued frame released early");
     }
     if !matches!(
         crate::process::revoke_cap(process, cleanup_endpoint),
         Ok(())
     ) {
-        panic!("funos: capability-transfer self-test: cleanup endpoint revoke failed");
+        panic!("capax: capability-transfer self-test: cleanup endpoint revoke failed");
     }
     if crate::memory::free_frame_count() != frames_before {
-        panic!("funos: capability-transfer self-test: queued frame leaked");
+        panic!("capax: capability-transfer self-test: queued frame leaked");
     }
 
     // DeviceDirectory/Device lifecycle self-test (mapping is exercised in
@@ -722,30 +722,30 @@ pub fn self_test() {
     // populated before this self-test; count is zero only on non-DTB targets.
     let directory = match crate::process::create_device_directory(process) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: device self-test: directory create failed"),
+        Err(_) => panic!("capax: device self-test: directory create failed"),
     };
     let count = match crate::process::device_count(process, directory) {
         Ok(count) => count,
-        Err(_) => panic!("funos: device self-test: count failed"),
+        Err(_) => panic!("capax: device self-test: count failed"),
     };
     if count > 0 {
         let device = match crate::process::device_claim(process, directory, 0) {
             Ok(handle) => handle,
-            Err(_) => panic!("funos: device self-test: claim failed"),
+            Err(_) => panic!("capax: device self-test: claim failed"),
         };
         #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
         {
             if !crate::device_irq::inject_for_test(0) {
-                panic!("funos: device irq self-test: injection failed");
+                panic!("capax: device irq self-test: injection failed");
             }
             if !matches!(
                 crate::process::device_irq_wait(process, device, false),
                 Ok(Blockable::Ready(()))
             ) {
-                panic!("funos: device irq self-test: pending wait failed");
+                panic!("capax: device irq self-test: pending wait failed");
             }
             if !matches!(crate::process::device_irq_ack(process, device), Ok(())) {
-                panic!("funos: device irq self-test: ack failed");
+                panic!("capax: device irq self-test: ack failed");
             }
         }
         #[cfg(target_arch = "aarch64")]
@@ -757,92 +757,92 @@ pub fn self_test() {
             crate::arch::init_distributor();
             crate::arch::init_cpu_interface();
             if !crate::device_irq::test_gic(0, 0) {
-                panic!("funos: device irq self-test: GIC configuration failed");
+                panic!("capax: device irq self-test: GIC configuration failed");
             }
         }
         if !matches!(
             crate::process::device_claim(process, directory, 0),
             Err(Error::AlreadyExists)
         ) {
-            panic!("funos: device self-test: duplicate claim was accepted");
+            panic!("capax: device self-test: duplicate claim was accepted");
         }
         if !matches!(crate::process::revoke_cap(process, device), Ok(())) {
-            panic!("funos: device self-test: device revoke failed");
+            panic!("capax: device self-test: device revoke failed");
         }
         let second = match crate::process::device_claim(process, directory, 0) {
             Ok(handle) => handle,
-            Err(_) => panic!("funos: device self-test: reclaim failed"),
+            Err(_) => panic!("capax: device self-test: reclaim failed"),
         };
         if !matches!(crate::process::revoke_cap(process, second), Ok(())) {
-            panic!("funos: device self-test: second revoke failed");
+            panic!("capax: device self-test: second revoke failed");
         }
     }
     if !matches!(crate::process::revoke_cap(process, directory), Ok(())) {
-        panic!("funos: device self-test: directory revoke failed");
+        panic!("capax: device self-test: directory revoke failed");
     }
 
     let frames_before_dma = crate::memory::free_frame_count();
     let dma = match crate::process::create_dma_buffer(process, 1, 0) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: dma self-test: queue create failed"),
+        Err(_) => panic!("capax: dma self-test: queue create failed"),
     };
     if crate::memory::free_frame_count() != frames_before_dma - 1 {
-        panic!("funos: dma self-test: queue frame count mismatch");
+        panic!("capax: dma self-test: queue frame count mismatch");
     }
     if !matches!(crate::process::revoke_cap(process, dma), Ok(())) {
-        panic!("funos: dma self-test: queue revoke failed");
+        panic!("capax: dma self-test: queue revoke failed");
     }
     if crate::memory::free_frame_count() != frames_before_dma {
-        panic!("funos: dma self-test: queue frames leaked");
+        panic!("capax: dma self-test: queue frames leaked");
     }
     let surface = match crate::process::create_dma_buffer(process, 4, DMA_FLAG_SURFACE as usize) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: dma self-test: surface create failed"),
+        Err(_) => panic!("capax: dma self-test: surface create failed"),
     };
     if !matches!(crate::process::revoke_cap(process, surface), Ok(())) {
-        panic!("funos: dma self-test: surface revoke failed");
+        panic!("capax: dma self-test: surface revoke failed");
     }
     if crate::memory::free_frame_count() != frames_before_dma {
-        panic!("funos: dma self-test: surface frames leaked");
+        panic!("capax: dma self-test: surface frames leaked");
     }
 
     let child = match crate::process::create_process() {
         Some(child) => child,
-        None => panic!("funos: process self-test: child create failed"),
+        None => panic!("capax: process self-test: child create failed"),
     };
     let child_handle = match crate::process::attach_process_object(process, child) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: process self-test: process object failed"),
+        Err(_) => panic!("capax: process self-test: process object failed"),
     };
     if !matches!(
         crate::process::wait_child(process, child_handle),
         Err(Error::WouldBlock)
     ) {
-        panic!("funos: process self-test: running child did not block");
+        panic!("capax: process self-test: running child did not block");
     }
     if !crate::process::mark_exited(child, 7) {
-        panic!("funos: process self-test: child exit failed");
+        panic!("capax: process self-test: child exit failed");
     }
     if !matches!(crate::process::wait_child(process, child_handle), Ok(7)) {
-        panic!("funos: process self-test: child exit code mismatch");
+        panic!("capax: process self-test: child exit code mismatch");
     }
     if !matches!(crate::process::revoke_cap(process, child_handle), Ok(())) {
-        panic!("funos: process self-test: child handle revoke failed");
+        panic!("capax: process self-test: child handle revoke failed");
     }
     if crate::process::is_active(child) {
-        panic!("funos: process self-test: child slot not reclaimed");
+        panic!("capax: process self-test: child slot not reclaimed");
     }
 
     if !crate::process::destroy_process(process) {
-        panic!("funos: capability self-test: process destroy failed");
+        panic!("capax: capability self-test: process destroy failed");
     }
-    crate::console::print(format_args!("funos: capability self-test ok\n"));
-    crate::console::print(format_args!("funos: ipc self-test ok\n"));
-    crate::console::print(format_args!("funos: process self-test ok\n"));
-    crate::console::print(format_args!("funos: shared-memory self-test ok\n"));
-    crate::console::print(format_args!("funos: capability-transfer self-test ok\n"));
-    crate::console::print(format_args!("funos: device self-test ok\n"));
-    crate::console::print(format_args!("funos: dma self-test ok\n"));
+    crate::console::print(format_args!("capax: capability self-test ok\n"));
+    crate::console::print(format_args!("capax: ipc self-test ok\n"));
+    crate::console::print(format_args!("capax: process self-test ok\n"));
+    crate::console::print(format_args!("capax: shared-memory self-test ok\n"));
+    crate::console::print(format_args!("capax: capability-transfer self-test ok\n"));
+    crate::console::print(format_args!("capax: device self-test ok\n"));
+    crate::console::print(format_args!("capax: dma self-test ok\n"));
     #[cfg(target_arch = "aarch64")]
-    crate::console::print(format_args!("funos: device irq self-test ok\n"));
+    crate::console::print(format_args!("capax: device irq self-test ok\n"));
 }

@@ -51,7 +51,7 @@ without a permanent global kernel lock.
    the address-space/process loader in M3.3. Teardown must happen before frames
    are reused.
 6. **Object models are host-tested first.** Endpoint/notification/shared-memory
-   state machines live in `funos-kernel-core` with fixed capacities and are
+   state machines live in `capax-kernel-core` with fixed capacities and are
    verified with the scheduler/wait-queue model before the kernel wires the
    syscall layer. Rights checking remains a capability-layer responsibility.
 

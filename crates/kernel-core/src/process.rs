@@ -7,7 +7,7 @@
 
 #![forbid(unsafe_code)]
 
-use funos_abi::SysResult;
+use capax_abi::SysResult;
 
 use crate::cap::{CapRef, CapabilitySpace};
 use crate::object::ObjectTable;
@@ -133,11 +133,11 @@ impl<const P: usize, const C: usize> ProcessTable<P, C> {
     pub fn lookup(
         &self,
         id: usize,
-        handle: funos_abi::Handle,
-        required: funos_abi::Rights,
+        handle: capax_abi::Handle,
+        required: capax_abi::Rights,
     ) -> SysResult<CapRef> {
         self.caps(id)
-            .ok_or(funos_abi::Error::NotFound)?
+            .ok_or(capax_abi::Error::NotFound)?
             .lookup(handle, required)
     }
 }
@@ -152,7 +152,7 @@ impl<const P: usize, const C: usize> Default for ProcessTable<P, C> {
 mod tests {
     use super::ProcessTable;
     use crate::object::{ObjectKind, ObjectTable};
-    use funos_abi::{Badge, Error, Rights};
+    use capax_abi::{Badge, Error, Rights};
 
     #[test]
     fn process_create_reuse_and_capability_release() {

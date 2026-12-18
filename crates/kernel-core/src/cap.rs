@@ -6,7 +6,7 @@
 //! `CapabilitySpace` pairs the table with the global object table so installing
 //! or revoking a capability retains or releases the object reference.
 
-use funos_abi::{Badge, Error, Handle, Rights, SysResult};
+use capax_abi::{Badge, Error, Handle, Rights, SysResult};
 
 use crate::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
 
@@ -442,7 +442,7 @@ impl<const N: usize> Default for CapabilitySpace<N> {
 mod tests {
     use super::{CapabilitySpace, CapabilityTable, SlotState};
     use crate::object::{ObjectId, ObjectKind, ObjectTable};
-    use funos_abi::{Badge, Error, Handle, Rights};
+    use capax_abi::{Badge, Error, Handle, Rights};
 
     fn cap<const N: usize>(
         table: &mut CapabilityTable<N>,

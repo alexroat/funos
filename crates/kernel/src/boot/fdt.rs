@@ -5,7 +5,7 @@
 //! root-level `virtio,mmio` transports, and the DTB extent itself. The parser
 //! validates every structure and string offset.
 
-use funos_abi::{
+use capax_abi::{
     Arch, BootInfo, BootModule, BootProtocol, CpuStartMethod, DeviceInfo, DeviceKind, DtbInfo,
     MemoryKind, MemoryRegion,
 };
@@ -429,7 +429,7 @@ fn parse_gic_irq(data: &[u8]) -> Option<u32> {
 
 /// QEMU's ELF direct boot does not patch an initrd into `/chosen` for this
 /// kernel, so the arm64 test harness passes the loaded module as
-/// `funos.initrd=<start>,<size>` on the kernel command line.
+/// `capax.initrd=<start>,<size>` on the kernel command line.
 fn parse_bootarg_initrd(command_line: &[u8]) -> Option<BootModule> {
     let mut start = 0usize;
     while start < command_line.len() {
@@ -443,8 +443,8 @@ fn parse_bootarg_initrd(command_line: &[u8]) -> Option<BootModule> {
             .position(|&byte| byte == b' ' || byte == b'\t')
             .map_or(command_line.len(), |offset| start + offset);
         let token = &command_line[start..end];
-        if token.starts_with(b"funos.initrd=") {
-            let value = &token[b"funos.initrd=".len()..];
+        if token.starts_with(b"capax.initrd=") {
+            let value = &token[b"capax.initrd=".len()..];
             let mut parts = value.split(|&byte| byte == b',');
             let module_start = parse_bootarg_number(parts.next()?)?;
             let module_len = parse_bootarg_number(parts.next()?)?;

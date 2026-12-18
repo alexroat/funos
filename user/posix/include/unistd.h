@@ -1,7 +1,7 @@
-#ifndef FUNOS_UNISTD_H
-#define FUNOS_UNISTD_H
+#ifndef CAPAX_UNISTD_H
+#define CAPAX_UNISTD_H
 
-/* Minimal freestanding POSIX subset for funos user images. */
+/* Minimal freestanding POSIX subset for capax user images. */
 #include <stddef.h>
 typedef long ssize_t;
 typedef long off_t;

@@ -60,7 +60,7 @@ vCPUs.
 ## Verification
 
 - `make smp-sched-smoke` passes all four targets with 2/4 vCPUs and
-  `funos: smp tlb acks=matched=online`.
+  `capax: smp tlb acks=matched=online`.
 - `make smp-tlb-smoke` passes arm64, x86_64, and x86_32 with 2 and 4 vCPUs.
 - `make task-tlb-smoke` passes all four targets with one vCPU.
 - `make ci` remains the gate. Host tests remain 94.

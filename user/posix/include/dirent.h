@@ -1,7 +1,7 @@
-#ifndef FUNOS_DIRENT_H
-#define FUNOS_DIRENT_H
+#ifndef CAPAX_DIRENT_H
+#define CAPAX_DIRENT_H
 
-typedef struct __funos_dir DIR;
+typedef struct __capax_dir DIR;
 
 struct dirent {
     unsigned long d_ino;

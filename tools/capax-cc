@@ -1,9 +1,9 @@
 #!/bin/sh
-# funos-cc: compile and link a source-level C program for funos (arm64).
+# capax-cc: compile and link a source-level C program for capax (arm64).
 #
-# Usage: funos-cc [-o output.elf] source.c [source.c ...]
+# Usage: capax-cc [-o output.elf] source.c [source.c ...]
 # Installed clang/LLVM is used only as a cross-compiler front end; linking uses
-# the Rust 1.62 rust-lld and the funos user linker script. No POSIX/Linux
+# the Rust 1.62 rust-lld and the capax user linker script. No POSIX/Linux
 # runtime or Linux syscall ABI is involved.
 set -eu
 
@@ -15,18 +15,18 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         -o)
             if [ "$#" -lt 2 ]; then
-                echo "funos-cc: -o needs a path" >&2
+                echo "capax-cc: -o needs a path" >&2
                 exit 2
             fi
             OUTPUT=$2
             shift 2
             ;;
         -h|--help)
-            echo "usage: funos-cc [-o output.elf] source.c [source.c ...]"
+            echo "usage: capax-cc [-o output.elf] source.c [source.c ...]"
             exit 0
             ;;
         -*)
-            echo "funos-cc: unsupported option $1" >&2
+            echo "capax-cc: unsupported option $1" >&2
             exit 2
             ;;
         *)
@@ -37,12 +37,12 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ -z "$SOURCES" ]; then
-    echo "usage: funos-cc [-o output.elf] source.c [source.c ...]" >&2
+    echo "usage: capax-cc [-o output.elf] source.c [source.c ...]" >&2
     exit 2
 fi
 
-if [ -n "${FUNOS_CC:-}" ]; then
-    CLANG=$FUNOS_CC
+if [ -n "${CAPAX_CC:-}" ]; then
+    CLANG=$CAPAX_CC
 elif [ -x /opt/homebrew/opt/llvm/bin/clang ]; then
     CLANG=/opt/homebrew/opt/llvm/bin/clang
 elif command -v clang-22 >/dev/null 2>&1; then
@@ -50,12 +50,12 @@ elif command -v clang-22 >/dev/null 2>&1; then
 elif command -v clang >/dev/null 2>&1; then
     CLANG=$(command -v clang)
 else
-    echo "funos-cc: no clang found (set FUNOS_CC)" >&2
+    echo "capax-cc: no clang found (set CAPAX_CC)" >&2
     exit 2
 fi
 
-if [ -n "${FUNOS_LD:-}" ]; then
-    LINKER=$FUNOS_LD
+if [ -n "${CAPAX_LD:-}" ]; then
+    LINKER=$CAPAX_LD
 elif [ -n "${RUST_LD:-}" ]; then
     LINKER=$RUST_LD
 else
@@ -64,11 +64,11 @@ else
 fi
 
 if [ ! -x "$LINKER" ]; then
-    echo "funos-cc: rust-lld not found at $LINKER (set FUNOS_LD)" >&2
+    echo "capax-cc: rust-lld not found at $LINKER (set CAPAX_LD)" >&2
     exit 2
 fi
 
-TEMP=$(mktemp -d "${TMPDIR:-/tmp}/funos-cc.XXXXXX")
+TEMP=$(mktemp -d "${TMPDIR:-/tmp}/capax-cc.XXXXXX")
 trap 'rm -rf "$TEMP"' EXIT
 CFLAGS="-target aarch64-none-elf -ffreestanding -nostdinc -isystem $ROOT/user/posix/include -fno-stack-protector -fno-pic -fno-pie -fno-builtin -mgeneral-regs-only -mno-outline-atomics -O2 -c"
 OBJECTS=""
@@ -79,7 +79,7 @@ OBJECTS="$TEMP/libc.o"
 index=0
 for source in $SOURCES; do
     if [ ! -f "$source" ]; then
-        echo "funos-cc: source not found: $source" >&2
+        echo "capax-cc: source not found: $source" >&2
         exit 2
     fi
     index=$((index + 1))
@@ -91,4 +91,4 @@ done
 OUTDIR=$(dirname -- "$OUTPUT")
 mkdir -p "$OUTDIR"
 "$LINKER" -flavor gnu --strip-all -T "$ROOT/targets/arm64-user-c.ld" -o "$OUTPUT" $OBJECTS
-echo "funos-cc: $OUTPUT"
+echo "capax-cc: $OUTPUT"

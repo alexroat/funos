@@ -4,7 +4,7 @@
 //! validates RSDP signatures/checksums and bounds all XSDT/RSDT/MADT reads.
 //! QEMU 128M guests place these tables in low identity-mapped memory.
 
-use funos_abi::{BootInfo, CpuStartMethod};
+use capax_abi::{BootInfo, CpuStartMethod};
 
 const RSDP_SIGNATURE: &[u8; 8] = b"RSD PTR ";
 const MADT_SIGNATURE: &[u8; 4] = b"APIC";

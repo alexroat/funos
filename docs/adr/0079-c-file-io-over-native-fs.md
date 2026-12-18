@@ -51,7 +51,7 @@ host image.
 
 ## Evidence
 
-- QEMU: `funos> run cfiletest`, `funos-cfile: read: funos-cfile: written from
+- QEMU: `capax> run cfiletest`, `capax-cfile: read: capax-cfile: written from
   C`, `exit 0`; host image contains `written from C\n`; smoke OK.
 - Full `make ci`: exit 0 in 62.95 s incremental, 0 warnings, 105 host tests,
   146 smoke OK results.

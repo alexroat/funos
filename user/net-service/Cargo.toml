@@ -1,18 +1,18 @@
 [workspace]
 
 [package]
-name = "funos-net-service"
+name = "capax-net-service"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
 [[bin]]
-name = "funos-net-service"
+name = "capax-net-service"
 path = "src/main.rs"
 
 [dependencies]
-funos-runtime = { path = "../runtime" }
-funos-virtio = { path = "../virtio" }
+capax-runtime = { path = "../runtime" }
+capax-virtio = { path = "../virtio" }
 
 [profile.release]
 opt-level = "s"

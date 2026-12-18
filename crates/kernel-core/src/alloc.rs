@@ -7,7 +7,7 @@
 //! does not allocate on its own.
 #![forbid(unsafe_code)]
 
-use funos_abi::{BootInfo, MemoryKind};
+use capax_abi::{BootInfo, MemoryKind};
 
 pub const PAGE_SIZE: usize = 4096;
 pub const PAGE_SIZE_U64: u64 = PAGE_SIZE as u64;
@@ -246,7 +246,7 @@ fn align_up_u64(value: u64, align: u64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use funos_abi::{Arch, BootProtocol, MemoryRegion};
+    use capax_abi::{Arch, BootProtocol, MemoryRegion};
 
     fn boot_info(regions: &[(u64, u64, MemoryKind)]) -> BootInfo {
         let mut info = BootInfo::new(Arch::X86_64, BootProtocol::Multiboot2);

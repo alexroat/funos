@@ -22,7 +22,7 @@ M4a UI scope to mouse, compositor, Unicode, or multiple terminals.
    screen, capped at the available history. Rendering builds the view from
    history plus live rows; the cursor is hidden while viewing history. Any new
    output or non-page key snaps back to live and re-renders. Markers
-   `funos-terminal: scrollback up` and `funos-terminal: scrollback down` are
+   `capax-terminal: scrollback up` and `capax-terminal: scrollback down` are
    emitted when the view actually moves.
 3. **QMP Shift chords.** The runner maps uppercase letters and shifted symbols
    to a QMP `send-key` chord `[shift, base-qcode]`; unshifted keys remain a

@@ -37,12 +37,12 @@ PCM playback uses xfer/data/status descriptors.
    `m4c-audio-smoke` uses the `wav` backend to capture the tone and verifies the
    PCM WAV from the host; `m4c-audio-demo` uses `AUDIO_BACKEND=coreaudio` by
    default for an audible 440 Hz tone while the serial console shows
-   `funos-audio` markers.
+   `capax-audio` markers.
 
 ## Evidence
 
 - `make m4c-audio-smoke`: QEMU arm64 virt with a `wav` audio backend prints
-  `funos-init: audio device found`, `streams 2`, `params ok`, `prepare ok`,
+  `capax-init: audio device found`, `streams 2`, `params ok`, `prepare ok`,
   `start ok`, `tone ok`, `stop ok`, `release ok`, `ready`; the host then reads
   the captured WAV and checks stereo/16-bit, 15,052 frames and sample range
   +/-8000. The captured tone is committed at

@@ -1,10 +1,10 @@
 [
   {
-    "expect": "funos-terminal: ready",
+    "expect": "capax-terminal: ready",
     "keys": "help\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\necho scroll-ready\n"
   },
   {
-    "expect": "funos-terminal: out scroll-ready",
+    "expect": "capax-terminal: out scroll-ready",
     "qmp": {
       "execute": "send-key",
       "arguments": {
@@ -14,7 +14,7 @@
     }
   },
   {
-    "expect": "funos-terminal: scrollback up",
+    "expect": "capax-terminal: scrollback up",
     "qmp": {
       "execute": "send-key",
       "arguments": {
@@ -24,6 +24,6 @@
     }
   },
   {
-    "expect": "funos-terminal: scrollback down"
+    "expect": "capax-terminal: scrollback down"
   }
 ]

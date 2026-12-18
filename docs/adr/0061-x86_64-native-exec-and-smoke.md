@@ -30,7 +30,7 @@ M4a.7's x86_64 port did not, so the x86_64 shell's `exec child` returned
 
 ## Verification
 
-- `make exec-smoke-x86_64` passes: `funos-child: hello`, `funos-init: shell
+- `make exec-smoke-x86_64` passes: `capax-child: hello`, `capax-init: shell
   exit=7`, and task exit codes 7/0.
 - `make ci`: exit 0, 136 smoke OK results; see ADR-0058.
 

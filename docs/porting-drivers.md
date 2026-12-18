@@ -1,4 +1,4 @@
-# Porting drivers to funos
+# Porting drivers to capax
 
 **Status: design skeleton for M4. No driver API or driver exists yet; M4a.1
 adds kernel boot discovery of virtio-mmio resources, M4a.2 adds endpoint
@@ -16,7 +16,7 @@ manager into a separate service (ADR-0059), adds terminal scrollback/QMP Shift
 framework, a restartable device manager, and the broader driver/service work
 remain future milestones. The current target is Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64
 virt is the pre-hardware path. M4b.2 provides a virtio-blk block service, a
-persistent FUNOFS filesystem service and a graphical terminal shell with file
+persistent CAPAXFS filesystem service and a graphical terminal shell with file
 commands on arm64 QEMU virt (ADR-0064..0066); M4c.1 adds a virtio-net service
 with ARP/ICMP over QEMU user-mode networking (ADR-0067); M4d.1 adds virtio-snd
 playback (ADR-0068) and M4e.1 adds a keyboard-only desktop shell with a terminal
@@ -35,7 +35,7 @@ sources, or hardware datasheets.
 ## Using Linux as a reference without copying it
 
 Linux is the most mature open driver collection and is an important reference
-for **what a driver must handle**, not for how funos should structure its
+for **what a driver must handle**, not for how capax should structure its
 driver model. Use it primarily for:
 
 - feature negotiation and queue/ring edge cases (VirtIO, MSI-X, multi-queue,
@@ -52,19 +52,19 @@ for the first driver family, the OASIS VirtIO specification and PCI-SIG
 material; for boards, the SoC TRM/reference manual and upstream device-tree
 sources. Use the specification to implement the protocol. QEMU is the reference
 *test environment*; its device models are GPLv2 implementations and must not be
-copied into funos.
+copied into capax.
 
 Clean-room and licensing rules:
 
 1. Linux kernel code, comments, macros, data structures, register-helper
-   layouts, and direct translations are GPLv2 and must not enter the funos
+   layouts, and direct translations are GPLv2 and must not enter the capax
    kernel, native services, native APIs, or drivers.
 2. Reading Linux to understand behavior is allowed, but the driver must be
    written from specifications/notes and must not be a line-by-line port. Keep
    a short reference note per driver in `docs/provenance.md`: sources
    consulted, license, what (if anything) was reused, and hardware/QEMU tests.
 3. Do not copy Linux internal APIs, `struct device`, `kobject`/sysfs patterns,
-   `file_operations`, or ioctl/UAPI headers. The funos resource graph,
+   `file_operations`, or ioctl/UAPI headers. The capax resource graph,
    capability bundle and typed service API are the driver boundary.
 4. Adapting a permissively licensed (BSD/MIT/Apache) driver is allowed with
    attribution, license notices, a provenance entry, and an ADR when it is a
@@ -75,7 +75,7 @@ Clean-room and licensing rules:
    known-erratum list are part of its acceptance evidence.
 
 Linux's in-kernel driver model is monolithic by design: direct calls, shared
-address space, kernel-managed resources, and a large device/driver core. funos
+address space, kernel-managed resources, and a large device/driver core. capax
 replaces that with capability-granted resources, explicit IRQ/DMA ownership,
 typed class interfaces and restartable user-space tasks. The driver's
 *responsibilities* stay similar; the *mechanism* and the code must not be a
@@ -95,7 +95,7 @@ Linux port.
 - The kernel contains no driver core, no kobject/sysfs, and no driver logic.
   The interrupt controller/IRQ delivery mechanism is a kernel arch essential;
   the device ack/rearm is in the driver.
-- Drivers expose typed funos APIs to clients. They do not expose ioctl-shaped
+- Drivers expose typed capax APIs to clients. They do not expose ioctl-shaped
   interfaces, and there is no sysfs or device-node boundary.
 
 Keep one event loop per driver unless measurements justify otherwise. Do not
@@ -105,7 +105,7 @@ buffers with explicit ownership.
 
 ## Linux/C concept mapping
 
-| Linux / C driver concept | funos model |
+| Linux / C driver concept | capax model |
 | --- | --- |
 | `platform_device` / `device_driver` / bus matching | Resource-graph node with compatible IDs; device manager matches/binds a user-space driver. No in-kernel `struct device` inheritance. |
 | `probe` / `remove` | Async driver lifecycle messages to the driver task; bind/start and stop/unbind. Failure/timeout returns resources to the device manager. |

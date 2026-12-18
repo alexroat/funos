@@ -1,10 +1,10 @@
 [
   {
-    "expect": "funos-terminal: out funos-shell: ready",
+    "expect": "capax-terminal: out capax-shell: ready",
     "keys": "save mouse yes\n"
   },
   {
-    "expect": "funos-terminal: out saved",
+    "expect": "capax-terminal: out saved",
     "qmp": {
       "execute": "input-send-event",
       "arguments": {
@@ -42,7 +42,7 @@
     }
   },
   {
-    "expect": "funos-terminal: out mouse",
+    "expect": "capax-terminal: out mouse",
     "qmp": {
       "execute": "input-send-event",
       "arguments": {
@@ -73,6 +73,6 @@
     }
   },
   {
-    "expect": "funos-terminal: out funos-sh: ready"
+    "expect": "capax-terminal: out capax-sh: ready"
   }
 ]

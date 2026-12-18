@@ -1,4 +1,4 @@
-/* funos static user image for x86_64, loaded at USER_CODE_64. */
+/* capax static user image for x86_64, loaded at USER_CODE_64. */
 OUTPUT_FORMAT(elf64-x86-64)
 OUTPUT_ARCH(i386:x86-64)
 ENTRY(_start)

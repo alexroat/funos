@@ -5,7 +5,7 @@
 //! boot and later load named children without a filesystem.
 //!
 //! Layout (little-endian):
-//! - 8 bytes magic `FUNOIRD1`
+//! - 8 bytes magic `CAPXIRD1`
 //! - u32 version (1)
 //! - u32 entry count
 //! - `count` entries of 24 bytes: name[16], u32 offset, u32 size
@@ -13,7 +13,7 @@
 
 #![forbid(unsafe_code)]
 
-pub const MAGIC: &[u8; 8] = b"FUNOIRD1";
+pub const MAGIC: &[u8; 8] = b"CAPXIRD1";
 pub const VERSION: u32 = 1;
 pub const NAME_BYTES: usize = 16;
 pub const HEADER_BYTES: usize = 16;

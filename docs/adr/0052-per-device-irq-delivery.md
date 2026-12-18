@@ -88,11 +88,11 @@ table keyed by device index is required.
 
 - `make ci`: exit 0 in 149 s, 0 warnings, 105 host tests (26 ABI + 79
   kernel-core), all four kernel builds, and the full smoke/SMP matrix with 124
-  `funos-smoke: OK` results.
-- `funos: device irq self-test ok` appears on all aarch64 task-smoke boots (22
+  `capax-smoke: OK` results.
+- `capax: device irq self-test ok` appears on all aarch64 task-smoke boots (22
   markers in the CI log); the multi-CPU `smp-tlb-smoke` runs exercise the target
   readback.
-- `funos-init: device irq path ok` appears in init, shell, exec, AP-init, and
+- `capax-init: device irq path ok` appears in init, shell, exec, AP-init, and
   `m4a-probe-smoke` arms (5 markers in the CI log).
 - The GIC enable/disable and target programming are verified through QEMU's
   GICv2 distributor registers. QEMU's uniprocessor `ITARGETSR` RAZ/WI behavior

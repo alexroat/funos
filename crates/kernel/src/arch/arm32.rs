@@ -8,8 +8,8 @@
 use core::arch::asm;
 
 #[cfg(not(feature = "board-h3"))]
-use funos_abi::Arch;
-use funos_abi::CpuStartMethod;
+use capax_abi::Arch;
+use capax_abi::CpuStartMethod;
 
 core::arch::global_asm!(include_str!("arm32/ap.S"));
 
@@ -37,7 +37,7 @@ _start:
 
     ldr sp, =__stack_top
     mov r0, r2
-    bl funos_boot
+    bl capax_boot
 2:
     wfi
     b 2b
@@ -46,7 +46,7 @@ _start:
 );
 
 #[no_mangle]
-pub extern "C" fn funos_boot(dtb: u32) -> ! {
+pub extern "C" fn capax_boot(dtb: u32) -> ! {
     super::arm_serial::serial_init();
     #[cfg(feature = "board-h3")]
     let info = {
@@ -124,7 +124,7 @@ pub extern "C" fn arm32_secondary_entry_rust(index: usize) -> ! {
         sched::init_secondary_gic();
         sched::start_secondary_timer();
     }
-    crate::console::print(format_args!("funos: cpu {} online\n", index));
+    crate::console::print(format_args!("capax: cpu {} online\n", index));
     let _ = crate::percpu::mark_online(index);
     #[cfg(feature = "sched-smoke")]
     {
@@ -140,7 +140,7 @@ pub extern "C" fn arm32_secondary_entry_rust(index: usize) -> ! {
 }
 
 /// Bring up APs with PSCI CPU_ON over the QEMU virt HVC conduit.
-pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
+pub fn start_secondary_cpus(info: &capax_abi::BootInfo) {
     #[cfg(feature = "user-smoke")]
     init_local_irq_stack();
     if info.cpu_start != CpuStartMethod::Psci || info.cpus().len() <= 1 {
@@ -163,7 +163,7 @@ pub fn start_secondary_cpus(info: &funos_abi::BootInfo) {
                 expected += 1;
             } else {
                 crate::console::print(format_args!(
-                    "funos: cpu {} start failed ret={}\n",
+                    "capax: cpu {} start failed ret={}\n",
                     index, result
                 ));
             }
@@ -193,7 +193,7 @@ pub fn run_smp_sched_smoke() {
 }
 
 /// Replace the MMU-off boot view with the W^X kernel mapping.
-pub fn protect_kernel_memory(info: &funos_abi::BootInfo) {
+pub fn protect_kernel_memory(info: &capax_abi::BootInfo) {
     mmu::enable_kernel_wx(info);
 }
 

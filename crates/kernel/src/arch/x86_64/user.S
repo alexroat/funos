@@ -343,9 +343,9 @@ x86_64_isr_table:
     .quad x86_64_isr_31
 
 .section .rodata.user_smoke, "a"
-.global funos_user_smoke_start
-funos_user_smoke_start:
-    lea rsi, [rip + funos_user_smoke_msg]
+.global capax_user_smoke_start
+capax_user_smoke_start:
+    lea rsi, [rip + capax_user_smoke_msg]
     mov edx, 18
     mov edi, 1
     mov eax, 1
@@ -355,15 +355,15 @@ funos_user_smoke_start:
     int 0x80
 1:
     jmp 1b
-funos_user_smoke_msg:
-    .ascii "funos-user: hello\n"
-.global funos_user_smoke_end
-funos_user_smoke_end:
+capax_user_smoke_msg:
+    .ascii "capax-user: hello\n"
+.global capax_user_smoke_end
+capax_user_smoke_end:
 
 .section .rodata.user_fault, "a"
-.global funos_user_fault_start
-funos_user_fault_start:
-    lea rsi, [rip + funos_user_fault_msg]
+.global capax_user_fault_start
+capax_user_fault_start:
+    lea rsi, [rip + capax_user_fault_msg]
     mov edx, 27
     mov edi, 1
     mov eax, 1
@@ -372,15 +372,15 @@ funos_user_fault_start:
     mov dword ptr [rax], 0xdeadbeef
 1:
     jmp 1b
-funos_user_fault_msg:
-    .ascii "funos-user: about to fault\n"
-.global funos_user_fault_end
-funos_user_fault_end:
+capax_user_fault_msg:
+    .ascii "capax-user: about to fault\n"
+.global capax_user_fault_end
+capax_user_fault_end:
 
 .section .rodata.user_guard, "a"
-.global funos_user_guard_start
-funos_user_guard_start:
-    lea rsi, [rip + funos_user_guard_msg]
+.global capax_user_guard_start
+capax_user_guard_start:
+    lea rsi, [rip + capax_user_guard_msg]
     mov edx, 33
     mov edi, 1
     mov eax, 1
@@ -388,15 +388,15 @@ funos_user_guard_start:
     mov rax, [rsp]
 1:
     jmp 1b
-funos_user_guard_msg:
-    .ascii "funos-user: about to guard fault\n"
-.global funos_user_guard_end
-funos_user_guard_end:
+capax_user_guard_msg:
+    .ascii "capax-user: about to guard fault\n"
+.global capax_user_guard_end
+capax_user_guard_end:
 
 .section .rodata.user_badptr, "a"
-.global funos_user_badptr_start
-funos_user_badptr_start:
-    lea rsi, [rip + funos_user_badptr_msg]
+.global capax_user_badptr_start
+capax_user_badptr_start:
+    lea rsi, [rip + capax_user_badptr_msg]
     mov edx, 33
     mov edi, 1
     mov eax, 1
@@ -417,15 +417,15 @@ funos_user_badptr_start:
     int 0x80
 3:
     jmp 3b
-funos_user_badptr_msg:
-    .ascii "funos-user: about to bad pointer\n"
-.global funos_user_badptr_end
-funos_user_badptr_end:
+capax_user_badptr_msg:
+    .ascii "capax-user: about to bad pointer\n"
+.global capax_user_badptr_end
+capax_user_badptr_end:
 
 .section .rodata.user_timer, "a"
-.global funos_user_timer_start
-funos_user_timer_start:
-    lea rsi, [rip + funos_user_timer_msg]
+.global capax_user_timer_start
+capax_user_timer_start:
+    lea rsi, [rip + capax_user_timer_msg]
     mov edx, 23
     mov edi, 1
     mov eax, 1
@@ -442,16 +442,16 @@ funos_user_timer_start:
     int 0x80
 2:
     jmp 2b
-funos_user_timer_msg:
-    .ascii "funos-user: timer loop\n"
-.global funos_user_timer_end
-funos_user_timer_end:
+capax_user_timer_msg:
+    .ascii "capax-user: timer loop\n"
+.global capax_user_timer_end
+capax_user_timer_end:
 
 .section .rodata.user_tlb, "a"
-.global funos_user_tlb_start
-funos_user_tlb_start:
+.global capax_user_tlb_start
+capax_user_tlb_start:
     lea r12, [rsp - 4096]
-    lea rsi, [rip + funos_user_tlb_msg]
+    lea rsi, [rip + capax_user_tlb_msg]
     mov edx, 23
     mov edi, 1
     mov eax, 1
@@ -459,21 +459,21 @@ funos_user_tlb_start:
 1:
     mov [r12], rax
     jmp 1b
-funos_user_tlb_msg:
-    .ascii "funos-user: timer loop\n"
-.global funos_user_tlb_end
-funos_user_tlb_end:
+capax_user_tlb_msg:
+    .ascii "capax-user: timer loop\n"
+.global capax_user_tlb_end
+capax_user_tlb_end:
 
 .section .rodata.smp_ipc, "a"
-.global funos_user_smp_ipc_start
-funos_user_smp_ipc_start:
+.global capax_user_smp_ipc_start
+capax_user_smp_ipc_start:
     sub rsp, 32
     mov eax, 0x20
     xor edi, edi
     int 0x80
     mov r12, rax
     test rax, rax
-    js funos_user_smp_ipc_fail
+    js capax_user_smp_ipc_fail
 1:
     mov rdi, r12
     mov esi, 1
@@ -485,8 +485,8 @@ funos_user_smp_ipc_start:
     jnz 1b
     mov eax, dword ptr [rsp + 16]
     cmp eax, 1
-    jne funos_user_smp_ipc_fail
-    lea rsi, [rip + funos_user_smp_ipc_msg]
+    jne capax_user_smp_ipc_fail
+    lea rsi, [rip + capax_user_smp_ipc_msg]
     mov edx, 23
     mov edi, 1
     mov eax, 1
@@ -494,13 +494,13 @@ funos_user_smp_ipc_start:
     mov edi, 42
     mov eax, 2
     int 0x80
-funos_user_smp_ipc_fail:
+capax_user_smp_ipc_fail:
     mov edi, 1
     mov eax, 2
     int 0x80
 2:
     jmp 2b
-funos_user_smp_ipc_msg:
-    .ascii "funos-user: smp ipc ok\n"
-.global funos_user_smp_ipc_end
-funos_user_smp_ipc_end:
+capax_user_smp_ipc_msg:
+    .ascii "capax-user: smp ipc ok\n"
+.global capax_user_smp_ipc_end
+capax_user_smp_ipc_end:

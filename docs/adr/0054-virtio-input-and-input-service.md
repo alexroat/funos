@@ -23,12 +23,12 @@ and recycle each used descriptor.
 
 ## Decision
 
-1. Add `funos-input-service`, a separate arm64 user image. Init creates an
+1. Add `capax-input-service`, a separate arm64 user image. Init creates an
    input event endpoint, passes the keyboard Device capability as bootstrap
    cap 0 and the endpoint as bootstrap cap 1, and revokes its own keyboard
    Device capability. Init keeps the endpoint for the future terminal service;
    the shell/console never receive the keyboard Device or the event endpoint.
-2. Add a reusable `MultiQueue` to `funos-virtio` for devices that consume one
+2. Add a reusable `MultiQueue` to `capax-virtio` for devices that consume one
    single-descriptor buffer per report. The queue pre-posts individual buffers,
    exposes used entries `(descriptor, len)`, and allows the caller to re-post
    each descriptor after reading its event.
@@ -40,7 +40,7 @@ and recycle each used descriptor.
      completion, acknowledges the device interrupt status, parses used buffers,
      and re-posts each used descriptor;
    - keeps raw events raw: for EV_KEY it prints
-     `funos-input: key type=1 code=30 value=1` (raw type/code/value) and sends
+     `capax-input: key type=1 code=30 value=1` (raw type/code/value) and sends
      a `MSG_INPUT_EVENT` message containing `(type, code, value)` on the event
      endpoint;
    - ignores non-key events locally while recycling their descriptors. Key
@@ -56,7 +56,7 @@ and recycle each used descriptor.
      required markers and the whole script are complete.
    - A QMP socket is created when a screendump or any `qmp` script action is
      requested. The existing screendump path remains unchanged.
-   - `tools/input-smoke.json` waits for `funos-input: ready` and sends QMP
+   - `tools/input-smoke.json` waits for `capax-input: ready` and sends QMP
      `send-key` with qcode `a`.
 6. `m4a-input-smoke` requires the keyboard device/input-service markers,
    the live input IRQ, and both raw key events (down `value=1`, up `value=0`).
@@ -64,11 +64,11 @@ and recycle each used descriptor.
 ## Verification
 
 - `make ci`: exit 0 in 31 s (incremental final run), 0 warnings, 105 host tests
-  (26 ABI + 79 kernel-core), all four kernel builds, 126 `funos-smoke: OK`
+  (26 ABI + 79 kernel-core), all four kernel builds, 126 `capax-smoke: OK`
   results.
-- `m4a-input-smoke` prints `funos-qmp: send-key`, `funos-input: irq ok`,
-  `funos-input: key type=1 code=30 value=1`, and
-  `funos-input: key type=1 code=30 value=0`. The QMP key code maps to KEY_A=30.
+- `m4a-input-smoke` prints `capax-qmp: send-key`, `capax-input: irq ok`,
+  `capax-input: key type=1 code=30 value=1`, and
+  `capax-input: key type=1 code=30 value=0`. The QMP key code maps to KEY_A=30.
 - Init/shell/exec/AP-init, `m4a-probe-smoke`, and `m4a-display-smoke` remain
   green; the display service and input service coexist, and the input Device
   capability is no longer held by init after handoff.

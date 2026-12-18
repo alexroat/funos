@@ -5,8 +5,8 @@
 
 .section .bss, "aw", %nobits
 .balign 16
-.global funos_secondary_stacks
-funos_secondary_stacks:
+.global capax_secondary_stacks
+capax_secondary_stacks:
     .skip 16384 * 4
 
 .section .text, "ax"
@@ -25,7 +25,7 @@ arm32_secondary_entry:
     cpsid aif
     cps #0x13
     mov r4, r0
-    ldr r1, =funos_secondary_stacks
+    ldr r1, =capax_secondary_stacks
     add r2, r4, #1
     lsl r2, r2, #14
     add sp, r1, r2

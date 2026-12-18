@@ -49,7 +49,7 @@ verifies it in EL0 on the reference target.
 6. **Verification order.** The new EL0 IPC payload runs on arm64 first
    (`task-ipc-smoke`): create endpoint, send/receive a tagged message, create a
    notification, signal/take a mask, revoke both capabilities, print
-   `funos-user: ipc ok`, exit 42. The system-call dispatch and user-copy helpers
+   `capax-user: ipc ok`, exit 42. The system-call dispatch and user-copy helpers
    compile on all four targets; the remaining targets keep their existing
    task-smokes, with the new user IPC smoke explicitly arm64-first.
 7. **Nonblocking scope.** Send/receive/wait return `WouldBlock` when the

@@ -32,15 +32,15 @@ model.
    unchanged.
 4. Add `desktop-mouse-smoke`: QMP input-send-event moves the pointer from
    (400,300) to the Files icon, clicks it and verifies the shell output
-   (`funos-terminal: out mouse`), with the 640x480 screenshot and four pixel
+   (`capax-terminal: out mouse`), with the 640x480 screenshot and four pixel
    checks. `make desktop-demo` now enables the mouse.
 
 ## Evidence
 
 - `desktop-smoke` still passes (4 pixel checks and filesystem commands).
-- `desktop-mouse-smoke` passes: Files icon click produces `funos> ls` and
-  `mouse`; two `funos-input: ready` lines and
-  `funos-init: pointer input started` are present.
+- `desktop-mouse-smoke` passes: Files icon click produces `capax> ls` and
+  `mouse`; two `capax-input: ready` lines and
+  `capax-init: pointer input started` are present.
 - Full `make ci`: exit 0 in 54.1 s incremental, 0 warnings, 105 host tests,
   144 smoke OK results including desktop mouse.
 
