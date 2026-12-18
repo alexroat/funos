@@ -1,9 +1,13 @@
 # POSIX profile and conformance
 
-**Status: not yet declared. No POSIX interface is implemented or claimed as of
-the M1 baseline (2026-12-16).** This document records the planned baseline and
-the rules for turning it into a testable profile. It must not be read as a
-compatibility claim.
+**Status: bring-up target defined, still not implemented (2026-12-18). No POSIX
+interface is claimed.** The user made a POSIX base the current objective after
+M4e.2: a hierarchical filesystem, POSIX file descriptors/process APIs, a C
+toolchain/libc that can recompile POSIX applications, and base utilities.
+The kernel stays mechanism-only; POSIX policy lives in a user-space personality
+server (ADR-0075). The profile below remains the long-term baseline; an
+explicit, smaller first declared subset and its conformance matrix will be
+published before any compatibility claim.
 
 ## Planned baseline
 
@@ -35,6 +39,26 @@ list is part of the M6 profile declaration.
 | Sockets | `AF_INET` and `AF_INET6` over the native network service, `AF_UNIX` local sockets, socket/bind/listen/accept/connect/send/recv/shutdown, `getsockopt`/`setsockopt`, resolver/`getaddrinfo`, blocking and non-blocking modes. No second network stack in the POSIX layer. |
 | C library | Required libc surface, stdio, malloc/free, strings, C/POSIX locale, errno, `setjmp`/`longjmp`, pthread and signal glue, exact C ABI and headers, documented sysroot and `funos-cc`. |
 | Shell/utilities | A POSIX shell and a small set of permissively licensed utilities for scripts, redirection, fork/exec, pipes, and interactive job control/terminal semantics. |
+
+## Initial bring-up subset (target; not implemented)
+
+The first subset will be declared and tested before expanding. It focuses on
+what a set of simple POSIX applications needs:
+
+- files: `open`, `read`, `write`, `close`, `lseek`, `stat`, `fstat`, `mkdir`,
+  `rmdir`, `unlink`, `rename`, `getcwd`, `chdir`, `opendir`, `readdir`,
+  `closedir`;
+- process basics: `exit`, `execve`, `waitpid`, `fork`, `getpid`, `dup`,
+  `dup2`, `pipe`;
+- basic signals and `SIGCHLD`/`SIGPIPE` delivery;
+- memory: `brk`/`mmap`/`munmap`;
+- time: `clock_gettime`/`nanosleep`;
+- C library: startup, strings, allocation, stdio over the file-descriptor
+  layer, and a `funos-cc` clang wrapper/sysroot.
+
+Threads/TLS, sockets, dynamic linking and the wider profile follow after the
+subset passes. `/dev` nodes are added only as a VFS front-end over native
+device services; they are not required for the first file/process tests.
 
 ## Conformance method
 

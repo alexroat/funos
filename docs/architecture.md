@@ -470,6 +470,13 @@ added.
 
 ## POSIX compatibility layer
 
+**Device-model clarification (ADR-0075):** the device tree feeds the user-space
+device manager; driver handlers are user-space services granted MMIO/IRQ/DMA
+capabilities. The kernel has no driver or device-file policy. POSIX `/dev`
+nodes, if present, are a VFS front-end over those services; they are optional
+and are not the native device API. Kernel modules in the Linux sense are not
+part of the design.
+
 POSIX policy belongs to user space. A personality/process server owns PIDs,
 credentials, file descriptor tables, signal dispositions, and the process
 hierarchy. POSIX processes are backed by kernel address spaces and threads.

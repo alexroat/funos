@@ -1,5 +1,11 @@
 # funos status
 
+**Current objective (2026-12-18): POSIX base (ADR-0075).** The user requested a
+POSIX layer, filesystem/VFS, C toolchain to rebuild POSIX applications, and base
+utilities, with an architecture simpler than Linux. POSIX is not yet
+implemented or claimed; H618 physical validation is deferred until the user
+tests the prepared images.
+
 As of 2026-12-18. This is the authoritative list of what has been built and
 verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 
