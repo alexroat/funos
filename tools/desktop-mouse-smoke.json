@@ -1,10 +1,78 @@
 [
-  {"expect": "funos-terminal: out funos-shell: ready", "keys": "save mouse yes\n"},
-  {"expect": "funos-terminal: out saved", "qmp": {"execute": "input-send-event", "arguments": {"events": [
-      {"type": "rel", "data": {"axis": "x", "value": -356}},
-      {"type": "rel", "data": {"axis": "y", "value": -140}},
-      {"type": "btn", "data": {"down": true, "button": "left"}},
-      {"type": "btn", "data": {"down": false, "button": "left"}}
-  ]}}},
-  {"expect": "funos-terminal: out mouse"}
+  {
+    "expect": "funos-terminal: out funos-shell: ready",
+    "keys": "save mouse yes\n"
+  },
+  {
+    "expect": "funos-terminal: out saved",
+    "qmp": {
+      "execute": "input-send-event",
+      "arguments": {
+        "events": [
+          {
+            "type": "rel",
+            "data": {
+              "axis": "x",
+              "value": -356
+            }
+          },
+          {
+            "type": "rel",
+            "data": {
+              "axis": "y",
+              "value": -140
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": true,
+              "button": "left"
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": false,
+              "button": "left"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "expect": "funos-terminal: out mouse",
+    "qmp": {
+      "execute": "input-send-event",
+      "arguments": {
+        "events": [
+          {
+            "type": "rel",
+            "data": {
+              "axis": "y",
+              "value": 148
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": true,
+              "button": "left"
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": false,
+              "button": "left"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "expect": "funos-terminal: out funos-sh: ready"
+  }
 ]

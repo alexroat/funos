@@ -11,7 +11,7 @@
 
 use funos_runtime as rt;
 
-static HELP: &[u8] = b"commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, exit\n";
+static HELP: &[u8] = b"commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit\n";
 static UNKNOWN: &[u8] = b"unknown command\n";
 static BAD_NAME: &[u8] = b"bad image name\n";
 static EXEC_FAILED: &[u8] = b"exec failed\n";
@@ -406,6 +406,8 @@ fn execute(
     }
     if line == b"help" {
         send_output(HELP);
+    } else if line == b"posix" {
+        run_image(b"sh", posix_request, posix_reply);
     } else if let Some(text) = line.strip_prefix(b"echo ") {
         send_output(text);
         send_output(b"\n");

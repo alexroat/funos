@@ -501,6 +501,14 @@ impl Terminal {
         self.draw_text(icon_x + 14, 225, b">", accent);
         self.draw_text(10, 264, b"System", text);
 
+        // POSIX shell launcher: switches the terminal's native shell to the
+        // C POSIX shell (the native shell owns the POSIX service endpoints).
+        self.fill_rect(icon_x, 292, icon_w, 32, border);
+        self.fill_rect(icon_x + 2, 294, icon_w - 4, 6, title);
+        self.fill_rect(icon_x + 2, 300, icon_w - 4, 22, 0xFF103322);
+        self.draw_text(icon_x + 13, 302, b"P", accent);
+        self.draw_text(10, 330, b"POSIX", text);
+
         if self.window_visible {
             // Terminal window shadow, frame, title bar and black interior.
             self.fill_rect(94, 42, 528, 348, 0xFF05_070A);
@@ -663,6 +671,10 @@ impl Terminal {
         if self.in_rect(x, y, 8, 208, 72, 68) {
             self.show_window();
             self.send_command(shell_input, b"help\n");
+        }
+        if self.in_rect(x, y, 8, 288, 72, 64) {
+            self.show_window();
+            self.send_command(shell_input, b"run sh\n");
         }
     }
 

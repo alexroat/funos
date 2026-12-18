@@ -68,6 +68,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-stdin-smoke`: C `read(0)` from console.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
+- `desktop-posix-smoke`: graphical terminal native `posix` command, `funos-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild after the per-client reply-endpoint/H618-initrd changes:
   **113.34 s**; incremental follow-up: **107.33 s**, 149 smoke OK, 0 warnings,
   105 host tests. Smoke evidence includes external utilities,

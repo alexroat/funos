@@ -654,3 +654,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0089: per-client POSIX reply endpoints and capability-transfer registration.
 - ADR-0090: reduced H618 serial initrd packaging.
 - ADR-0091: copy-on-write fork and shared/device/DMA/surface mapping inheritance.
+- ADR-0092: graphical POSIX shell access (`posix` command and desktop icon).

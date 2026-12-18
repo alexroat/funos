@@ -19,7 +19,7 @@ on all four targets: an exiting or faulting user task dies and the kernel
 continues with idle. M2 also provides host-tested IPI/pending-IPI and atomic
 object-refcount foundations. M3 adds the native capability/IPC, initrd/ELF,
 spawn/exec/wait, runtime, console-service, and serial-shell stack; M3.5a adds
-CPU topology discovery and real 2/4-vCPU QEMU boots. There is still **no POSIX layer/libc, no network API/DHCP/TCP stack, no H618 audio codec, and no booted H618 physical support yet**. POSIX is now the active objective (ADR-0075); H618 physical validation waits for the user's test. The QEMU arm64 visual stack has a desktop shell with a real terminal window; M4b.2 adds a persistent user-space filesystem on virtio-blk, M4c.1 adds a virtio-net ARP/ICMP service and M4d.1 adds virtio-snd playback. The H618 early-boot U-Boot/SPL/ATF, kernel, DTB and boot script are build-verified only; see ADR-0057, ADR-0066..0071.
+CPU topology discovery and real 2/4-vCPU QEMU boots. There is a source-level POSIX base/libc and a graphical POSIX shell entry point, but still **no authoritative process server, signals/sockets/threads/timers, full POSIX libc, network API/DHCP/TCP stack, H618 audio codec, or booted H618 physical support yet**. POSIX is now the active objective (ADR-0075); H618 physical validation waits for the user's test. The QEMU arm64 visual stack has a desktop shell with a real terminal window; M4b.2 adds a persistent user-space filesystem on virtio-blk, M4c.1 adds a virtio-net ARP/ICMP service and M4d.1 adds virtio-snd playback. The H618 early-boot U-Boot/SPL/ATF, kernel, DTB and boot script are build-verified only; see ADR-0057, ADR-0066..0071.
 See [docs/status.md](docs/status.md), [docs/m3-plan.md](docs/m3-plan.md),
 [docs/m35-plan.md](docs/m35-plan.md), and [docs/m4a-plan.md](docs/m4a-plan.md)
 for the exact verified state and next increments. **Reference target: arm64 QEMU
@@ -101,11 +101,14 @@ make desktop-demo
 Inside the graphical shell type `help`, then e.g. `mkdir docs`, `cd docs`,
 `save note hello`, `cat note`, `pwd`, `cd ..`, `ls docs`, or `run hello` for
 the C hello, `run cfiletest` when a filesystem is present for C file I/O,
-`run stdintest` for C stdin, `run dirtest` for C directory/cwd operations, or
-`run sh` for the minimal C shell and `run sh` then `echoargs one two` for argv
-(`funos-args: 3 echoargs one two`) and `forktest` for the arm64 native fork
-check; `ls`, `cat`, `mkdir`, `pwd`, `rmdir`, `rm` in that shell are external
-`u` utilities. The demo disk is `out/arm64/fs-demo.img`; the filesystem is now
+`run stdintest` for C stdin, `run dirtest` for C directory/cwd operations.
+
+For the POSIX shell, click the **POSIX** desktop icon (below System) or type
+`posix` at the native prompt (equivalent to `run sh`). The prompt changes to
+`funos-sh>`; then `pwd`, `echoargs one two`, `mkdir`, `ls`, `cat`, `rmdir`,
+`rm`, `forktest`, `shmemtest` and `exectest` are available. `exit` returns to
+the native shell. `ls`, `cat`, `mkdir`, `pwd`, `rmdir`, `rm` in that shell are
+external `u` utilities. The demo disk is `out/arm64/fs-demo.img`; the filesystem is now
 hierarchical (FUNOFS v2).
 
 For the desktop demo, `make desktop-demo` opens a separate QEMU window (Cocoa on
@@ -126,7 +129,8 @@ headless with `-display none`.
 | `make m4c-audio-demo` | interactive QEMU audio demo (use `AUDIO_BACKEND=coreaudio` by default) |
 | `make desktop-smoke` | QEMU arm64 desktop shell with terminal window, filesystem commands, QMP 640x480 screenshot and pixel checks |
 | `make desktop-demo` | interactive QEMU window showing the desktop shell, mouse pointer and a persistent demo disk |
-| `make desktop-mouse-smoke` | QMP mouse movement/click on the Files launcher, shell output and 640x480 4-pixel check |
+| `make desktop-mouse-smoke` | QMP mouse movement/click on the Files launcher, then the POSIX icon; shell output and 640x480 4-pixel check |
+| `make desktop-posix-smoke` | graphical terminal starts the C POSIX shell (`posix`, `pwd`, `echoargs one two`) |
 | `make h618-check` | build H618 kernel and verify ELF entry, raw image, 1/2/4 GiB DTBs and U-Boot boot script (no physical boot) |
 | `make h618-firmware` | optional/network: build mainline H618 U-Boot/SPL/ATF with host clang and generate `out/h618/firmware` |
 | `make h618-sd` | assemble `out/h618/funos-h618-sd.img` (64 MiB, MBR + FAT16, U-Boot at 8 KiB, early kernel/DTBs/boot.scr) |

@@ -237,7 +237,8 @@ capabilities are fully inherited and native PIDs are exposed to C
 (ADR-0086), C `execv` replaces an image with initrd argv (ADR-0087), POSIX fd/cwd state is
 per-PID with lazy parent cloning (ADR-0088), clients register per-client reply
 endpoints (ADR-0089), H618 uses a reduced initrd (ADR-0090), fork has CoW and
-special-mapping inheritance (ADR-0091), and the working status matrix is
+special-mapping inheritance (ADR-0091), the graphical terminal exposes a POSIX
+shell entry point (ADR-0092), and the working status matrix is
 docs/posix-conformance.md.
 
 ### M5 - native services and demos
