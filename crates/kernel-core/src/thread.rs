@@ -290,6 +290,18 @@ impl<const N: usize> ThreadTable<N> {
         }
     }
 
+    /// Mark the currently running thread blocked. Its saved context remains in
+    /// the thread table until the run queue switches away.
+    pub fn block(&mut self, id: ThreadId) -> bool {
+        match self.get_mut(id) {
+            Some(thread) if thread.state == ThreadState::Running => {
+                thread.state = ThreadState::Blocked;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Make a blocked thread ready and return its priority so the run queue can
     /// enqueue it.
     pub fn wake(&mut self, id: ThreadId) -> Option<u8> {
@@ -459,6 +471,18 @@ mod tests {
         assert_eq!(table.wake(id), None);
         assert!(table.mark_dead(id));
         assert_eq!(table.state(id), Some(ThreadState::Dead));
+    }
+
+    #[test]
+    fn only_running_threads_can_block() {
+        let mut table = ThreadTable::<4>::new();
+        let id = table.reserve(1, ThreadKind::Kernel).unwrap();
+        assert!(table.publish(id, 1, 2, 3, 4, 5));
+        assert!(!table.block(id));
+        assert!(table.set_state(id, ThreadState::Running));
+        assert!(table.block(id));
+        assert_eq!(table.state(id), Some(ThreadState::Blocked));
+        assert!(!table.block(id));
     }
 
     #[test]

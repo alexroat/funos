@@ -677,6 +677,19 @@ Observed markers (QEMU/TCG, one vCPU):
 - Gate review mapping and accepted limits: ADR-0041.
 - M3.5 is GREEN; M4a may begin; no M4a code started.
 
+## M3.5h scheduler lock split evidence (2026-12-18)
+
+- Replaced `IrqLock<SmpScheduler>` with `THREADS: IrqLock<ThreadTable<64>>` and
+  per-CPU `RUNQUEUES: [IrqLock<RunQueue>; MAX_CPUS]`.
+- Lock order: `KERNEL -> THREADS -> RUNQUEUES[cpu]`; no path takes a run-queue
+  then the thread table.
+- Host tests: 96 (23 ABI + 73 kernel-core), including the new block-only-running
+  thread-state test.
+- Full SMP smoke suite on all four targets at 2/4 vCPUs; `make ci`: exit 0 in
+  116 s, 0 warnings.
+- Limits: `THREADS` remains a global narrower lock; `KERNEL` split (M3.5i) and
+  concurrent TLB hardening (M3.5j) remain.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

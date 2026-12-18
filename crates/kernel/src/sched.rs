@@ -19,20 +19,106 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use funos_abi::MAX_CPUS;
 use funos_kernel_core::alloc::PAGE_SIZE;
-#[cfg(feature = "smp-ipc-smoke")]
-use funos_kernel_core::sched::ThreadState;
+use funos_kernel_core::runqueue::RunQueue;
 #[cfg(feature = "task-smoke")]
 use funos_kernel_core::sched::NO_PROCESS;
-use funos_kernel_core::sched::{ThreadId, ThreadKind, ThreadResources, PRIORITY_IDLE};
-use funos_kernel_core::smp_sched::SmpScheduler;
+use funos_kernel_core::sched::{ThreadId, ThreadKind, ThreadResources, ThreadState, PRIORITY_IDLE};
+use funos_kernel_core::thread::ThreadTable;
 
 use crate::sync::IrqLock;
 
 const THREAD_STACK_PAGES: usize = 4;
 const KERNEL_THREADS: usize = 64;
-type KernelScheduler = SmpScheduler<KERNEL_THREADS, MAX_CPUS>;
 
-static SCHEDULER: IrqLock<KernelScheduler> = IrqLock::new(SmpScheduler::new());
+// Lock order: THREADS -> RUNQUEUES[cpu]. No path takes a run-queue lock and
+// then the thread-table lock. The global KERNEL lock (process/object tables)
+// may nest outside THREADS when it calls wake_thread.
+static THREADS: IrqLock<ThreadTable<KERNEL_THREADS>> = IrqLock::new(ThreadTable::new());
+static RUNQUEUES: [IrqLock<RunQueue>; MAX_CPUS] = [
+    IrqLock::new(RunQueue::new()),
+    IrqLock::new(RunQueue::new()),
+    IrqLock::new(RunQueue::new()),
+    IrqLock::new(RunQueue::new()),
+];
+
+fn runqueue(cpu: usize) -> &'static IrqLock<RunQueue> {
+    match RUNQUEUES.get(cpu) {
+        Some(queue) => queue,
+        None => {
+            crate::console::print(format_args!("funos: CPU run queue missing\n"));
+            crate::arch::halt_forever()
+        }
+    }
+}
+
+fn mark_thread_dead(id: ThreadId) {
+    let mut threads = THREADS.lock();
+    let cpu = threads.cpu(id);
+    if !threads.mark_dead(id) {
+        return;
+    }
+    if let Some(cpu) = cpu {
+        if let Some(queue) = RUNQUEUES.get(cpu) {
+            queue.lock().remove_ready(id);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_thread_on(
+    cpu: usize,
+    id: ThreadId,
+    context: usize,
+    stack_top: u64,
+    entry: usize,
+    arg: usize,
+    address_space: usize,
+    process: Option<usize>,
+) -> bool {
+    let mut threads = THREADS.lock();
+    if threads.state(id) != Some(ThreadState::Reserved) {
+        return false;
+    }
+    if let Some(process) = process {
+        if !threads.set_process(id, process) {
+            return false;
+        }
+    }
+    if !threads.publish(id, context, stack_top, entry, arg, address_space) {
+        return false;
+    }
+    let priority = match threads.priority(id) {
+        Some(priority) => priority,
+        None => return false,
+    };
+    let kind = threads.kind(id);
+    let mut queue = runqueue(cpu).lock();
+    if !queue.enqueue(id, priority) {
+        return false;
+    }
+    if kind == Some(ThreadKind::Idle) {
+        queue.set_idle(id);
+    }
+    true
+}
+
+fn reclaim_one_dead_locked(threads: &mut ThreadTable<KERNEL_THREADS>) -> Option<ThreadResources> {
+    let mut excluded = [None; 2 * MAX_CPUS];
+    let mut cpu = 0usize;
+    while cpu < MAX_CPUS {
+        let queue = runqueue(cpu).lock();
+        excluded[cpu * 2] = queue.current();
+        excluded[cpu * 2 + 1] = queue.idle();
+        cpu += 1;
+    }
+    let id = threads.first_dead_excluding_any(&excluded)?;
+    let owner = threads.cpu(id)?;
+    let resources = threads.reclaim(id)?;
+    if owner < MAX_CPUS {
+        runqueue(owner).lock().remove_ready(id);
+    }
+    Some(resources)
+}
 
 fn current_cpu() -> usize {
     match crate::percpu::current_index() {
@@ -66,9 +152,9 @@ fn release_thread_resources(resources: ThreadResources) {
 }
 
 #[cfg(feature = "task-smoke")]
-fn activate(scheduler: &KernelScheduler, id: ThreadId) {
-    if let Some(stack_top) = scheduler.stack_top(id) {
-        let address_space = scheduler.address_space(id).unwrap_or(0);
+fn activate(threads: &ThreadTable<KERNEL_THREADS>, id: ThreadId) {
+    if let Some(stack_top) = threads.stack_top(id) {
+        let address_space = threads.address_space(id).unwrap_or(0);
         crate::arch::sched_activate(address_space, stack_top);
     }
 }
@@ -89,14 +175,22 @@ pub fn create_thread_on(
     entry: usize,
     arg: usize,
 ) -> Option<ThreadId> {
+    if cpu >= MAX_CPUS {
+        return None;
+    }
     let id = {
-        let mut scheduler = SCHEDULER.lock();
-        scheduler.reserve_on(cpu, priority, kind)?
+        let mut threads = THREADS.lock();
+        let id = threads.reserve(priority, kind)?;
+        if !threads.set_cpu(id, cpu) {
+            threads.mark_dead(id);
+            return None;
+        }
+        id
     };
     let stack = match crate::memory::alloc_zeroed_pages(THREAD_STACK_PAGES) {
         Some(stack) => stack,
         None => {
-            SCHEDULER.lock().mark_dead(id);
+            mark_thread_dead(id);
             return None;
         }
     };
@@ -104,20 +198,14 @@ pub fn create_thread_on(
     let context = match crate::arch::sched_build_context(id.raw() as usize, entry, arg, stack_top) {
         Some(context) => context,
         None => {
-            SCHEDULER.lock().mark_dead(id);
+            mark_thread_dead(id);
             return None;
         }
     };
-    let mut scheduler = SCHEDULER.lock();
-    if !scheduler.publish_on(cpu, id, context, stack_top, entry, arg, 0) {
-        scheduler.mark_dead(id);
+    if !publish_thread_on(cpu, id, context, stack_top, entry, arg, 0, None) {
+        mark_thread_dead(id);
         return None;
     }
-    if kind == ThreadKind::Idle && !scheduler.set_idle(cpu, id) {
-        scheduler.mark_dead(id);
-        return None;
-    }
-    drop(scheduler);
     kick_cpu(cpu);
     Some(id)
 }
@@ -153,14 +241,22 @@ pub fn create_user_thread_for_process_on(
     user_entry: u64,
     user_stack: u64,
 ) -> Option<ThreadId> {
+    if cpu >= MAX_CPUS {
+        return None;
+    }
     let id = {
-        let mut scheduler = SCHEDULER.lock();
-        scheduler.reserve_on(cpu, priority, ThreadKind::User)?
+        let mut threads = THREADS.lock();
+        let id = threads.reserve(priority, ThreadKind::User)?;
+        if !threads.set_cpu(id, cpu) {
+            threads.mark_dead(id);
+            return None;
+        }
+        id
     };
     let stack = match crate::memory::alloc_zeroed_pages(THREAD_STACK_PAGES) {
         Some(stack) => stack,
         None => {
-            SCHEDULER.lock().mark_dead(id);
+            mark_thread_dead(id);
             return None;
         }
     };
@@ -173,16 +269,11 @@ pub fn create_user_thread_for_process_on(
     ) {
         Some(context) => context,
         None => {
-            SCHEDULER.lock().mark_dead(id);
+            mark_thread_dead(id);
             return None;
         }
     };
-    let mut scheduler = SCHEDULER.lock();
-    if !scheduler.set_process(id, process) {
-        scheduler.mark_dead(id);
-        return None;
-    }
-    if !scheduler.publish_on(
+    if !publish_thread_on(
         cpu,
         id,
         context,
@@ -190,11 +281,11 @@ pub fn create_user_thread_for_process_on(
         user_entry as usize,
         0,
         address_space,
+        Some(process),
     ) {
-        scheduler.mark_dead(id);
+        mark_thread_dead(id);
         return None;
     }
-    drop(scheduler);
     kick_cpu(cpu);
     Some(id)
 }
@@ -220,9 +311,9 @@ pub fn create_user_thread(
 /// Return the private address-space root of the currently running thread.
 #[cfg(feature = "task-smoke")]
 pub fn current_address_space() -> Option<usize> {
-    let scheduler = SCHEDULER.lock();
-    let current = scheduler.current(current_cpu())?;
-    scheduler.address_space(current)
+    let threads = THREADS.lock();
+    let current = runqueue(current_cpu()).lock().current()?;
+    threads.address_space(current)
 }
 
 /// Install a new private address-space root on the current thread. Exec uses
@@ -230,24 +321,24 @@ pub fn current_address_space() -> Option<usize> {
 /// with the active root.
 #[cfg(feature = "task-smoke")]
 pub fn set_current_address_space(address_space: usize) -> bool {
-    let mut scheduler = SCHEDULER.lock();
-    let current = match scheduler.current(current_cpu()) {
+    let mut threads = THREADS.lock();
+    let current = match runqueue(current_cpu()).lock().current() {
         Some(id) => id,
         None => return false,
     };
-    scheduler.set_address_space(current, address_space)
+    threads.set_address_space(current, address_space)
 }
 
 /// Return the currently running thread id.
 #[cfg(feature = "task-smoke")]
 pub fn current_thread() -> Option<ThreadId> {
-    SCHEDULER.lock().current(current_cpu())
+    runqueue(current_cpu()).lock().current()
 }
 
 /// Test-only thread state query used by the cross-core wakeup smoke.
 #[cfg(feature = "smp-ipc-smoke")]
 pub fn thread_state(id: ThreadId) -> Option<ThreadState> {
-    SCHEDULER.lock().state(id)
+    THREADS.lock().state(id)
 }
 
 /// Test-only worker for the cross-core notification wakeup smoke. It waits
@@ -281,16 +372,22 @@ pub extern "C" fn smp_ipc_worker(user_raw: usize) {
 #[cfg(feature = "task-smoke")]
 pub fn wake_thread(id: ThreadId) -> bool {
     let target = {
-        let mut scheduler = SCHEDULER.lock();
-        let target = scheduler.cpu(id);
-        if !scheduler.wake(id) {
+        let mut threads = THREADS.lock();
+        let target = match threads.cpu(id) {
+            Some(cpu) if cpu < MAX_CPUS => cpu,
+            _ => return false,
+        };
+        let priority = match threads.wake(id) {
+            Some(priority) => priority,
+            None => return false,
+        };
+        let mut queue = runqueue(target).lock();
+        if !queue.enqueue(id, priority) {
             return false;
         }
         target
     };
-    if let Some(cpu) = target {
-        kick_cpu(cpu);
-    }
+    kick_cpu(target);
     true
 }
 
@@ -304,13 +401,21 @@ pub fn block_current(context: usize) -> usize {
 
 #[cfg(feature = "task-smoke")]
 pub fn block_current_on(cpu: usize, context: usize) -> usize {
-    let mut scheduler = SCHEDULER.lock();
-    let next = match scheduler.block_current_and_switch(cpu, context) {
+    let mut threads = THREADS.lock();
+    let mut queue = runqueue(cpu).lock();
+    let current = match queue.current() {
         Some(id) => id,
         None => crate::arch::halt_forever(),
     };
-    activate(&scheduler, next);
-    match scheduler.context(next) {
+    if !threads.block(current) {
+        crate::arch::halt_forever();
+    }
+    let next = match queue.preempt(&mut *threads, context) {
+        Some(id) => id,
+        None => crate::arch::halt_forever(),
+    };
+    activate(&threads, next);
+    match threads.context(next) {
         Some(context) => context,
         None => crate::arch::halt_forever(),
     }
@@ -319,9 +424,9 @@ pub fn block_current_on(cpu: usize, context: usize) -> usize {
 /// Return the process bound to the currently running thread, if any.
 #[cfg(feature = "task-smoke")]
 pub fn current_process() -> Option<usize> {
-    let scheduler = SCHEDULER.lock();
-    let current = scheduler.current(current_cpu())?;
-    let process = scheduler.process(current)?;
+    let threads = THREADS.lock();
+    let current = runqueue(current_cpu()).lock().current()?;
+    let process = threads.process(current)?;
     if process == NO_PROCESS {
         None
     } else {
@@ -382,14 +487,19 @@ pub fn terminate_current(context: usize) -> usize {
 
 #[cfg(feature = "task-smoke")]
 pub fn terminate_current_on(cpu: usize, context: usize) -> usize {
-    let mut scheduler = SCHEDULER.lock();
-    scheduler.exit_current(cpu);
-    let next = match scheduler.preempt(cpu, context) {
+    let mut threads = THREADS.lock();
+    let mut queue = runqueue(cpu).lock();
+    let current = match queue.current() {
         Some(id) => id,
         None => crate::arch::halt_forever(),
     };
-    activate(&scheduler, next);
-    match scheduler.context(next) {
+    let _ = threads.mark_dead(current);
+    let next = match queue.preempt(&mut *threads, context) {
+        Some(id) => id,
+        None => crate::arch::halt_forever(),
+    };
+    activate(&threads, next);
+    match threads.context(next) {
         Some(context) => context,
         None => crate::arch::halt_forever(),
     }
@@ -408,8 +518,8 @@ pub extern "C" fn funos_thread_start(id: usize) -> ! {
 #[no_mangle]
 pub extern "C" fn funos_thread_start_current() -> ! {
     let id = {
-        let scheduler = SCHEDULER.lock();
-        match scheduler.current(current_cpu()) {
+        let queue = runqueue(current_cpu()).lock();
+        match queue.current() {
             Some(id) => id,
             None => crate::arch::halt_forever(),
         }
@@ -419,8 +529,8 @@ pub extern "C" fn funos_thread_start_current() -> ! {
 
 fn start_thread(id: ThreadId) -> ! {
     let (entry, arg) = {
-        let scheduler = SCHEDULER.lock();
-        match (scheduler.entry(id), scheduler.arg(id)) {
+        let threads = THREADS.lock();
+        match (threads.entry(id), threads.arg(id)) {
             (Some(entry), Some(arg)) => (entry, arg),
             _ => crate::arch::halt_forever(),
         }
@@ -438,8 +548,11 @@ fn start_thread(id: ThreadId) -> ! {
 /// by the architecture after the tick; dead threads are never requeued.
 pub fn exit_current() -> ! {
     {
-        let mut scheduler = SCHEDULER.lock();
-        scheduler.exit_current(current_cpu());
+        let mut threads = THREADS.lock();
+        let queue = runqueue(current_cpu()).lock();
+        if let Some(current) = queue.current() {
+            let _ = threads.mark_dead(current);
+        }
     }
     loop {
         crate::arch::sched_wait_for_interrupt();
@@ -466,13 +579,14 @@ fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {
     #[cfg(feature = "task-tlb-smoke")]
     let mut shootdown_root = None;
     let released = {
-        let mut scheduler = SCHEDULER.lock();
-        let released = scheduler.reclaim_one_dead();
+        let mut threads = THREADS.lock();
+        let released = reclaim_one_dead_locked(&mut threads);
+        let mut queue = runqueue(cpu).lock();
         if count_tick {
-            scheduler.tick(cpu);
+            queue.tick();
             #[cfg(feature = "task-tlb-smoke")]
-            if let Some(current) = scheduler.current(cpu) {
-                if let Some(root) = scheduler.address_space(current) {
+            if let Some(current) = queue.current() {
+                if let Some(root) = threads.address_space(current) {
                     shootdown_root = Some(root);
                 }
             }
@@ -487,14 +601,15 @@ fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {
         crate::tlb_test::after_tick(root);
     }
     let next_context = {
-        let mut scheduler = SCHEDULER.lock();
-        let next = match scheduler.preempt(cpu, context) {
+        let mut threads = THREADS.lock();
+        let mut queue = runqueue(cpu).lock();
+        let next = match queue.preempt(&mut *threads, context) {
             Some(id) => id,
             None => crate::arch::halt_forever(),
         };
         #[cfg(feature = "task-smoke")]
-        activate(&scheduler, next);
-        match scheduler.context(next) {
+        activate(&threads, next);
+        match threads.context(next) {
             Some(context) => context,
             None => crate::arch::halt_forever(),
         }
@@ -512,20 +627,21 @@ pub fn tlb_shootdown(root: usize, vaddr: usize, length: usize) -> crate::tlb::Sh
 }
 
 pub fn ticks() -> u64 {
-    SCHEDULER.lock().ticks(current_cpu())
+    runqueue(current_cpu()).lock().ticks()
 }
 
 /// Enter the scheduler on a specific CPU from a boot/secondary stack.
 pub fn start_cpu(cpu: usize) -> ! {
     let context = {
-        let mut scheduler = SCHEDULER.lock();
-        let next = match scheduler.start(cpu) {
+        let mut threads = THREADS.lock();
+        let mut queue = runqueue(cpu).lock();
+        let next = match queue.start(&mut *threads) {
             Some(id) => id,
             None => crate::arch::halt_forever(),
         };
         #[cfg(feature = "task-smoke")]
-        activate(&scheduler, next);
-        match scheduler.context(next) {
+        activate(&threads, next);
+        match threads.context(next) {
             Some(context) => context,
             None => crate::arch::halt_forever(),
         }
