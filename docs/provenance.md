@@ -174,6 +174,18 @@ vendored or copied into funos; the minimal DTS files and the ELF-to-raw and
 artifact-check scripts are project code. The boot flow uses the board's
 existing U-Boot/SPL/ATF chain.
 
+## H618 firmware sources
+
+U-Boot (commit `2b2a68f`, U-Boot 2027.01-rc4) and ARM Trusted Firmware
+(commit `87cc230`, v2.16.0) are **not vendored**. The optional
+`tools/h618/build_firmware.sh` downloads them on demand from their upstream
+repositories, builds them with host clang/LLVM and the installed Rust 1.62
+`rust-lld`, applies the documented local compatibility patches, and writes only
+the resulting binaries to `out/h618/firmware`. The `boot.scr` image is generated
+by U-Boot's `mkimage` from the project's `boot.cmd`. Their upstream licenses
+apply to those downloaded sources/binaries; the funos kernel, DTB and boot
+script remain project code.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

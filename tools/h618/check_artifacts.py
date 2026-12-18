@@ -14,6 +14,7 @@ def main():
     parser.add_argument("--bin", required=True)
     parser.add_argument("--dtb-dir", required=True)
     parser.add_argument("--boot", required=True)
+    parser.add_argument("--bootscr", required=True)
     args = parser.parse_args()
 
     with open(args.elf, "rb") as handle:
@@ -59,8 +60,13 @@ def main():
         if needed not in script:
             print("H618 boot script is missing {!r}".format(needed), file=sys.stderr)
             return 1
+    with open(args.bootscr, "rb") as handle:
+        scr = handle.read(64)
+    if len(scr) < 64 or scr[:4] != b"\x27\x05\x19\x56":
+        print("H618 boot.scr is not a U-Boot legacy script image", file=sys.stderr)
+        return 1
     print(
-        "funos-h618: artifacts ok (ELF entry 0x40200000, {} raw bytes, 1g/2g/4g DTB, boot script)".format(
+        "funos-h618: artifacts ok (ELF entry 0x40200000, {} raw bytes, 1g/2g/4g DTB, boot script/scr)".format(
             len(raw)
         )
     )

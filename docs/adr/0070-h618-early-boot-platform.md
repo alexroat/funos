@@ -59,10 +59,9 @@ interface, boot script and host-side artifact checks.
 ## Limits and next
 
 - **No physical H618 boot yet.** The kernel/DTB/boot script are build-verified
-  only. The board's U-Boot/SPL/ATF chain is used; mainline SPL/U-Boot/ATF build
-  and flashing are still a separate firmware task. Building U-Boot/ATF needs an
-  aarch64 cross toolchain and the board flashing path; the board must be
-  validated by the user.
+  only. ADR-0071 now supplies an optional mainline U-Boot/SPL/ATF build script
+  (host clang/lld) and produces a combined image; flashing and UART validation
+  are still outstanding and must be done on the board.
 - The H618 kernel currently proves early platform code only. No H618 SD/SPI
   storage, HDMI display, USB input, EMAC/Ethernet, audio codec/I2S or power/
   clock drivers exist. No framebuffer or userland on H618 yet.

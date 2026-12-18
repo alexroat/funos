@@ -188,8 +188,9 @@ endpoint, shell and filesystem channels; the only init change is a
 The H618 early-boot scaffold adds no new kernel lock. The entry drops from EL2
 to EL1 before kernel initialization, the boot-area reservation is performed
 once under the existing frame-allocator lock, and PSCI CPU_ON still runs under
-the existing scheduler/SMP path (HVC on QEMU, SMC on H618). No H618 device
-driver or interrupt path exists yet.
+the existing scheduler/SMP path (HVC on QEMU, SMC on H618). The optional
+U-Boot/SPL/ATF firmware build is outside the kernel and changes no lock. No H618
+device driver or interrupt path exists yet.
 
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
@@ -235,16 +236,17 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 54.4 s (incremental; full rebuild after shared kernel/H618
+- `make ci`: exit 0 in 54.8 s (incremental; full rebuild after shared kernel/H618
   changes was 175.1 s), 0 warnings, 105 host tests, four baseline kernel builds plus the H618
   artifact check and the arm32 H3 target, and the full smoke/SMP matrix
   including QMP display/input/terminal/scrollback visual tests on arm64 and
   x86_64, the M4b block self-test, the M4b.2 visual filesystem save/cat/ls +
   reboot persistence test, M4c.1 virtio-net ARP/ICMP, M4d.1 virtio-snd
-  playback, M4e.1 desktop shell and the build-only H618 check. The reopened M3.5 gate is closed by
+  playback, M4e.1 desktop shell and the build-only H618 check (the optional
+  U-Boot/SPL/ATF firmware build is outside CI). The reopened M3.5 gate is closed by
   ADR-0046. M4a is accepted by ADR-0057; post-acceptance remediation is
   ADR-0058..0061; H3 QEMU serial boot is ADR-0062; current H618 target and
   QEMU-first path are ADR-0063; M4b.1 block probe is ADR-0064; four-cap
   unidirectional channels are ADR-0065; M4b.2 filesystem is ADR-0066; M4c.1
 network is ADR-0067; M4d.1 audio is ADR-0068; M4e.1 desktop is ADR-0069;
-H618 early boot is ADR-0070.
+H618 early boot is ADR-0070; H618 firmware build is ADR-0071.
