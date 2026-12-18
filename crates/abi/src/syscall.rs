@@ -23,6 +23,9 @@ pub const SYSCALL_ENDPOINT_RECV: u32 = 0x14;
 pub const SYSCALL_SPAWN: u32 = 0x15;
 /// Spawn with up to eight initial capabilities supplied as a user array.
 pub const SYSCALL_SPAWN_CAPS: u32 = 0x29;
+/// Clone the current user address space/context; parent gets a process handle,
+/// child returns 0. Arm64 bring-up; no POSIX PID policy in the kernel.
+pub const SYSCALL_FORK: u32 = 0x2a;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -66,6 +69,7 @@ mod tests {
             SYSCALL_ENDPOINT_RECV,
             SYSCALL_SPAWN,
             SYSCALL_SPAWN_CAPS,
+            SYSCALL_FORK,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

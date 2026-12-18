@@ -10,8 +10,8 @@ use core::arch::asm;
 #[cfg(feature = "task-smoke")]
 use funos_abi::Error;
 use funos_abi::{
-    SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE,
-    USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_TOP_64,
+    SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_FORK, SYSCALL_WRITE, USER_CODE_64,
+    USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_TOP_64,
 };
 #[cfg(feature = "task-smoke")]
 use funos_kernel_core::elf::{parse_elf64, ElfImage, PF_W, PF_X};
@@ -220,6 +220,37 @@ fn arm64_exec(frame_slice: &mut [u64], frame: *mut u64) -> *mut u64 {
 
 /// Rust side of the lower-EL AArch64 synchronous exception vector. The
 /// assembly saves a full trap frame and resumes the frame pointer returned.
+#[cfg(feature = "task-smoke")]
+fn arm64_fork(frame: *mut u64) -> *mut u64 {
+    // SAFETY: the vector passes the full 816-byte saved frame; the first 31
+    // words are x0..x30 and the frame stays valid for the kernel copy.
+    let frame_slice = unsafe { core::slice::from_raw_parts_mut(frame, 31) };
+    let parent = match crate::sched::current_process() {
+        Some(parent) => parent,
+        None => {
+            frame_slice[0] = Error::Internal.as_wire() as u64;
+            return frame;
+        }
+    };
+    let address_space = match super::mmu::clone_current_user_address_space() {
+        Some(root) => root,
+        None => {
+            frame_slice[0] = Error::OutOfMemory.as_wire() as u64;
+            return frame;
+        }
+    };
+    match crate::process::fork_child(parent, address_space, frame as usize) {
+        Ok(handle) => {
+            frame_slice[0] = handle.raw() as u64;
+            frame
+        }
+        Err(error) => {
+            frame_slice[0] = error.as_wire() as u64;
+            frame
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
     // SAFETY: the assembly vector passes a pointer to the saved x0-x30 frame;
@@ -256,6 +287,17 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
                 {
                     crate::console::print(format_args!("funos: user exit code={}\n", code));
                     crate::arch::halt_forever()
+                }
+            }
+            SYSCALL_FORK => {
+                #[cfg(feature = "task-smoke")]
+                {
+                    return arm64_fork(frame);
+                }
+                #[cfg(not(feature = "task-smoke"))]
+                {
+                    frame_slice[0] = SYSCALL_ERROR;
+                    frame
                 }
             }
             other => {

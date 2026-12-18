@@ -54,10 +54,12 @@ C child (ADR-0081). A minimal C shell with builtins (`echo`, `pwd`, `cd`, `ls`, 
 `rmdir`, `rm`, `run`, `exit`) and `opendir/readdir` is available. A fifth
 bootstrap capability now carries argv for C images launched by the C shell
 (`run <image> [args...]`), with `main(argc, argv)` and an `echoargs` example
-(ADR-0083). Standalone utilities beyond that, pipes/redirection/scripts,
-multi-process fd/cwd/stdio ownership, fork/exec/wait/signals, stat/fstat,
-permissions, the wider libc and the declared conformance subset remain to be
-built. The working status matrix is
+(ADR-0083). An arm64 native fork mechanism with bootstrap-capability
+inheritance and a C `funos_fork()` wrapper exists (ADR-0084); it returns a
+native process handle, not a PID, and shares the active POSIX service state.
+Standalone utilities beyond that, pipes/redirection/scripts, multi-process
+fd/cwd/stdio ownership, POSIX fork/exec/wait/signals, stat/fstat, permissions,
+the wider libc and the declared conformance subset remain to be built. The working status matrix is
 [docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
 claimed.
 

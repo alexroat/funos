@@ -1659,6 +1659,54 @@ pub fn load_named_image(name: &[u8]) -> SysResult<(usize, u64)> {
     crate::arch::load_user_image(image).ok_or(Error::InvalidArgument)
 }
 
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+fn inherit_fork_bootstrap_caps(parent: usize, child: usize) -> SysResult<()> {
+    let mut handles = [None; 8];
+    {
+        let caps_lock = CAPS.get(parent).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let mut slot = 1u32;
+        while slot <= 8 {
+            let handle = Handle::from_raw(0x8000 | slot);
+            if caps.lookup(handle, Rights::EMPTY).is_ok() {
+                handles[(slot - 1) as usize] = Some(handle);
+            }
+            slot += 1;
+        }
+    }
+    install_initial_caps(parent, child, handles)
+}
+
+/// Fork a user process on arm64: clone its address space, inherit the fixed
+/// bootstrap capability slots, attach a process handle for the parent, and
+/// create a child thread from the saved trap frame. POSIX PID policy is not
+/// part of the kernel; the parent receives a native process handle.
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub fn fork_child(parent: usize, address_space: usize, frame: usize) -> SysResult<Handle> {
+    let child = create_process().ok_or(Error::OutOfMemory)?;
+    if let Err(error) = inherit_fork_bootstrap_caps(parent, child) {
+        destroy_process(child);
+        crate::arch::destroy_user_address_space(address_space);
+        return Err(error);
+    }
+    let handle = match attach_process_object(parent, child) {
+        Ok(handle) => handle,
+        Err(error) => {
+            destroy_process(child);
+            crate::arch::destroy_user_address_space(address_space);
+            return Err(error);
+        }
+    };
+    let thread = crate::sched::create_user_thread_for_process_clone(1, child, address_space, frame);
+    if thread.is_none() {
+        let _ = revoke_cap(parent, handle);
+        destroy_process(child);
+        crate::arch::destroy_user_address_space(address_space);
+        return Err(Error::OutOfMemory);
+    }
+    Ok(handle)
+}
+
 /// Spawn a static ELF from the initrd as a child of `parent`. The returned
 /// handle names a `Process` object with WAIT/DUPLICATE/MANAGE rights.
 pub fn spawn_child(

@@ -15,6 +15,7 @@ pub const SYSCALL_ENDPOINT_SEND: u64 = 0x13;
 pub const SYSCALL_ENDPOINT_RECV: u64 = 0x14;
 pub const SYSCALL_SPAWN: u64 = 0x15;
 pub const SYSCALL_SPAWN_CAPS: u64 = 0x29;
+pub const SYSCALL_FORK: u64 = 0x2a;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;

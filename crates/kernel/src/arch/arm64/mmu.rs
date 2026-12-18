@@ -1113,6 +1113,85 @@ fn release_frame(address: u64) {
     }
 }
 
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn clone_user_pages(parent_root: u64, child: &mut UserAddressSpace) -> Option<()> {
+    let l1_entry = read_entry(parent_root, USER_L0_INDEX);
+    if l1_entry & 0b11 != DESC_TABLE {
+        return Some(());
+    }
+    let l1 = l1_entry & ADDRESS_MASK;
+    let mut l1_index = 0usize;
+    while l1_index < ENTRIES_PER_TABLE {
+        let l2_entry = read_entry(l1, l1_index);
+        if l2_entry & 0b11 == DESC_TABLE {
+            let l2 = l2_entry & ADDRESS_MASK;
+            let mut l2_index = 0usize;
+            while l2_index < ENTRIES_PER_TABLE {
+                let l3_entry = read_entry(l2, l2_index);
+                if l3_entry & 0b11 == DESC_TABLE {
+                    let l3 = l3_entry & ADDRESS_MASK;
+                    let mut l3_index = 0usize;
+                    while l3_index < ENTRIES_PER_TABLE {
+                        let leaf = read_entry(l3, l3_index);
+                        if leaf & DESC_PAGE == DESC_PAGE {
+                            let vaddr = ((USER_L0_INDEX as u64) << 39)
+                                | ((l1_index as u64) << 30)
+                                | ((l2_index as u64) << 21)
+                                | ((l3_index as u64) << 12);
+                            let special = user_shared_page_64(vaddr);
+                            if !special
+                                && !user_guard_page_64(vaddr)
+                                && !user_device_page_64(vaddr)
+                                && !user_dma_page_64(vaddr)
+                                && !user_surface_page_64(vaddr)
+                            {
+                                let source = leaf & ADDRESS_MASK;
+                                let frame = crate::memory::alloc_zeroed_page()?;
+                                // SAFETY: the parent PTE is present, RAM is identity mapped,
+                                // and both frames are owned by the kernel for this clone.
+                                unsafe {
+                                    core::ptr::copy_nonoverlapping(
+                                        source as *const u8,
+                                        frame as *mut u8,
+                                        USER_PAGE_SIZE as usize,
+                                    );
+                                }
+                                let writable = (leaf & AP_MASK) == AP_USER_RW;
+                                let executable = (leaf & UXN) == 0;
+                                if !child.map_page(vaddr, frame, writable, executable) {
+                                    crate::memory::free_zeroed_pages(frame, 1);
+                                    return None;
+                                }
+                            }
+                        }
+                        l3_index += 1;
+                    }
+                }
+                l2_index += 1;
+            }
+        }
+        l1_index += 1;
+    }
+    Some(())
+}
+
+/// Clone the current user address space (normal private pages). Shared/device/
+/// DMA/surface windows are not copied in this arm64 bring-up.
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+pub fn clone_current_user_address_space() -> Option<usize> {
+    let parent_root = current_root();
+    if parent_root == 0 {
+        return None;
+    }
+    let mut child = UserAddressSpace::new()?;
+    let root = child.root();
+    if clone_user_pages(parent_root, &mut child).is_none() {
+        destroy_user_address_space(root as usize);
+        return None;
+    }
+    Some(root as usize)
+}
+
 #[cfg(feature = "task-smoke")]
 pub(crate) fn destroy_user_address_space(root: usize) {
     if root == 0 {

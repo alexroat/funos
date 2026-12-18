@@ -28,8 +28,8 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | Native process create/wait | I | Kernel `spawn`/`wait`; native shell `run` (ADR-0020). |
-| C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_spawn_caps`/`funos_wait`/`funos_release` (non-POSIX names); argv via fifth cap for C-shell launches, no fork, one shared POSIX state (ADR-0082, ADR-0083). |
-| fork | N | No kernel address-space clone or POSIX fork. |
+| C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_spawn_caps`/`funos_wait`/`funos_release` (non-POSIX names); argv via fifth cap for C-shell launches; native `funos_fork` on arm64 (ADR-0084), one shared POSIX state. |
+| fork | P | Native `SYSCALL_FORK`/`funos_fork` on arm64: full address-space copy, trap-frame clone, bootstrap caps inherited; parent gets native handle not PID, no CoW, POSIX service state shared (ADR-0084). |
 | exec from POSIX/C | N | Native shell has `exec`; C image layout/argv/process server not available. |
 | exit/_exit | P | C `_exit` native syscall; no atexit/exit status conventions beyond kernel code. |
 | waitpid/process IDs | N | Kernel process handles, no POSIX PIDs/waits. |
@@ -67,8 +67,10 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-file-smoke`: C `open/read/write/close` of `cfile`, persisted in host image.
 - `posix-stdin-smoke`: C `read(0)` from console.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
-- `posix-shell-smoke`: C shell builtins, `opendir/readdir`, `run hello`, `run echoargs one two` argv, wait/release.
-- Full rebuild after kernel ABI change: **209.48 s**; incremental follow-up: **72.92 s**, 149 smoke OK, 0 warnings, 105 host tests.
+- `posix-shell-smoke`: C shell builtins, `opendir/readdir`, `run hello`, `run echoargs one two` argv, `forktest` (child marker=456, parent marker=123, wait=7), wait/release.
+- Full rebuild after the fork change: **210.27 s**; incremental follow-up:
+  **73.01 s**, 149 smoke OK, 0 warnings, 105 host tests. Smoke evidence includes
+  argv and native arm64 fork. The matrix is not a POSIX conformance claim.
 
 The matrix will be revised before any declared conformance subset; entries are
 kept honest and may be downgraded when a limit is discovered.

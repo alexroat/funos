@@ -428,6 +428,10 @@ long funos_release(long handle) {
     return syscall3(0x12, (unsigned long)handle, 0, 0);
 }
 
+long funos_fork(void) {
+    return syscall3(0x2a, 0, 0, 0);
+}
+
 static unsigned char argument_storage[384];
 static char *argument_pointers[32];
 static int argument_count;

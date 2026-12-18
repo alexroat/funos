@@ -231,8 +231,8 @@ personality/VFS service mediating fds and console input are implemented
 operations added in ADR-0081. A multi-process POSIX personality,
 fork/exec/signals, C stat/fstat, readdir, broader libc/stdio and standalone
 utilities are next. A minimal C shell with builtins exists (ADR-0082), argv is now passed through
-a fifth bootstrap capability (ADR-0083), and the working status matrix is
-docs/posix-conformance.md.
+a fifth bootstrap capability (ADR-0083), an arm64 native fork mechanism exists
+(ADR-0084), and the working status matrix is docs/posix-conformance.md.
 
 ### M5 - native services and demos
 

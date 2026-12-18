@@ -290,6 +290,69 @@ pub fn create_user_thread_for_process_on(
     Some(id)
 }
 
+/// Clone the current user trap frame into a new thread for a forked process.
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub fn create_user_thread_for_process_clone(
+    priority: u8,
+    process: usize,
+    address_space: usize,
+    frame: usize,
+) -> Option<ThreadId> {
+    create_user_thread_for_process_clone_on(current_cpu(), priority, process, address_space, frame)
+}
+
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+fn create_user_thread_for_process_clone_on(
+    cpu: usize,
+    priority: u8,
+    process: usize,
+    address_space: usize,
+    frame: usize,
+) -> Option<ThreadId> {
+    if cpu >= MAX_CPUS {
+        return None;
+    }
+    let id = {
+        let mut threads = THREADS.lock();
+        let id = threads.reserve(priority, ThreadKind::User)?;
+        if !threads.set_cpu(id, cpu) {
+            threads.mark_dead(id);
+            return None;
+        }
+        id
+    };
+    let stack = match crate::memory::alloc_zeroed_pages(THREAD_STACK_PAGES) {
+        Some(stack) => stack,
+        None => {
+            mark_thread_dead(id);
+            return None;
+        }
+    };
+    let stack_top = stack + (THREAD_STACK_PAGES * PAGE_SIZE) as u64;
+    let context = match crate::arch::sched_build_cloned_user_context(id.index(), frame, stack_top) {
+        Some(context) => context,
+        None => {
+            mark_thread_dead(id);
+            return None;
+        }
+    };
+    if !publish_thread_on(
+        cpu,
+        id,
+        context,
+        stack_top,
+        0,
+        0,
+        address_space,
+        Some(process),
+    ) {
+        mark_thread_dead(id);
+        return None;
+    }
+    kick_cpu(cpu);
+    Some(id)
+}
+
 /// Create a fresh process and a user thread bound to it.
 #[cfg(feature = "task-smoke")]
 pub fn create_user_thread(

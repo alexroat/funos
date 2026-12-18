@@ -203,6 +203,27 @@ static int run_builtin(const char *name, const char *arguments) {
         print_text("\n");
         return status == 0 ? 0 : 1;
     }
+    if (strcmp(name, "forktest") == 0) {
+        int marker = 123;
+        long child = funos_fork();
+        if (child == 0) {
+            marker = 456;
+            write(1, "funos-fork: child marker=456\n", 29);
+            _exit(7);
+        }
+        if (child < 0) {
+            command_error("forktest");
+            return 1;
+        }
+        long status = funos_wait(child);
+        funos_release(child);
+        if (marker == 123 && status == 7) {
+            write(1, "funos-fork: parent marker=123 status=7\n", 39);
+            return 0;
+        }
+        command_error("forktest");
+        return 1;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -216,7 +237,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "funos-sh builtins: help echo pwd cd ls cat mkdir rmdir rm run exit\n";
+        "funos-sh builtins: help echo pwd cd ls cat mkdir rmdir rm run forktest exit\n";
     print_text("funos-sh: ready\n");
     char line[128];
     for (;;) {

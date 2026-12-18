@@ -1513,7 +1513,9 @@ posix-shell-smoke-arm64: init-smoke-build-arm64 $(POSIX_SHELL_ELF)
 	        --timeout 25 --script tools/posix-shell-smoke.json \
 	        --expect "funos-posix: ready" --expect "funos-shell: ready" \
 	        --expect "funos-sh: ready" --expect "funos-hello: hello from C" \
-	        --expect "funos-args: 3 echoargs one two" --expect "exit 0"
+	        --expect "funos-args: 3 echoargs one two" \
+	        --expect "funos-fork: child marker=456" \
+	        --expect "funos-fork: parent marker=123 status=7" --expect "exit 0"
 
 exec-smoke-x86_64: init-smoke-build-x86_64
 	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \

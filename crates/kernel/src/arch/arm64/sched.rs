@@ -105,6 +105,32 @@ pub fn sched_activate(address_space: usize, _stack_top: u64) {
     mmu::switch_root(root);
 }
 
+/// Clone the current full trap frame onto a new kernel stack and return the
+/// child at the same user PC with x0 = 0 (the fork child return value).
+#[cfg(feature = "task-smoke")]
+pub fn sched_build_cloned_user_context(
+    _thread_id: usize,
+    source: usize,
+    stack_top: u64,
+) -> Option<usize> {
+    if stack_top < FRAME_SIZE || stack_top & 0xf != 0 || source == 0 {
+        return None;
+    }
+    let context = stack_top - FRAME_SIZE;
+    // SAFETY: source is the current 816-byte saved trap frame and context is
+    // the top of a freshly allocated zeroed kernel stack.
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            source as *const u8,
+            context as *mut u8,
+            FRAME_SIZE as usize,
+        );
+        let frame = &mut *(context as *mut TrapFrame);
+        frame.x[0] = 0;
+    }
+    Some(context as usize)
+}
+
 /// Build the initial EL0 task frame at the top of a new kernel stack.
 #[cfg(feature = "task-smoke")]
 pub fn sched_build_user_context(

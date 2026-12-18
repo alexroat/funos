@@ -120,6 +120,8 @@ pub use arm64::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::sched::sched_activate;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub use arm64::sched::sched_build_cloned_user_context;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::sched::sched_build_user_context;
 #[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
 pub use arm64::sched::{
