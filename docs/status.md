@@ -27,10 +27,10 @@ notification wakeup of a blocked user thread. The arm32 four-vCPU instability
 was a shared IRQ-mode stack and is fixed with per-CPU IRQ stacks. Per-AP x86
 TSS, a cross-CPU user-mode smoke, a parallel initrd loader/exec/exit stress,
 cross-target blocking IPC, and repeated IRQ/TLB stress are complete. The gate
-was initially closed by ADR-0041, but **M3.5 is now REOPENED by ADR-0042** to
-remove the temporary global `KERNEL`/`SCHEDULER` locks and to harden
-multi-initiator TLB shootdown. M4a is blocked again until the reopened gate is
-green.
+was initially closed by ADR-0041, but **M3.5 is now REOPENED by ADR-0042**.
+The scheduler split (M3.5h) and the process/capability/object split (M3.5i) are
+complete; multi-initiator TLB shootdown hardening (M3.5j) remains. M4a is
+blocked until the reopened gate is green.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -46,28 +46,45 @@ passes; this does not by itself close the reopened M3.5 gate.
 - Removed the single global `IrqLock<SmpScheduler>` from the kernel scheduler.
 - Added `THREADS: IrqLock<ThreadTable<64>>` and per-CPU
   `RUNQUEUES: [IrqLock<RunQueue>; MAX_CPUS]`.
-- Lock order is `KERNEL -> THREADS -> RUNQUEUES[cpu]`; current/ticks use only
-  the per-CPU lock, thread metadata uses only `THREADS`.
+- At that increment the scheduler sat under the then-current `KERNEL`;
+  M3.5i replaced `KERNEL` with `PROCESSES`/`CAPS[p]`/`OBJECTS`. Within the
+  scheduler, `THREADS -> RUNQUEUES[cpu]`; current/ticks use only the per-CPU
+  lock, thread metadata uses only `THREADS`.
 - `ThreadTable::block` plus the new wake, block, start, terminate, exit, switch,
   and reaping paths all follow the split algorithm.
 - Host tests: 96 (23 ABI + 73 kernel-core). Full SMP suite (`smp-sched`,
   `smp-tlb`, `smp-ipc`, `smp-user`, `smp-exec`, `smp-irq-tlb`) passes on all
   four targets at 2/4 vCPUs. `make ci`: exit 0 in 116 s, 0 warnings.
-- `THREADS` remains a global narrower lock; the process/capability/object lock
-  split (M3.5i) and concurrent TLB hardening (M3.5j) remain.
+- `THREADS` remains a global narrower lock; M3.5i completed the
+  process/capability/object split, and concurrent TLB hardening (M3.5j)
+  remains.
 
-## M3.5i preparation: release-report primitives (complete 2026-12-18)
+## M3.5i: process/capability/object lock split (complete 2026-12-18)
 
-- Added `ObjectTable::release_report` so only the final reference reports the
-  freed payload (kind/index) for deferred endpoint/notification/shared/process
-  cleanup.
-- Added `CapabilitySpace::revoke_report` and
-  `CapabilitySpace::release_all_report` for capability revocation and process
-  teardown.
-- Documented the target process/capability/object lock order and lifetime
-  protocol in `docs/m35i-process-lock-plan.md`.
-- Host tests: 99 (23 ABI + 76 kernel-core). `make ci`: exit 0 in 125 s, 0
-  warnings. The global `KERNEL` lock is still in use in this preparatory step.
+- Removed the global `KERNEL` lock. Process metadata, per-process capability
+  spaces, and object state now have distinct locks:
+  - `PROCESSES`: lifecycle state/exit code, Process-object id, shared-mapping
+    slot, per-process child wait queues;
+  - `CAPS[p]`: one capability space per process;
+  - `OBJECTS`: object table/refcounts plus endpoint, notification, and
+    shared-memory payloads.
+- Documented order: `PROCESSES -> CAPS[p] -> OBJECTS`, with no path taking
+  `PROCESSES` or `CAPS` while holding `OBJECTS` and no path holding two `CAPS`
+  locks. Endpoint/notification wakeups take `THREADS -> RUNQUEUES` only from
+  the object path; the scheduler never calls into process/capability/object
+  locks.
+- `mark_exited` wakes the per-process child wait queue; Process-object final
+  release and exit trigger teardown. Capability revocation/teardown uses
+  `release_report`, `revoke_report`, and `release_all_report` to reset final
+  endpoint/notification/shared payloads and recursively reap freed child
+  processes after locks are dropped.
+- Host tests: 99 (23 ABI + 76 kernel-core). `make task-smoke` self-tests
+  (capability, IPC, process, shared-memory, VM) pass on all four targets; full
+  SMP matrix passes at 2/4 vCPUs. `make ci`: exit 0 in 80 s, 0 warnings.
+- Limits: `PROCESSES` and `OBJECTS` are global domain locks and `THREADS` is
+  the approved narrower global lock; endpoint/notification operations serialize
+  on `OBJECTS`. Multi-initiator TLB hardening (M3.5j) remains. See ADR-0044 and
+  `docs/m35i-process-lock-plan.md`.
 
 ## M3.5 reopened work (in progress, 2026-12-18)
 
@@ -75,11 +92,13 @@ passes; this does not by itself close the reopened M3.5 gate.
   locks, harden concurrent TLB shootdown initiators, then re-run the full
   four-target matrix and gate review.
 - **M3.5h scheduler lock split (complete 2026-12-18):** `SCHEDULER` replaced by
-  `THREADS` plus per-CPU `RUNQUEUES`; lock order `KERNEL -> THREADS ->
-  RUNQUEUES[cpu]`; all SMP smokes still pass. See ADR-0043.
-- **M3.5i process/capability/object lock split (in progress):** design and
-  release-report primitives complete; the process.rs split is next. See
-  `docs/m35i-process-lock-plan.md`.
+  `THREADS` plus per-CPU `RUNQUEUES`; scheduler order `THREADS ->
+  RUNQUEUES[cpu]`. M3.5i later replaced the outer `KERNEL` lock. See ADR-0043.
+- **M3.5i process/capability/object lock split (complete 2026-12-18):**
+  `KERNEL` removed; `PROCESSES`, per-process `CAPS`, and `OBJECTS` locks in
+  place with documented ordering. See ADR-0044.
+- **Next increment:** M3.5j concurrent TLB shootdown initiator hardening and
+  stress.
 - M4a is blocked again until the reopened gate is green.
 
 ## M3.5 gate closure (historical; superseded by ADR-0042 on 2026-12-18)
@@ -932,7 +951,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 125 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 99 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 80 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 99 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1158,3 +1177,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5 reopened by ADR-0042 for full lock split and multi-initiator TLB hardening.
 - 2026-12-18: M3.5h scheduler lock split: `THREADS` plus per-CPU `RUNQUEUES`, lock order `KERNEL -> THREADS -> RUNQUEUES[cpu]`. `make ci` passed in 116 s with 96 host tests.
 - 2026-12-18: M3.5i preparation: release-report primitives for object/capability teardown and documented process/capability/object lock design. `make ci` passed in 125 s with 99 host tests.
+- 2026-12-18: M3.5i process/capability/object lock split: `KERNEL` removed; `PROCESSES`, per-process `CAPS`, and `OBJECTS` locks added with documented ordering, per-process wait queues, and final-reference object cleanup. `make ci` passed in 80 s with 99 host tests and 0 warnings.

@@ -19,12 +19,14 @@ rules, and the current transitional limits. It is part of the M3.5 gate's
 
 | Lock | Kind | Protects | Notes |
 | --- | --- | --- | --- |
-| `KERNEL` | `IrqLock<Option<KernelState>>` | Process table, capability tables, object table, endpoints, notifications, shared-memory records, process waiters | Global transitional lock. Syscalls and process helpers take it. It may call `wake_thread`, which takes `THREADS` and then the target `RUNQUEUES[cpu]`. |
+| `PROCESSES` | `IrqLock<Option<ProcessMetaTable>>` | Process lifecycle metadata, exit state/code, per-process Process-object id, shared-mapping slot, per-process child wait queues | Global process-domain lock. May take `CAPS[p]` and `OBJECTS`; may query the local run queue for the current thread. No scheduler path takes it. |
+| `CAPS[p]` | `IrqLock<CapabilitySpace<32>>` | One process's capability space | Per-process capability-domain lock. Taken before `OBJECTS`; no path holds two `CAPS` locks at once. |
+| `OBJECTS` | `IrqLock<Option<ObjectState>>` | Object table/refcounts, endpoint and notification payloads, shared-memory records, endpoint/notification used bits | Global object-domain lock. Capability lookups and IPC object operations hold it. May call `wake_thread` (`THREADS -> RUNQUEUES`) and current-thread queries. Never followed by `PROCESSES` or `CAPS`. |
 | `THREADS` | `IrqLock<ThreadTable<64>>` | Thread metadata: state, priority, kind, context, stack, entry/arg, address-space/process binding, owner CPU | Narrower global thread-table lock. May be followed only by a per-CPU run-queue lock. |
-| `RUNQUEUES[cpu]` | `IrqLock<RunQueue>` | Per-CPU ready queues, round-robin cursors, current thread, idle thread, ticks, need-resched | Per-CPU lock. Taken only after `THREADS` when both are required. Never followed by `THREADS` or `KERNEL`. |
+| `RUNQUEUES[cpu]` | `IrqLock<RunQueue>` | Per-CPU ready queues, round-robin cursors, current thread, idle thread, ticks, need-resched | Per-CPU lock. Taken only after `THREADS` when both are required. Never followed by `THREADS`, `PROCESSES`, `CAPS`, or `OBJECTS`. |
 | `CONSOLE_LOCK` | `IrqLock<()>` | Serial console output | Leaf lock. Used from thread and interrupt context. |
 | `FRAME_ALLOCATOR` | `IrqLock<FrameAllocator>` | Physical frame free list | Leaf lock. Frame zeroing happens after the allocator lock is released; reclaim frees frames under it. |
-| `tlb::LOCK` | `SpinLock<()>` | One in-flight TLB shootdown request | Independent of `SCHEDULER`: the timer hook performs shootdowns before `preempt`/`activate`. Target CPUs never take it. Waiters poll pending TLB IPIs while spinning. |
+| `tlb::LOCK` | `SpinLock<()>` | One in-flight TLB shootdown request | Independent of the scheduler and process/capability/object locks. The timer hook performs shootdowns before `preempt`/`activate`. Target CPUs never take it. Waiters poll pending TLB IPIs while spinning. |
 | `PENDING` | `PendingIpis` atomics | Pending IPI bits per CPU/kind | Lock-free. |
 | Per-CPU state | Atomics / banked registers | Online/timer state, IRQ stacks, current hardware id | No shared lock. |
 | x86 TSS/GDT | Per-CPU static data | TSS descriptors, ESP0/RSP0, IST1, TSS selector in TR | One TSS per CPU; BSP builds descriptors before SIPI; APs load their own TR. |
@@ -34,56 +36,78 @@ rules, and the current transitional limits. It is part of the M3.5 gate's
 The valid nesting orders are:
 
 ```
-KERNEL -> THREADS -> RUNQUEUES[cpu]
-KERNEL -> (leaf locks, when not returning to user or faulting)
+PROCESSES -> CAPS[p]
+PROCESSES -> CAPS[p] -> OBJECTS
+PROCESSES -> OBJECTS
+CAPS[p] -> OBJECTS
+PROCESSES -> RUNQUEUES[cpu]                     (wait-child current-thread query)
+CAPS[p] -> OBJECTS -> THREADS -> RUNQUEUES[cpu] (endpoint/notification wake)
+OBJECTS -> THREADS -> RUNQUEUES[cpu]            (test notification signal)
 THREADS -> RUNQUEUES[cpu]
 RUNQUEUES[cpu] alone for current/ticks queries
-FRAME_ALLOCATOR / CONSOLE_LOCK / tlb::LOCK: leaves, never ordered against KERNEL
+FRAME_ALLOCATOR / CONSOLE_LOCK / tlb::LOCK: leaves, never ordered against PROCESSES/CAPS/OBJECTS
 ```
 
 Rules in force:
 
-1. `KERNEL` may call `wake_thread`, which takes `THREADS`, then the owner
-   CPU's `RUNQUEUES[cpu]`, before kicking the CPU. No path takes `KERNEL` while
-   holding `THREADS` or a run-queue lock.
-2. Process teardown drops `KERNEL` before destroying an address space, so
-   frame-free paths do not nest `KERNEL -> FRAME_ALLOCATOR`.
-3. No scheduling path prints while `THREADS` or a run-queue lock is held.
-   Debug/evidence prints happen after releasing the scheduler locks.
-4. The TLB shootdown lock is never taken while `THREADS` or a run-queue lock is
-   held. The local test hook runs after the timer tick but before
-   `preempt`/`activate`, while the target address space is still active. Target
-   handlers are lock-free with respect to the scheduler and process locks.
-5. IRQ handlers run with the `IrqLock` discipline for `THREADS`,
-   `RUNQUEUES[cpu]`, and `CONSOLE_LOCK`; other kernel locks are not taken from
-   IRQ context.
-6. On arm32 the IRQ handler runs in IRQ mode on a per-CPU IRQ stack
+1. No path takes `PROCESSES` or `CAPS` while holding `OBJECTS`. No path takes
+   `PROCESSES`, `CAPS`, or `OBJECTS` while holding `THREADS` or a run-queue
+   lock. The scheduler never calls into process/capability/object locks.
+2. No path holds two `CAPS` locks. Initial capability installation holds the
+   parent `CAPS`, retains temporary object references, releases the parent lock,
+   then locks the child `CAPS` and installs.
+3. Endpoint and notification wakeups take `THREADS`, then the owner CPU's
+   `RUNQUEUES[cpu]`, while holding `CAPS[p] -> OBJECTS`. This is the only
+   process/object -> scheduler edge.
+4. No process/capability/object path prints while its locks are held.
+   Debug/evidence prints happen after the locks are released.
+5. The TLB shootdown lock is never taken while `THREADS`, a run-queue lock,
+   `PROCESSES`, `CAPS`, or `OBJECTS` is held. The local test hook runs after the
+   timer tick but before `preempt`/`activate`, while the target address space is
+   still active. Target handlers are lock-free with respect to the scheduler and
+   process locks.
+6. IRQ handlers run with the `IrqLock` discipline for `THREADS`,
+   `RUNQUEUES[cpu]`, and `CONSOLE_LOCK`; process/capability/object locks are
+   not taken from IRQ context.
+7. On arm32 the IRQ handler runs in IRQ mode on a per-CPU IRQ stack
    (ADR-0035), so concurrent handlers cannot corrupt one another's stacks.
-7. `RefCount` (`crates/kernel-core/src/object.rs`) is atomic and supplies the
-   last-release signal used by object slots. Retain/release of object-table
-   entries is serialized by `KERNEL`; capability lookup/duplicate/revoke and
-   process-table mutations are likewise under `KERNEL`. Host tests exercise
-   concurrent adds/releases and a concurrent last-release race.
+8. `PROCESSES`, `CAPS[p]`, and `OBJECTS` are `IrqLock`-protected, so
+   interrupt-state nesting is preserved across nested locks. Process teardown
+   collects freed child Process ids and runs their teardown after releasing
+   `PROCESSES`/`CAPS`/`OBJECTS`; callers destroy address spaces after process
+   teardown.
+9. `RefCount` (`crates/kernel-core/src/object.rs`) is atomic and supplies the
+   last-release signal used by object slots. `OBJECTS` serializes object-table
+   retain/release; `CAPS[p]` plus `OBJECTS` serialize capability
+   lookup/duplicate/revoke; `PROCESSES` serializes process metadata. Host tests
+   exercise concurrent adds/releases, a concurrent last-release race, and the
+   final-reference/bulk teardown reports.
 
 ## Transitional limits
 
-`KERNEL` remains a global process/capability/object lock. `THREADS` is a
-narrower global thread-table lock; per-CPU run-queue state is now protected by
-per-CPU locks. Scheduling decisions still serialize on `THREADS`; this is the
-approved narrower thread-table lock, not a per-thread metadata lock. The
-process/capability/object split is the next reopened-gate increment (M3.5i),
-followed by concurrent TLB hardening (M3.5j).
+The global `KERNEL` lock is gone. `PROCESSES` and `OBJECTS` remain global
+domain locks, and `THREADS` remains the narrower global thread-table lock
+accepted in ADR-0043. Endpoint/notification/shared operations hold `OBJECTS`
+while accessing the object payload, so IPC operations on different objects
+still serialize on the object-domain lock. Per-object endpoint/notification
+locks are a future scalability item, not part of the reopened objective's
+process/capability/object split.
 
 The TLB stress uses CPU0 as a single initiator. The global shootdown lock's
-multi-initiator polling path is a post-gate hardening item; the lock still
-serializes requests and target CPUs are lock-free with respect to it. These
-limits were reviewed and accepted at M3.5 gate closure (ADR-0041).
+concurrent-initiator polling path is the next hardening item (M3.5j). Until
+then, the lock serializes requests and target CPUs are lock-free with respect
+to it.
 
 ## Evidence
 
-- Host tests: 96 total, including `refcount_roundtrip`,
-  `concurrent_adds_and_releases`, `concurrent_last_release_has_one_winner`, and
-  the new block-only-running thread-state test.
+- Host tests: 99 total, including `refcount_roundtrip`,
+  `concurrent_adds_and_releases`, `concurrent_last_release_has_one_winner`,
+  the release-report tests, and the block-only-running thread-state test.
+- Kernel self-tests: capability, IPC, process, shared-memory, and VM self-tests
+  run on all four targets under `task-smoke`.
 - Kernel stress: `make smp-sched-smoke`, `make smp-tlb-smoke`,
-  `make smp-ipc-smoke` (all-target cross-core notification wakeup), and the
-  `ap-smoke`/`task-*` matrices.
+  `make smp-ipc-smoke` (all-target cross-core notification wakeup),
+  `smp-exec-smoke`, `smp-user-smoke`, `smp-irq-tlb-smoke`, and the `ap-smoke` /
+  `task-*` matrices.
+- `make ci`: exit 0 in 80 s, 0 warnings, 99 host tests, all four kernel builds,
+  and the full smoke/SMP matrix.

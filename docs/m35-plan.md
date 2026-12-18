@@ -2,8 +2,9 @@
 
 Status: **REOPENED (2026-12-18)** per ADR-0042. The initial ADR-0041 closure
 accepted the global locks; the reopened gate must remove the temporary global
-`SCHEDULER`/`KERNEL` locks and harden multi-initiator TLB shootdown. M4a is
-blocked until the reopened gate is green.
+`SCHEDULER`/`KERNEL` locks and harden multi-initiator TLB shootdown. M3.5h
+removed `SCHEDULER` and M3.5i removed `KERNEL`; multi-initiator TLB hardening
+(M3.5j) remains. M4a is blocked until the reopened gate is green.
 
 ## Acceptance
 
@@ -12,8 +13,9 @@ per-CPU scheduler/timer/stacks; cross-core IPC and wakeups; TLB shootdown;
 capability/object refcounts and documented locking; stress tests including
 parallel spawn/exec/exit, shared-memory/TLB and IRQ cases; `-smp 1` still
 passes. The original "no permanent big kernel lock" criterion (ADR-0009/0028)
-was deferred to post-gate performance work by ADR-0041; the explicit M3.5
-objective requires documented locking, which is in place.
+was deferred by ADR-0041; ADR-0042 reopened it. M3.5h removed `SCHEDULER` and
+M3.5i removed `KERNEL`, leaving documented narrower process/capability/object
+and thread-table domain locks. Concurrent TLB initiator hardening remains.
 
 ## Increments
 
@@ -49,6 +51,13 @@ objective requires documented locking, which is in place.
 - **M3.5f Cross-core TLB shootdown, IPC/wakeup migration, and concurrency
   hardening.**
 - **M3.5g Stress/acceptance matrix, metrics, docs, and gate review.**
+- **M3.5h Scheduler lock split (complete 2026-12-18):** `THREADS` plus
+  per-CPU `RUNQUEUES`. See ADR-0043.
+- **M3.5i Process/capability/object lock split (complete 2026-12-18):**
+  `KERNEL` removed; `PROCESSES`, per-process `CAPS`, and `OBJECTS` locks with
+  documented ordering. See ADR-0044.
+- **M3.5j Concurrent TLB shootdown initiator hardening and stress (next).**
+- **M3.5k Reopened gate review.**
 
 ## Evidence
 
@@ -110,3 +119,7 @@ objective requires documented locking, which is in place.
   notification wakeup smoke 2/4. `make ci` passed in 39 s with 95 host tests.
 - M3.5f2f: arm64/32-bit IRQ/TLB stress with 64 TLB shootdowns and AP workers
   under timer/IPI load. `make ci` passed in 89 s with 95 host tests.
+- M3.5h: scheduler lock split; all SMP smokes passed. `make ci` passed in 116 s
+  with 96 host tests.
+- M3.5i: process/capability/object lock split; task self-tests and full SMP
+  matrix passed. `make ci` passed in 80 s with 99 host tests and 0 warnings.

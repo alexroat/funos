@@ -701,6 +701,19 @@ Observed markers (QEMU/TCG, one vCPU):
 - Target process/capability/object lock design documented; global `KERNEL` lock
   still present in this preparatory step.
 
+## M3.5i process/capability/object lock split evidence (2026-12-18)
+
+- Removed the global `KERNEL` lock; introduced `PROCESSES`, per-process
+  `CAPS[p]`, and `OBJECTS` locks with order `PROCESSES -> CAPS[p] -> OBJECTS`.
+- Per-process child wait queues, Process-object final-release/exit teardown, and
+  final-reference cleanup for endpoint/notification/shared payloads.
+- Host tests: 99 (23 ABI + 76 kernel-core), including release-report tests.
+- `task-smoke` capability/IPC/process/shared-memory/VM self-tests pass on all
+  four targets; full SMP matrix at 2/4 vCPUs passes.
+- `make ci`: exit 0 in 80 s, 0 warnings.
+- Limits: `PROCESSES`/`OBJECTS` remain global domain locks and endpoint IPC
+  serializes on `OBJECTS`; concurrent TLB initiators (M3.5j) remain.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

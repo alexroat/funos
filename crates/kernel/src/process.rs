@@ -3,14 +3,28 @@
 //! This module is the first kernel-side wiring of the host-tested capability
 //! and object models. It is intentionally fixed-capacity: processes, global
 //! objects, capabilities per process, and endpoint objects are bounded pools.
-//! Capacity policy can become dynamic once a slab allocator exists.
+//!
+//! Locking (M3.5i):
+//!
+//! - `PROCESSES` protects process lifecycle metadata, child wait queues, the
+//!   Process object id per process, and the shared-mapping slot per process.
+//! - `CAPS[p]` protects one process's capability space.
+//! - `OBJECTS` protects the global object table plus endpoint, notification,
+//!   and shared-memory payloads.
+//!
+//! The order is `PROCESSES -> CAPS[p] -> OBJECTS`. Capability and IPC data paths
+//! take only `CAPS[p] -> OBJECTS`. No path takes `PROCESSES` or `CAPS` while
+//! holding `OBJECTS`. Endpoint and notification wakeups take scheduler locks
+//! (`THREADS -> RUNQUEUES`) while holding `CAPS[p] -> OBJECTS`; the scheduler
+//! never calls back into process/capability/object locks.
 
 #[cfg(feature = "smp-ipc-smoke")]
 use core::sync::atomic::{AtomicUsize, Ordering};
 use funos_abi::{Badge, Error, Handle, Message, Rights, SysResult};
+use funos_kernel_core::cap::CapabilitySpace;
 use funos_kernel_core::ipc::{Endpoint, Notification, ReceivedMessage, SharedMemory};
-use funos_kernel_core::object::{ObjectId, ObjectKind, ObjectTable};
-use funos_kernel_core::process::ProcessTable;
+use funos_kernel_core::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
+use funos_kernel_core::process::ProcessState;
 use funos_kernel_core::wait::WaitQueue;
 
 use crate::sync::IrqLock;
@@ -22,11 +36,13 @@ const MAX_ENDPOINTS: usize = 16;
 const ENDPOINT_QUEUE: usize = 8;
 const ENDPOINT_WAITERS: usize = 8;
 const MAX_NOTIFICATIONS: usize = 16;
-#[cfg(feature = "smp-ipc-smoke")]
-static LAST_NOTIFICATION: AtomicUsize = AtomicUsize::new(usize::MAX);
 const NOTIFICATION_WAITERS: usize = 8;
 const MAX_SHARED_MEMORY: usize = 8;
 const MAX_SHARED_PAGES: usize = funos_abi::USER_SHARED_PAGES_MAX as usize;
+const MAX_PROCESS_WAITERS: usize = MAX_PROCESSES;
+
+#[cfg(feature = "smp-ipc-smoke")]
+static LAST_NOTIFICATION: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// Result of a syscall that may either complete or block the current thread.
 /// A blocked API registers the current thread on the object's wait queue and
@@ -104,478 +120,67 @@ impl SharedMemoryRecord {
     }
 }
 
-struct KernelState {
+struct ProcessMeta {
+    active: bool,
+    state: ProcessState,
+    exit_code: u32,
+    process_object: Option<ObjectId>,
+    shared: Option<usize>,
+    waiters: WaitQueue<MAX_PROCESS_WAITERS>,
+}
+
+impl ProcessMeta {
+    const fn new() -> ProcessMeta {
+        ProcessMeta {
+            active: false,
+            state: ProcessState::Running,
+            exit_code: 0,
+            process_object: None,
+            shared: None,
+            waiters: WaitQueue::new(),
+        }
+    }
+}
+
+struct ProcessMetaTable {
+    slots: [ProcessMeta; MAX_PROCESSES],
+}
+
+impl ProcessMetaTable {
+    fn new() -> ProcessMetaTable {
+        ProcessMetaTable {
+            slots: [(); MAX_PROCESSES].map(|_| ProcessMeta::new()),
+        }
+    }
+}
+
+struct ObjectState {
     objects: ObjectTable<MAX_OBJECTS>,
-    processes: ProcessTable<MAX_PROCESSES, CAPS_PER_PROCESS>,
     endpoints: [Endpoint<ENDPOINT_QUEUE, ENDPOINT_WAITERS>; MAX_ENDPOINTS],
     endpoint_used: u32,
     notifications: [Notification<NOTIFICATION_WAITERS>; MAX_NOTIFICATIONS],
     notification_used: u32,
-    process_objects: [Option<ObjectId>; MAX_PROCESSES],
-    process_waiters: WaitQueue<MAX_PROCESSES>,
     shared_memory: [SharedMemoryRecord; MAX_SHARED_MEMORY],
-    process_shared: [Option<usize>; MAX_PROCESSES],
 }
 
-impl KernelState {
-    fn new() -> KernelState {
-        KernelState {
+impl ObjectState {
+    fn new() -> ObjectState {
+        ObjectState {
             objects: ObjectTable::new(),
-            processes: ProcessTable::new(),
-            endpoints: [(); MAX_ENDPOINTS]
-                .map(|_| Endpoint::<ENDPOINT_QUEUE, ENDPOINT_WAITERS>::new()),
+            endpoints: [(); MAX_ENDPOINTS].map(|_| Endpoint::new()),
             endpoint_used: 0,
-            notifications: [(); MAX_NOTIFICATIONS]
-                .map(|_| Notification::<NOTIFICATION_WAITERS>::new()),
+            notifications: [(); MAX_NOTIFICATIONS].map(|_| Notification::new()),
             notification_used: 0,
-            process_objects: [None; MAX_PROCESSES],
-            process_waiters: WaitQueue::new(),
             shared_memory: [(); MAX_SHARED_MEMORY].map(|_| SharedMemoryRecord::new()),
-            process_shared: [None; MAX_PROCESSES],
         }
     }
 
-    fn create_endpoint(&mut self, process: usize) -> SysResult<Handle> {
-        let KernelState {
-            objects,
-            processes,
-            endpoint_used,
-            ..
-        } = self;
-
-        let mut index = 0usize;
-        while index < MAX_ENDPOINTS {
-            if *endpoint_used & (1u32 << index) == 0 {
-                break;
-            }
-            index += 1;
-        }
-        if index == MAX_ENDPOINTS {
-            return Err(Error::OutOfMemory);
-        }
-        *endpoint_used |= 1u32 << index;
-
-        let caps = match processes.caps_mut(process) {
-            Some(caps) => caps,
-            None => {
-                *endpoint_used &= !(1u32 << index);
-                return Err(Error::NotFound);
-            }
-        };
-        let result = caps.create(
-            objects,
-            ObjectKind::Endpoint,
-            index,
-            ENDPOINT_CREATOR_RIGHTS,
-            Badge::NONE,
-        );
-        if result.is_err() {
-            *endpoint_used &= !(1u32 << index);
-        }
-        result
-    }
-
-    fn create_notification(&mut self, process: usize) -> SysResult<Handle> {
-        let KernelState {
-            objects,
-            processes,
-            notification_used,
-            ..
-        } = self;
-
-        let mut index = 0usize;
-        while index < MAX_NOTIFICATIONS {
-            if *notification_used & (1u32 << index) == 0 {
-                break;
-            }
-            index += 1;
-        }
-        if index == MAX_NOTIFICATIONS {
-            return Err(Error::OutOfMemory);
-        }
-        *notification_used |= 1u32 << index;
-
-        let caps = match processes.caps_mut(process) {
-            Some(caps) => caps,
-            None => {
-                *notification_used &= !(1u32 << index);
-                return Err(Error::NotFound);
-            }
-        };
-        let result = caps.create(
-            objects,
-            ObjectKind::Notification,
-            index,
-            NOTIFICATION_CREATOR_RIGHTS,
-            Badge::NONE,
-        );
-        if result.is_err() {
-            *notification_used &= !(1u32 << index);
-        } else {
-            #[cfg(feature = "smp-ipc-smoke")]
-            LAST_NOTIFICATION.store(index, Ordering::Release);
-        }
-        result
-    }
-
-    fn endpoint_send(&mut self, process: usize, handle: Handle, message: Message) -> SysResult<()> {
-        match self.endpoint_send_blockable(process, handle, message, false)? {
-            Blockable::Ready(()) => Ok(()),
-            Blockable::Blocked => Err(Error::WouldBlock),
-        }
-    }
-
-    fn endpoint_send_blockable(
-        &mut self,
-        process: usize,
-        handle: Handle,
-        message: Message,
-        block: bool,
-    ) -> SysResult<Blockable<()>> {
-        let (index, badge) = {
-            let KernelState {
-                objects, processes, ..
-            } = self;
-            let capability = processes
-                .caps(process)
-                .ok_or(Error::NotFound)?
-                .lookup(handle, Rights::SEND)?;
-            let info = objects.lookup(capability.object())?;
-            if info.kind() != ObjectKind::Endpoint {
-                return Err(Error::InvalidHandle);
-            }
-            let index = info.object();
-            if index >= MAX_ENDPOINTS {
-                return Err(Error::Internal);
-            }
-            (index, capability.badge())
-        };
-        match self.endpoints[index].try_send(message, badge) {
-            Ok(()) => {
-                while let Some(waiter) = self.endpoints[index].pop_receiver_waiter() {
-                    if crate::sched::wake_thread(waiter) {
-                        break;
-                    }
-                }
-                Ok(Blockable::Ready(()))
-            }
-            Err(Error::WouldBlock) => {
-                if !block {
-                    return Err(Error::WouldBlock);
-                }
-                let current = crate::sched::current_thread().ok_or(Error::Internal)?;
-                if !self.endpoints[index].register_sender(current) {
-                    return Err(Error::Busy);
-                }
-                Ok(Blockable::Blocked)
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    fn endpoint_recv(&mut self, process: usize, handle: Handle) -> SysResult<ReceivedMessage> {
-        match self.endpoint_recv_blockable(process, handle, false)? {
-            Blockable::Ready(message) => Ok(message),
-            Blockable::Blocked => Err(Error::WouldBlock),
-        }
-    }
-
-    fn endpoint_recv_blockable(
-        &mut self,
-        process: usize,
-        handle: Handle,
-        block: bool,
-    ) -> SysResult<Blockable<ReceivedMessage>> {
-        let index = {
-            let KernelState {
-                objects, processes, ..
-            } = self;
-            let capability = processes
-                .caps(process)
-                .ok_or(Error::NotFound)?
-                .lookup(handle, Rights::RECV)?;
-            let info = objects.lookup(capability.object())?;
-            if info.kind() != ObjectKind::Endpoint {
-                return Err(Error::InvalidHandle);
-            }
-            let index = info.object();
-            if index >= MAX_ENDPOINTS {
-                return Err(Error::Internal);
-            }
-            index
-        };
-        match self.endpoints[index].try_recv() {
-            Some(message) => {
-                while let Some(waiter) = self.endpoints[index].pop_sender_waiter() {
-                    if crate::sched::wake_thread(waiter) {
-                        break;
-                    }
-                }
-                Ok(Blockable::Ready(message))
-            }
-            None => {
-                if !block {
-                    return Err(Error::WouldBlock);
-                }
-                let current = crate::sched::current_thread().ok_or(Error::Internal)?;
-                if !self.endpoints[index].register_receiver(current) {
-                    return Err(Error::Busy);
-                }
-                Ok(Blockable::Blocked)
-            }
-        }
-    }
-
-    fn notification_signal(&mut self, process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
-        let index = {
-            let KernelState {
-                objects, processes, ..
-            } = self;
-            let capability = processes
-                .caps(process)
-                .ok_or(Error::NotFound)?
-                .lookup(handle, Rights::SIGNAL)?;
-            let info = objects.lookup(capability.object())?;
-            if info.kind() != ObjectKind::Notification {
-                return Err(Error::InvalidHandle);
-            }
-            let index = info.object();
-            if index >= MAX_NOTIFICATIONS {
-                return Err(Error::Internal);
-            }
-            index
-        };
-        let word = self.notifications[index].signal_bits(mask);
-        if mask != 0 {
-            while let Some(waiter) = self.notifications[index].pop_waiter() {
-                let _ = crate::sched::wake_thread(waiter);
-            }
-        }
-        Ok(word)
-    }
-
-    fn notification_take(&mut self, process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
-        match self.notification_take_blockable(process, handle, mask, false)? {
-            Blockable::Ready(bits) => Ok(bits),
-            Blockable::Blocked => Err(Error::WouldBlock),
-        }
-    }
-
-    fn notification_take_blockable(
-        &mut self,
-        process: usize,
-        handle: Handle,
-        mask: u32,
-        block: bool,
-    ) -> SysResult<Blockable<u32>> {
-        let index = {
-            let KernelState {
-                objects, processes, ..
-            } = self;
-            let capability = processes
-                .caps(process)
-                .ok_or(Error::NotFound)?
-                .lookup(handle, Rights::WAIT)?;
-            let info = objects.lookup(capability.object())?;
-            if info.kind() != ObjectKind::Notification {
-                return Err(Error::InvalidHandle);
-            }
-            let index = info.object();
-            if index >= MAX_NOTIFICATIONS {
-                return Err(Error::Internal);
-            }
-            index
-        };
-        match self.notifications[index].take(mask) {
-            Ok(bits) => Ok(Blockable::Ready(bits)),
-            Err(Error::WouldBlock) => {
-                if !block {
-                    return Err(Error::WouldBlock);
-                }
-                let current = crate::sched::current_thread().ok_or(Error::Internal)?;
-                if !self.notifications[index].register_waiter(current) {
-                    return Err(Error::Busy);
-                }
-                Ok(Blockable::Blocked)
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    fn wait_child(&mut self, parent: usize, handle: Handle) -> SysResult<u32> {
-        match self.wait_child_blockable(parent, handle, false)? {
-            Blockable::Ready(code) => Ok(code),
-            Blockable::Blocked => Err(Error::WouldBlock),
-        }
-    }
-
-    fn wait_child_blockable(
-        &mut self,
-        parent: usize,
-        handle: Handle,
-        block: bool,
-    ) -> SysResult<Blockable<u32>> {
-        let (child, code) = {
-            let KernelState {
-                objects, processes, ..
-            } = self;
-            let caps = processes.caps(parent).ok_or(Error::NotFound)?;
-            let capability = caps.lookup(handle, Rights::WAIT)?;
-            let info = objects.lookup(capability.object())?;
-            if info.kind() != ObjectKind::Process {
-                return Err(Error::InvalidHandle);
-            }
-            let child = info.object();
-            if child >= MAX_PROCESSES {
-                return Err(Error::Internal);
-            }
-            if !processes.active(child) {
-                return Err(Error::NotFound);
-            }
-            (child, processes.exit_code(child))
-        };
-        let code = match code {
-            Some(code) => code,
-            None => {
-                if !block {
-                    return Err(Error::WouldBlock);
-                }
-                let current = crate::sched::current_thread().ok_or(Error::Internal)?;
-                if !self.process_waiters.push(current) {
-                    return Err(Error::Busy);
-                }
-                return Ok(Blockable::Blocked);
-            }
-        };
-        if code > 0x7fff_ffff {
-            return Err(Error::Overflow);
-        }
-        let _ = child;
-        Ok(Blockable::Ready(code))
-    }
-
-    fn create_shared_memory(&mut self, process: usize, pages: usize) -> SysResult<Handle> {
-        if pages == 0 || pages > MAX_SHARED_PAGES {
-            return Err(Error::InvalidArgument);
-        }
-        if self.processes.caps(process).is_none() {
-            return Err(Error::NotFound);
-        }
-        let mut slot = 0usize;
-        while slot < MAX_SHARED_MEMORY && self.shared_memory[slot].in_use {
-            slot += 1;
-        }
-        if slot == MAX_SHARED_MEMORY {
-            return Err(Error::OutOfMemory);
-        }
-        let mut frames = [0u64; MAX_SHARED_PAGES];
-        let mut allocated = 0usize;
-        while allocated < pages {
-            match crate::memory::alloc_zeroed_page() {
-                Some(frame) => frames[allocated] = frame,
-                None => {
-                    let mut index = 0usize;
-                    while index < allocated {
-                        crate::memory::free_zeroed_pages(frames[index], 1);
-                        index += 1;
-                    }
-                    return Err(Error::OutOfMemory);
-                }
-            }
-            allocated += 1;
-        }
-        let memory = match SharedMemory::new(pages) {
-            Ok(memory) => memory,
-            Err(error) => {
-                let mut index = 0usize;
-                while index < allocated {
-                    crate::memory::free_zeroed_pages(frames[index], 1);
-                    index += 1;
-                }
-                return Err(error);
-            }
-        };
-        let KernelState {
-            objects,
-            processes,
-            shared_memory,
-            ..
-        } = self;
-        shared_memory[slot] = SharedMemoryRecord {
-            memory,
-            frames,
-            released: false,
-            in_use: true,
-        };
-        let caps = match processes.caps_mut(process) {
-            Some(caps) => caps,
-            None => {
-                release_shared_record(&mut shared_memory[slot]);
-                return Err(Error::NotFound);
-            }
-        };
-        let result = caps.create(
-            objects,
-            ObjectKind::SharedMemory,
-            slot,
-            SHARED_MEMORY_RIGHTS,
-            Badge::NONE,
-        );
-        if result.is_err() {
-            release_shared_record(&mut shared_memory[slot]);
-        }
-        result
-    }
-
-    fn map_shared_memory(&mut self, process: usize, handle: Handle) -> SysResult<u64> {
-        let KernelState {
-            objects,
-            processes,
-            shared_memory,
-            process_shared,
-            ..
-        } = self;
-        let caps = processes.caps(process).ok_or(Error::NotFound)?;
-        let capability = caps.lookup(handle, Rights::MAP)?;
-        let info = objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::SharedMemory {
-            return Err(Error::InvalidHandle);
-        }
-        let slot = info.object();
-        if slot >= MAX_SHARED_MEMORY {
-            return Err(Error::Internal);
-        }
-        if process_shared.get(process).copied().flatten().is_some() {
-            return Err(Error::Busy);
-        }
-        let record = &mut shared_memory[slot];
-        if !record.in_use {
-            return Err(Error::NotFound);
-        }
-        let pages = record.memory.pages();
-        let frames = record.frames;
-        let writable = capability.rights().contains(Rights::WRITE);
-        if !crate::arch::map_user_shared_pages_current(&frames[..pages], writable) {
-            return Err(Error::OutOfMemory);
-        }
-        record.memory.attach()?;
-        *process_shared.get_mut(process).ok_or(Error::Internal)? = Some(slot);
-        Ok(shared_base())
-    }
-
-    fn detach_shared_mapping(&mut self, process: usize) {
-        let slot = match self.process_shared.get(process).copied().flatten() {
-            Some(slot) => slot,
-            None => return,
-        };
+    fn detach_shared_slot(&mut self, slot: usize) {
         if let Some(record) = self.shared_memory.get_mut(slot) {
             if record.in_use {
                 let _ = record.memory.detach();
                 maybe_release_shared_record(record);
             }
-        }
-        if let Some(entry) = self.process_shared.get_mut(process) {
-            *entry = None;
         }
     }
 
@@ -587,211 +192,465 @@ impl KernelState {
             }
         }
     }
-
-    fn release_process_slot(&mut self, process: usize) -> bool {
-        self.detach_shared_mapping(process);
-        let KernelState {
-            processes,
-            objects,
-            process_objects,
-            ..
-        } = self;
-        let destroyed = processes.destroy(process, objects);
-        if let Some(slot) = process_objects.get_mut(process) {
-            *slot = None;
-        }
-        destroyed
-    }
-
-    fn install_initial_caps(
-        &mut self,
-        parent: usize,
-        child: usize,
-        handles: [Option<Handle>; 2],
-    ) -> SysResult<()> {
-        if handles.iter().all(|handle| handle.is_none()) {
-            return Ok(());
-        }
-        if handles[0].is_none() {
-            return Err(Error::InvalidArgument);
-        }
-        let first_handle = handles[0].ok_or(Error::InvalidArgument)?;
-        let second_handle = handles[1];
-        let KernelState {
-            objects, processes, ..
-        } = self;
-        let (first, second) = {
-            let parent_caps = processes.caps(parent).ok_or(Error::NotFound)?;
-            let first = parent_caps.lookup(first_handle, Rights::DUPLICATE)?;
-            let second = match second_handle {
-                Some(handle) => Some(parent_caps.lookup(handle, Rights::DUPLICATE)?),
-                None => None,
-            };
-            (first, second)
-        };
-        let child_caps = processes.caps_mut(child).ok_or(Error::NotFound)?;
-        let mut capabilities = [Some(first), second];
-        for capability in capabilities.iter_mut().flatten() {
-            // The shell delegates the same console endpoints to its own
-            // children, so duplication remains allowed. Management and
-            // transfer rights are not part of the bootstrap capability.
-            let rights = capability
-                .rights()
-                .without(Rights::MANAGE)
-                .without(Rights::TRANSFER);
-            child_caps.install(objects, capability.object(), rights, capability.badge())?;
-        }
-        Ok(())
-    }
-
-    fn attach_process_object(&mut self, parent: usize, child: usize) -> SysResult<Handle> {
-        if child >= MAX_PROCESSES || self.process_objects[child].is_some() {
-            return Err(Error::AlreadyExists);
-        }
-        let KernelState {
-            objects,
-            processes,
-            process_objects,
-            ..
-        } = self;
-        let caps = processes.caps_mut(parent).ok_or(Error::NotFound)?;
-        let handle = caps.create(
-            objects,
-            ObjectKind::Process,
-            child,
-            PROCESS_CREATOR_RIGHTS,
-            Badge::NONE,
-        )?;
-        let id = caps.lookup(handle, Rights::EMPTY)?.object();
-        *process_objects.get_mut(child).ok_or(Error::Internal)? = Some(id);
-        Ok(handle)
-    }
-
-    fn duplicate_cap(
-        &mut self,
-        process: usize,
-        handle: Handle,
-        rights: Rights,
-    ) -> SysResult<Handle> {
-        let KernelState {
-            objects, processes, ..
-        } = self;
-        let caps = processes.caps_mut(process).ok_or(Error::NotFound)?;
-        caps.duplicate(objects, handle, rights)
-    }
-
-    fn revoke_cap(&mut self, process: usize, handle: Handle) -> SysResult<()> {
-        let (object_id, kind, payload) = {
-            let KernelState {
-                objects, processes, ..
-            } = self;
-            let object_id = processes
-                .caps(process)
-                .ok_or(Error::NotFound)?
-                .lookup(handle, Rights::EMPTY)?
-                .object();
-            let info = objects.lookup(object_id)?;
-            (object_id, info.kind(), info.object())
-        };
-        {
-            let KernelState {
-                objects, processes, ..
-            } = self;
-            processes
-                .caps_mut(process)
-                .ok_or(Error::NotFound)?
-                .revoke(objects, handle)?;
-        }
-
-        if matches!(self.objects.lookup(object_id), Err(Error::StaleHandle)) {
-            match kind {
-                ObjectKind::Endpoint if payload < MAX_ENDPOINTS => {
-                    self.endpoints[payload] = Endpoint::<ENDPOINT_QUEUE, ENDPOINT_WAITERS>::new();
-                    self.endpoint_used &= !(1u32 << payload);
-                }
-                ObjectKind::Notification if payload < MAX_NOTIFICATIONS => {
-                    self.notifications[payload] = Notification::<NOTIFICATION_WAITERS>::new();
-                    self.notification_used &= !(1u32 << payload);
-                }
-                ObjectKind::Process if payload < MAX_PROCESSES => {
-                    let exited = self.processes.exit_code(payload).is_some();
-                    if let Some(slot) = self.process_objects.get_mut(payload) {
-                        *slot = None;
-                    }
-                    if exited {
-                        self.release_process_slot(payload);
-                    }
-                }
-                ObjectKind::SharedMemory if payload < MAX_SHARED_MEMORY => {
-                    self.release_shared_object(payload);
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
 }
 
-static KERNEL: IrqLock<Option<KernelState>> = IrqLock::new(None);
+static PROCESSES: IrqLock<Option<ProcessMetaTable>> = IrqLock::new(None);
+static CAPS: [IrqLock<CapabilitySpace<CAPS_PER_PROCESS>>; MAX_PROCESSES] = [
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+    IrqLock::new(CapabilitySpace::new()),
+];
+static OBJECTS: IrqLock<Option<ObjectState>> = IrqLock::new(None);
 
 pub fn init() {
-    let mut kernel = KERNEL.lock();
-    *kernel = Some(KernelState::new());
+    {
+        let mut processes = PROCESSES.lock();
+        *processes = Some(ProcessMetaTable::new());
+    }
+    for caps in CAPS.iter() {
+        let mut guard = caps.lock();
+        *guard = CapabilitySpace::new();
+    }
+    {
+        let mut objects = OBJECTS.lock();
+        *objects = Some(ObjectState::new());
+    }
+    #[cfg(feature = "smp-ipc-smoke")]
+    LAST_NOTIFICATION.store(usize::MAX, Ordering::Release);
+}
+
+fn cleanup_object_locked(state: &mut ObjectState, info: ObjectInfo) -> Option<usize> {
+    let payload = info.object();
+    match info.kind() {
+        ObjectKind::Endpoint if payload < MAX_ENDPOINTS => {
+            state.endpoints[payload] = Endpoint::new();
+            state.endpoint_used &= !(1u32 << payload);
+            None
+        }
+        ObjectKind::Notification if payload < MAX_NOTIFICATIONS => {
+            state.notifications[payload] = Notification::new();
+            state.notification_used &= !(1u32 << payload);
+            None
+        }
+        ObjectKind::SharedMemory if payload < MAX_SHARED_MEMORY => {
+            state.release_shared_object(payload);
+            None
+        }
+        ObjectKind::Process if payload < MAX_PROCESSES => Some(payload),
+        _ => None,
+    }
 }
 
 pub fn create_process() -> Option<usize> {
-    let mut kernel = KERNEL.lock();
-    kernel.as_mut()?.processes.create()
+    let mut processes = PROCESSES.lock();
+    let table = processes.as_mut()?;
+    let mut index = 0usize;
+    while index < MAX_PROCESSES {
+        if !table.slots[index].active {
+            let meta = &mut table.slots[index];
+            meta.active = true;
+            meta.state = ProcessState::Running;
+            meta.exit_code = 0;
+            meta.process_object = None;
+            meta.shared = None;
+            meta.waiters = WaitQueue::new();
+            CAPS[index].lock().reset_bootstrap_slots();
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
 }
 
 pub fn destroy_process(process: usize) -> bool {
-    let mut kernel = KERNEL.lock();
-    match kernel.as_mut() {
-        Some(state) => state.release_process_slot(process),
-        None => false,
+    let mut waiters = [None; MAX_PROCESS_WAITERS];
+    let mut waiter_count = 0usize;
+    let mut pending = [None; CAPS_PER_PROCESS];
+    let mut pending_count = 0usize;
+    {
+        let caps_lock = match CAPS.get(process) {
+            Some(caps) => caps,
+            None => return false,
+        };
+        let mut processes = PROCESSES.lock();
+        let mut caps = caps_lock.lock();
+        let mut objects = OBJECTS.lock();
+        let table = match processes.as_mut() {
+            Some(table) => table,
+            None => return false,
+        };
+        let state = match objects.as_mut() {
+            Some(state) => state,
+            None => return false,
+        };
+        let meta = match table.slots.get_mut(process) {
+            Some(meta) => meta,
+            None => return false,
+        };
+        if !meta.active {
+            return false;
+        }
+        meta.active = false;
+        meta.state = ProcessState::Running;
+        meta.exit_code = 0;
+        meta.process_object = None;
+        while let Some(id) = meta.waiters.pop() {
+            if waiter_count < waiters.len() {
+                waiters[waiter_count] = Some(id);
+                waiter_count += 1;
+            }
+        }
+        if let Some(slot) = meta.shared.take() {
+            state.detach_shared_slot(slot);
+        }
+        let mut reports = [None; CAPS_PER_PROCESS];
+        let count = caps.release_all_report(&mut state.objects, &mut reports);
+        for info in reports.iter().take(count).flatten() {
+            if let Some(child) = cleanup_object_locked(state, *info) {
+                if pending_count < pending.len() {
+                    pending[pending_count] = Some(child);
+                    pending_count += 1;
+                }
+            }
+        }
     }
-}
-
-pub fn create_shared_memory(process: usize, pages: usize) -> SysResult<Handle> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .create_shared_memory(process, pages)
-}
-
-pub fn map_shared_memory(process: usize, handle: Handle) -> SysResult<u64> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .map_shared_memory(process, handle)
-}
-
-pub fn detach_shared_mapping(process: usize) -> bool {
-    let mut kernel = KERNEL.lock();
-    let state = match kernel.as_mut() {
-        Some(state) => state,
-        None => return false,
-    };
-    state.detach_shared_mapping(process);
+    for waiter in waiters.iter().take(waiter_count).flatten() {
+        let _ = crate::sched::wake_thread(*waiter);
+    }
+    for child in pending.iter().take(pending_count).flatten() {
+        maybe_release_process(*child);
+    }
     true
 }
 
-pub fn attach_process_object(parent: usize, child: usize) -> SysResult<Handle> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .attach_process_object(parent, child)
+fn maybe_release_process(process: usize) -> bool {
+    {
+        let mut processes = PROCESSES.lock();
+        let table = match processes.as_mut() {
+            Some(table) => table,
+            None => return false,
+        };
+        let meta = match table.slots.get_mut(process) {
+            Some(meta) => meta,
+            None => return false,
+        };
+        if !meta.active {
+            return false;
+        }
+        if let Some(object_id) = meta.process_object {
+            let alive = {
+                let objects = OBJECTS.lock();
+                objects
+                    .as_ref()
+                    .map(|state| state.objects.lookup(object_id).is_ok())
+                    .unwrap_or(false)
+            };
+            if alive {
+                return false;
+            }
+            meta.process_object = None;
+        }
+        if meta.state != ProcessState::Exited {
+            return false;
+        }
+    }
+    destroy_process(process)
+}
+
+pub fn is_active(process: usize) -> bool {
+    let processes = PROCESSES.lock();
+    processes
+        .as_ref()
+        .and_then(|table| table.slots.get(process))
+        .map(|meta| meta.active)
+        .unwrap_or(false)
+}
+
+pub fn create_endpoint(process: usize) -> SysResult<Handle> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let mut index = 0usize;
+    while index < MAX_ENDPOINTS && state.endpoint_used & (1u32 << index) != 0 {
+        index += 1;
+    }
+    if index == MAX_ENDPOINTS {
+        return Err(Error::OutOfMemory);
+    }
+    state.endpoints[index] = Endpoint::new();
+    let result = caps.create(
+        &mut state.objects,
+        ObjectKind::Endpoint,
+        index,
+        ENDPOINT_CREATOR_RIGHTS,
+        Badge::NONE,
+    );
+    match result {
+        Ok(handle) => {
+            state.endpoint_used |= 1u32 << index;
+            Ok(handle)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub fn duplicate_cap(process: usize, handle: Handle, rights: Rights) -> SysResult<Handle> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    caps.duplicate(&mut state.objects, handle, rights)
+}
+
+pub fn revoke_cap(process: usize, handle: Handle) -> SysResult<()> {
+    let pending_child = {
+        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+        let mut caps = caps_lock.lock();
+        let mut objects = OBJECTS.lock();
+        let state = objects.as_mut().ok_or(Error::Internal)?;
+        let report = caps.revoke_report(&mut state.objects, handle)?;
+        report.and_then(|info| cleanup_object_locked(state, info))
+    };
+    if let Some(child) = pending_child {
+        maybe_release_process(child);
+    }
+    Ok(())
+}
+
+pub fn create_notification(process: usize) -> SysResult<Handle> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let mut index = 0usize;
+    while index < MAX_NOTIFICATIONS && state.notification_used & (1u32 << index) != 0 {
+        index += 1;
+    }
+    if index == MAX_NOTIFICATIONS {
+        return Err(Error::OutOfMemory);
+    }
+    state.notifications[index] = Notification::new();
+    let result = caps.create(
+        &mut state.objects,
+        ObjectKind::Notification,
+        index,
+        NOTIFICATION_CREATOR_RIGHTS,
+        Badge::NONE,
+    );
+    match result {
+        Ok(handle) => {
+            state.notification_used |= 1u32 << index;
+            #[cfg(feature = "smp-ipc-smoke")]
+            LAST_NOTIFICATION.store(index, Ordering::Release);
+            Ok(handle)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(feature = "smp-ipc-smoke")]
+pub fn signal_last_notification(mask: u32) -> bool {
+    let index = LAST_NOTIFICATION.load(Ordering::Acquire);
+    if index >= MAX_NOTIFICATIONS {
+        return false;
+    }
+    let mut objects = OBJECTS.lock();
+    let state = match objects.as_mut() {
+        Some(state) => state,
+        None => return false,
+    };
+    if state.notification_used & (1u32 << index) == 0 {
+        return false;
+    }
+    let _ = state.notifications[index].signal_bits(mask);
+    if mask != 0 {
+        while let Some(waiter) = state.notifications[index].pop_waiter() {
+            let _ = crate::sched::wake_thread(waiter);
+        }
+    }
+    true
+}
+
+pub fn endpoint_send(process: usize, handle: Handle, message: Message) -> SysResult<()> {
+    match endpoint_send_blockable(process, handle, message, false)? {
+        Blockable::Ready(()) => Ok(()),
+        Blockable::Blocked => Err(Error::WouldBlock),
+    }
+}
+
+pub fn endpoint_send_blockable(
+    process: usize,
+    handle: Handle,
+    message: Message,
+    block: bool,
+) -> SysResult<Blockable<()>> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::SEND)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::Endpoint {
+        return Err(Error::InvalidHandle);
+    }
+    let index = info.object();
+    if index >= MAX_ENDPOINTS {
+        return Err(Error::Internal);
+    }
+    match state.endpoints[index].try_send(message, capability.badge()) {
+        Ok(()) => {
+            while let Some(waiter) = state.endpoints[index].pop_receiver_waiter() {
+                if crate::sched::wake_thread(waiter) {
+                    break;
+                }
+            }
+            Ok(Blockable::Ready(()))
+        }
+        Err(Error::WouldBlock) => {
+            if !block {
+                return Err(Error::WouldBlock);
+            }
+            let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+            if !state.endpoints[index].register_sender(current) {
+                return Err(Error::Busy);
+            }
+            Ok(Blockable::Blocked)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub fn endpoint_recv(process: usize, handle: Handle) -> SysResult<ReceivedMessage> {
+    match endpoint_recv_blockable(process, handle, false)? {
+        Blockable::Ready(message) => Ok(message),
+        Blockable::Blocked => Err(Error::WouldBlock),
+    }
+}
+
+pub fn endpoint_recv_blockable(
+    process: usize,
+    handle: Handle,
+    block: bool,
+) -> SysResult<Blockable<ReceivedMessage>> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::RECV)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::Endpoint {
+        return Err(Error::InvalidHandle);
+    }
+    let index = info.object();
+    if index >= MAX_ENDPOINTS {
+        return Err(Error::Internal);
+    }
+    match state.endpoints[index].try_recv() {
+        Some(message) => {
+            while let Some(waiter) = state.endpoints[index].pop_sender_waiter() {
+                if crate::sched::wake_thread(waiter) {
+                    break;
+                }
+            }
+            Ok(Blockable::Ready(message))
+        }
+        None => {
+            if !block {
+                return Err(Error::WouldBlock);
+            }
+            let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+            if !state.endpoints[index].register_receiver(current) {
+                return Err(Error::Busy);
+            }
+            Ok(Blockable::Blocked)
+        }
+    }
+}
+
+pub fn notification_signal(process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::SIGNAL)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::Notification {
+        return Err(Error::InvalidHandle);
+    }
+    let index = info.object();
+    if index >= MAX_NOTIFICATIONS {
+        return Err(Error::Internal);
+    }
+    let word = state.notifications[index].signal_bits(mask);
+    if mask != 0 {
+        while let Some(waiter) = state.notifications[index].pop_waiter() {
+            let _ = crate::sched::wake_thread(waiter);
+        }
+    }
+    Ok(word)
+}
+
+pub fn notification_take(process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
+    match notification_take_blockable(process, handle, mask, false)? {
+        Blockable::Ready(bits) => Ok(bits),
+        Blockable::Blocked => Err(Error::WouldBlock),
+    }
+}
+
+pub fn notification_take_blockable(
+    process: usize,
+    handle: Handle,
+    mask: u32,
+    block: bool,
+) -> SysResult<Blockable<u32>> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::WAIT)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::Notification {
+        return Err(Error::InvalidHandle);
+    }
+    let index = info.object();
+    if index >= MAX_NOTIFICATIONS {
+        return Err(Error::Internal);
+    }
+    match state.notifications[index].take(mask) {
+        Ok(bits) => Ok(Blockable::Ready(bits)),
+        Err(Error::WouldBlock) => {
+            if !block {
+                return Err(Error::WouldBlock);
+            }
+            let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+            if !state.notifications[index].register_waiter(current) {
+                return Err(Error::Busy);
+            }
+            Ok(Blockable::Blocked)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub fn wait_child(parent: usize, handle: Handle) -> SysResult<u32> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .wait_child(parent, handle)
+    match wait_child_blockable(parent, handle, false)? {
+        Blockable::Ready(code) => Ok(code),
+        Blockable::Blocked => Err(Error::WouldBlock),
+    }
 }
 
 pub fn wait_child_blockable(
@@ -799,31 +658,343 @@ pub fn wait_child_blockable(
     handle: Handle,
     block: bool,
 ) -> SysResult<Blockable<u32>> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .wait_child_blockable(parent, handle, block)
+    let mut processes = PROCESSES.lock();
+    let table = processes.as_mut().ok_or(Error::Internal)?;
+    let parent_active = table
+        .slots
+        .get(parent)
+        .map(|meta| meta.active)
+        .unwrap_or(false);
+    if !parent_active {
+        return Err(Error::NotFound);
+    }
+    let caps_lock = CAPS.get(parent).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::WAIT)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::Process {
+        return Err(Error::InvalidHandle);
+    }
+    let child = info.object();
+    if child >= MAX_PROCESSES {
+        return Err(Error::Internal);
+    }
+    let child_meta = table.slots.get_mut(child).ok_or(Error::NotFound)?;
+    if !child_meta.active {
+        return Err(Error::NotFound);
+    }
+    let code = if child_meta.state == ProcessState::Exited {
+        Some(child_meta.exit_code)
+    } else {
+        None
+    };
+    match code {
+        Some(code) => {
+            if code > 0x7fff_ffff {
+                Err(Error::Overflow)
+            } else {
+                Ok(Blockable::Ready(code))
+            }
+        }
+        None => {
+            if !block {
+                return Err(Error::WouldBlock);
+            }
+            let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+            if !child_meta.waiters.push(current) {
+                return Err(Error::Busy);
+            }
+            Ok(Blockable::Blocked)
+        }
+    }
+}
+
+pub fn attach_process_object(parent: usize, child: usize) -> SysResult<Handle> {
+    let mut processes = PROCESSES.lock();
+    let table = processes.as_mut().ok_or(Error::Internal)?;
+    let parent_active = table
+        .slots
+        .get(parent)
+        .map(|meta| meta.active)
+        .unwrap_or(false);
+    if !parent_active {
+        return Err(Error::NotFound);
+    }
+    let child_meta = table.slots.get_mut(child).ok_or(Error::NotFound)?;
+    if !child_meta.active {
+        return Err(Error::NotFound);
+    }
+    if child_meta.process_object.is_some() {
+        return Err(Error::AlreadyExists);
+    }
+    let caps_lock = CAPS.get(parent).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let handle = caps.create(
+        &mut state.objects,
+        ObjectKind::Process,
+        child,
+        PROCESS_CREATOR_RIGHTS,
+        Badge::NONE,
+    )?;
+    let id = caps.lookup(handle, Rights::EMPTY)?.object();
+    child_meta.process_object = Some(id);
+    Ok(handle)
+}
+
+fn install_initial_caps(
+    parent: usize,
+    child: usize,
+    handles: [Option<Handle>; 2],
+) -> SysResult<()> {
+    if handles.iter().all(|handle| handle.is_none()) {
+        return Ok(());
+    }
+    if handles[0].is_none() {
+        return Err(Error::InvalidArgument);
+    }
+    let first_handle = handles[0].ok_or(Error::InvalidArgument)?;
+    let second_handle = handles[1];
+    let (first, second) = {
+        let caps_lock = CAPS.get(parent).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let mut objects = OBJECTS.lock();
+        let state = objects.as_mut().ok_or(Error::Internal)?;
+        let first = caps.lookup(first_handle, Rights::DUPLICATE)?;
+        let second = match second_handle {
+            Some(handle) => Some(caps.lookup(handle, Rights::DUPLICATE)?),
+            None => None,
+        };
+        state.objects.retain(first.object())?;
+        if let Some(capability) = second {
+            if let Err(error) = state.objects.retain(capability.object()) {
+                let _ = state.objects.release(first.object());
+                return Err(error);
+            }
+        }
+        (first, second)
+    };
+    let caps_lock = CAPS.get(child).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let mut result = Ok(());
+    let capabilities = [Some(first), second];
+    for capability in capabilities.iter().flatten() {
+        let rights = capability
+            .rights()
+            .without(Rights::MANAGE)
+            .without(Rights::TRANSFER);
+        if let Err(error) = caps.install(
+            &mut state.objects,
+            capability.object(),
+            rights,
+            capability.badge(),
+        ) {
+            result = Err(error);
+            break;
+        }
+    }
+    for capability in capabilities.iter().flatten() {
+        let _ = state.objects.release_report(capability.object());
+    }
+    result
+}
+
+pub fn create_shared_memory(process: usize, pages: usize) -> SysResult<Handle> {
+    if pages == 0 || pages > MAX_SHARED_PAGES {
+        return Err(Error::InvalidArgument);
+    }
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let mut slot = 0usize;
+    while slot < MAX_SHARED_MEMORY && state.shared_memory[slot].in_use {
+        slot += 1;
+    }
+    if slot == MAX_SHARED_MEMORY {
+        return Err(Error::OutOfMemory);
+    }
+    let mut frames = [0u64; MAX_SHARED_PAGES];
+    let mut allocated = 0usize;
+    while allocated < pages {
+        match crate::memory::alloc_zeroed_page() {
+            Some(frame) => frames[allocated] = frame,
+            None => {
+                let mut index = 0usize;
+                while index < allocated {
+                    crate::memory::free_zeroed_pages(frames[index], 1);
+                    index += 1;
+                }
+                return Err(Error::OutOfMemory);
+            }
+        }
+        allocated += 1;
+    }
+    let memory = match SharedMemory::new(pages) {
+        Ok(memory) => memory,
+        Err(error) => {
+            let mut index = 0usize;
+            while index < allocated {
+                crate::memory::free_zeroed_pages(frames[index], 1);
+                index += 1;
+            }
+            return Err(error);
+        }
+    };
+    state.shared_memory[slot] = SharedMemoryRecord {
+        memory,
+        frames,
+        released: false,
+        in_use: true,
+    };
+    let result = caps.create(
+        &mut state.objects,
+        ObjectKind::SharedMemory,
+        slot,
+        SHARED_MEMORY_RIGHTS,
+        Badge::NONE,
+    );
+    if result.is_err() {
+        release_shared_record(&mut state.shared_memory[slot]);
+    }
+    result
+}
+
+pub fn map_shared_memory(process: usize, handle: Handle) -> SysResult<u64> {
+    let mut processes = PROCESSES.lock();
+    let table = processes.as_mut().ok_or(Error::Internal)?;
+    let meta = table.slots.get_mut(process).ok_or(Error::NotFound)?;
+    if !meta.active {
+        return Err(Error::NotFound);
+    }
+    if meta.shared.is_some() {
+        return Err(Error::Busy);
+    }
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::MAP)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::SharedMemory {
+        return Err(Error::InvalidHandle);
+    }
+    let slot = info.object();
+    if slot >= MAX_SHARED_MEMORY {
+        return Err(Error::Internal);
+    }
+    let record = &mut state.shared_memory[slot];
+    if !record.in_use {
+        return Err(Error::NotFound);
+    }
+    let pages = record.memory.pages();
+    let frames = record.frames;
+    let writable = capability.rights().contains(Rights::WRITE);
+    if !crate::arch::map_user_shared_pages_current(&frames[..pages], writable) {
+        return Err(Error::OutOfMemory);
+    }
+    record.memory.attach()?;
+    meta.shared = Some(slot);
+    Ok(shared_base())
+}
+
+pub fn detach_shared_mapping(process: usize) -> bool {
+    let slot = {
+        let mut processes = PROCESSES.lock();
+        let table = match processes.as_mut() {
+            Some(table) => table,
+            None => return false,
+        };
+        let meta = match table.slots.get_mut(process) {
+            Some(meta) => meta,
+            None => return false,
+        };
+        meta.shared.take()
+    };
+    if let Some(slot) = slot {
+        let mut objects = OBJECTS.lock();
+        if let Some(state) = objects.as_mut() {
+            state.detach_shared_slot(slot);
+        }
+    }
+    true
 }
 
 pub fn mark_exited(process: usize, code: u32) -> bool {
-    let mut kernel = KERNEL.lock();
-    let state = match kernel.as_mut() {
-        Some(state) => state,
-        None => return false,
-    };
-    if !state.processes.mark_exited(process, code) {
-        return false;
+    let mut waiters = [None; MAX_PROCESS_WAITERS];
+    let mut waiter_count = 0usize;
+    let mut pending = [None; CAPS_PER_PROCESS];
+    let mut pending_count = 0usize;
+    {
+        let mut processes = PROCESSES.lock();
+        let table = match processes.as_mut() {
+            Some(table) => table,
+            None => return false,
+        };
+        let meta = match table.slots.get_mut(process) {
+            Some(meta) => meta,
+            None => return false,
+        };
+        if !meta.active || meta.state != ProcessState::Running {
+            return false;
+        }
+        meta.state = ProcessState::Exited;
+        meta.exit_code = code;
+        while let Some(id) = meta.waiters.pop() {
+            if waiter_count < waiters.len() {
+                waiters[waiter_count] = Some(id);
+                waiter_count += 1;
+            }
+        }
+        let object_alive = if let Some(object_id) = meta.process_object {
+            let objects = OBJECTS.lock();
+            objects
+                .as_ref()
+                .map(|state| state.objects.lookup(object_id).is_ok())
+                .unwrap_or(false)
+        } else {
+            false
+        };
+        if !object_alive {
+            meta.process_object = None;
+            let caps_lock = match CAPS.get(process) {
+                Some(caps) => caps,
+                None => return false,
+            };
+            let mut caps = caps_lock.lock();
+            let mut objects = OBJECTS.lock();
+            let state = match objects.as_mut() {
+                Some(state) => state,
+                None => return false,
+            };
+            if let Some(slot) = meta.shared.take() {
+                state.detach_shared_slot(slot);
+            }
+            let mut reports = [None; CAPS_PER_PROCESS];
+            let count = caps.release_all_report(&mut state.objects, &mut reports);
+            for info in reports.iter().take(count).flatten() {
+                if let Some(child) = cleanup_object_locked(state, *info) {
+                    if pending_count < pending.len() {
+                        pending[pending_count] = Some(child);
+                        pending_count += 1;
+                    }
+                }
+            }
+            meta.active = false;
+            meta.state = ProcessState::Running;
+            meta.exit_code = 0;
+        }
     }
-    let object = state.process_objects.get(process).copied().flatten();
-    let object_alive = object
-        .map(|id| state.objects.lookup(id).is_ok())
-        .unwrap_or(false);
-    if !object_alive {
-        state.release_process_slot(process);
+    for waiter in waiters.iter().take(waiter_count).flatten() {
+        let _ = crate::sched::wake_thread(*waiter);
     }
-    while let Some(waiter) = state.process_waiters.pop() {
-        let _ = crate::sched::wake_thread(waiter);
+    for child in pending.iter().take(pending_count).flatten() {
+        maybe_release_process(*child);
     }
     true
 }
@@ -852,15 +1023,10 @@ pub fn spawn_child(
             return Err(Error::OutOfMemory);
         }
     };
-    {
-        let mut kernel = KERNEL.lock();
-        let state = kernel.as_mut().ok_or(Error::Internal)?;
-        if let Err(error) = state.install_initial_caps(parent, child, [cap0, cap1]) {
-            drop(kernel);
-            destroy_process(child);
-            crate::arch::destroy_user_address_space(address_space);
-            return Err(error);
-        }
+    if let Err(error) = install_initial_caps(parent, child, [cap0, cap1]) {
+        destroy_process(child);
+        crate::arch::destroy_user_address_space(address_space);
+        return Err(error);
     }
     let handle = match attach_process_object(parent, child) {
         Ok(handle) => handle,
@@ -884,141 +1050,4 @@ pub fn spawn_child(
         return Err(Error::OutOfMemory);
     }
     Ok(handle)
-}
-
-pub fn is_active(process: usize) -> bool {
-    let kernel = KERNEL.lock();
-    kernel
-        .as_ref()
-        .map(|state| state.processes.active(process))
-        .unwrap_or(false)
-}
-
-pub fn create_endpoint(process: usize) -> SysResult<Handle> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .create_endpoint(process)
-}
-
-pub fn duplicate_cap(process: usize, handle: Handle, rights: Rights) -> SysResult<Handle> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .duplicate_cap(process, handle, rights)
-}
-
-pub fn revoke_cap(process: usize, handle: Handle) -> SysResult<()> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .revoke_cap(process, handle)
-}
-
-pub fn create_notification(process: usize) -> SysResult<Handle> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .create_notification(process)
-}
-
-/// Test-only: signal the last notification created by a test process so a
-/// blocked waiter can be woken from another CPU.
-#[cfg(feature = "smp-ipc-smoke")]
-pub fn signal_last_notification(mask: u32) -> bool {
-    let index = LAST_NOTIFICATION.load(Ordering::Acquire);
-    if index >= MAX_NOTIFICATIONS {
-        return false;
-    }
-    let mut kernel = KERNEL.lock();
-    let state = match kernel.as_mut() {
-        Some(state) => state,
-        None => return false,
-    };
-    if state.notification_used & (1u32 << index) == 0 {
-        return false;
-    }
-    let _ = state.notifications[index].signal_bits(mask);
-    if mask != 0 {
-        while let Some(waiter) = state.notifications[index].pop_waiter() {
-            if crate::sched::wake_thread(waiter) {
-                break;
-            }
-        }
-    }
-    true
-}
-
-pub fn endpoint_send(process: usize, handle: Handle, message: Message) -> SysResult<()> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .endpoint_send(process, handle, message)
-}
-
-pub fn endpoint_send_blockable(
-    process: usize,
-    handle: Handle,
-    message: Message,
-    block: bool,
-) -> SysResult<Blockable<()>> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .endpoint_send_blockable(process, handle, message, block)
-}
-
-pub fn endpoint_recv(process: usize, handle: Handle) -> SysResult<ReceivedMessage> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .endpoint_recv(process, handle)
-}
-
-pub fn endpoint_recv_blockable(
-    process: usize,
-    handle: Handle,
-    block: bool,
-) -> SysResult<Blockable<ReceivedMessage>> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .endpoint_recv_blockable(process, handle, block)
-}
-
-pub fn notification_signal(process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .notification_signal(process, handle, mask)
-}
-
-pub fn notification_take(process: usize, handle: Handle, mask: u32) -> SysResult<u32> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .notification_take(process, handle, mask)
-}
-
-pub fn notification_take_blockable(
-    process: usize,
-    handle: Handle,
-    mask: u32,
-    block: bool,
-) -> SysResult<Blockable<u32>> {
-    let mut kernel = KERNEL.lock();
-    kernel
-        .as_mut()
-        .ok_or(Error::Internal)?
-        .notification_take_blockable(process, handle, mask, block)
 }
