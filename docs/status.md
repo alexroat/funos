@@ -31,8 +31,8 @@ was initially closed by ADR-0041, reopened by ADR-0042, and is now **CLOSED
 GREEN by ADR-0046**. The scheduler split (M3.5h), process/capability/object
 split (M3.5i), and multi-initiator TLB hardening (M3.5j) are complete. M4a is
 in progress; M4a.1 (boot handoff and virtio-mmio discovery), M4a.2 (endpoint
-capability transport), and M4a.3a (device directory, device capabilities, MMIO)
-are complete; M4a.3b (IRQ/DMA/surface mapping) is next.
+capability transport), M4a.3a (device directory, device capabilities, MMIO),
+and M4a.3b1 (DMA/surface buffers) are complete; M4a.3b2 (IRQ delivery) is next.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -189,6 +189,24 @@ is closed green by ADR-0046.
   targets (`funos: device self-test ok`).
 - Verification: `make ci` exit 0 in 149 s, 0 warnings, 104 host tests (25 ABI +
   79 kernel-core), all four builds, and `m4a-probe-smoke`. See ADR-0050.
+
+## M4a.3b1: DMA and surface buffers (complete 2026-12-18)
+
+- Added `DmaBuffer` objects backed by physically contiguous frames, with
+  create/map/phys syscalls. The physical base requires `MANAGE`; mapping
+  requires `MAP`/`READ` and is writable with `WRITE`.
+- Added fixed user windows: DMA at 128 MiB (64 pages) and surface at 256 MiB
+  (512 pages), one mapping per window per process. Mappings are normal memory;
+  teardown skips the windows and normal mappings reject them. Object release
+  defers freeing frames until all mappings are detached.
+- The init device manager creates/maps a one-page DMA buffer and a 300-page
+  (640x480x4) surface, reads their physical bases, and writes/reads the first
+  and last mapped pages. The buffers remain capabilities for the display work.
+- Kernel self-test creates/releases DMA and surface buffers and checks frame
+  cleanup on all four targets (`funos: dma self-test ok`).
+- Verification: `make ci` exit 0 in 58 s (incremental), 0 warnings, 105 host
+  tests (26 ABI + 79 kernel-core), all four builds, init/shell/exec/AP-init, and
+  `m4a-probe-smoke` with GPU/input markers. See ADR-0051.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -1040,7 +1058,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 149 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 104 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device self-test/probe, with-device `m4a-probe-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 58 s (incremental final run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device and DMA self-tests/probe, with-device `m4a-probe-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1168,13 +1186,14 @@ M3.3b1, M3.3b2a, M3.3b2b, M3.3b3/M3.4a, M3.2c3a, and M3.2c3b are complete.
 The M3 objective list is complete. Deferred hardening: process-owned address
 spaces, service restart, non-arm64 user loaders/console services, timeouts/
 reply ordering, and a non-polling serial input path. M3.5 is closed GREEN by
-ADR-0046. M4a is in progress: M4a.1, M4a.2, and M4a.3a (device directory,
-device capabilities, MMIO mapping) are complete; M4a.3b (IRQ/DMA/surface
-mapping) is next. See `docs/m4a-plan.md`.
+ADR-0046. M4a is in progress: M4a.1, M4a.2, M4a.3a, and M4a.3b1 (DMA/surface
+buffers) are complete; M4a.3b2 (IRQ delivery) is next. See
+`docs/m4a-plan.md`.
 
 Still required before M3 service code hardens: fix the kernel virtual
-layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
-x86 write-back direct-map aliases. The first M3 vertical slice and M4a use
+layout/KPTI posture. arm64 M4a device mappings are explicit Device-nGnRnE; the
+x86_64 MMIO direct-map aliases must be tightened in the x86_64 port. The first
+M3 vertical slice and M4a use
 arm64 QEMU virt as the reference target (ADR-0014); x86_64 is second, arm32
 third, x86_32 last. All four targets remain bootable and tested, and feature
 skips stay explicit. Cross-CPU IPI/TLB delivery and per-CPU scheduling are
@@ -1276,3 +1295,4 @@ boundary
 - 2026-12-18: M4a.1 boot handoff and virtio-mmio discovery: real QEMU arm64 DTB, initrd bootarg handoff, `BootInfo` device table (32 transports), and arm32/arm64 device smoke assertions. `make ci` passed in 133 s with 100 host tests and 0 warnings.
 - 2026-12-18: M4a.2 endpoint capability transport: one capability per queued message, send/recv-capability syscalls, normal-receive refusal, transfer whitelist, queued-cap teardown, kernel/user self-tests, and 128 KiB boot stacks after the x86_64 stack overflow finding. `make ci` passed in 143 s with 103 host tests and 0 warnings.
 - 2026-12-18: M4a.3a device directory/device capabilities/MMIO: DeviceDirectory bootstrap cap, exclusive Device claims, arm64 device window with Device-nGnRnE mappings, user-copy guard, init device-manager probe finding VirtIO GPU/input, and `m4a-probe-smoke`. `make ci` passed in 149 s with 104 host tests and 0 warnings.
+- 2026-12-18: M4a.3b1 DMA/surface buffers: DmaBuffer objects, 128 MiB DMA and 256 MiB surface windows, 64/512-page limits, physical address with MANAGE, mapping counts, init 300-page surface test, and kernel/user self-tests. `make ci` passed in 58 s with 105 host tests and 0 warnings.

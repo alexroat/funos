@@ -23,6 +23,10 @@ pub const SYSCALL_ENDPOINT_RECV_CAP: u64 = 0x1c;
 pub const SYSCALL_DEVICE_COUNT: u64 = 0x1d;
 pub const SYSCALL_DEVICE_CLAIM: u64 = 0x1e;
 pub const SYSCALL_DEVICE_MAP: u64 = 0x1f;
+pub const SYSCALL_DMA_CREATE: u64 = 0x23;
+pub const SYSCALL_DMA_MAP: u64 = 0x24;
+pub const SYSCALL_DMA_PHYS: u64 = 0x25;
+pub const DMA_FLAG_SURFACE: u32 = 1;
 pub const SYSCALL_NOTIFICATION_CREATE: u64 = 0x20;
 pub const SYSCALL_NOTIFICATION_SIGNAL: u64 = 0x21;
 pub const SYSCALL_NOTIFICATION_WAIT: u64 = 0x22;
@@ -387,6 +391,29 @@ pub fn device_claim(directory: u32, index: u32) -> SysResult<u32> {
 
 pub fn device_map(handle: u32) -> SysResult<u64> {
     let value = unsafe { syscall3(SYSCALL_DEVICE_MAP, handle as u64, 0, 0) };
+    decode(value)
+}
+
+pub fn dma_create(pages: u32, surface: bool) -> SysResult<u32> {
+    let flags = if surface { DMA_FLAG_SURFACE } else { 0 };
+    let value = unsafe {
+        syscall3(
+            SYSCALL_DMA_CREATE,
+            pages as u64,
+            flags as u64,
+            0,
+        )
+    };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn dma_map(handle: u32) -> SysResult<u64> {
+    let value = unsafe { syscall3(SYSCALL_DMA_MAP, handle as u64, 0, 0) };
+    decode(value)
+}
+
+pub fn dma_phys(handle: u32) -> SysResult<u64> {
+    let value = unsafe { syscall3(SYSCALL_DMA_PHYS, handle as u64, 0, 0) };
     decode(value)
 }
 

@@ -210,7 +210,7 @@ fn arm64_exec(frame_slice: &mut [u64], frame: *mut u64) -> *mut u64 {
     }
     super::mmu::switch_root(root as u64);
     if let Some(process) = crate::sched::current_process() {
-        crate::process::detach_shared_mapping(process);
+        crate::process::detach_mapped_buffers(process);
     }
     if old_root != 0 {
         crate::arch::destroy_user_address_space(old_root);

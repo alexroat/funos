@@ -130,7 +130,10 @@ uses GDT/TSS/IDT and `int 0x80`; arm blocks use `svc #0`. User memory is
 validated against the active page tables before a kernel copy. M4a.3a adds a
 fixed 32-page device window at 768 MiB: device MMIO mappings use Device-nGnRnE,
 are skipped by teardown, and are excluded from normal user-copy validation
-(ADR-0050). The M2 low-level boundary tests use feature-gated embedded payloads;
+(ADR-0050). M4a.3b1 adds a 64-page DMA window at 128 MiB and a 512-page surface
+window at 256 MiB; these are normal memory, mapping-counted, and skipped by
+teardown (ADR-0051). The M2 low-level boundary tests use feature-gated embedded
+payloads;
 M3 adds normal init/console/shell user images. A user write to a read-only code
 page is caught as #PF/data abort and reported by the kernel; guard-page fault
 delivery, invalid-pointer tests, and scheduler-driven task termination are
@@ -374,9 +377,10 @@ records the discovered virtio-mmio transports (MMIO window, GIC INTID) in
 ELF direct boot does not add it to `/chosen`. M4a.2 adds endpoint capability
 transport. M4a.3a adds a DeviceDirectory and Device capability, an arm64
 Device-nGnRnE MMIO window, and an init device manager that probes VirtIO GPU
-and input. The next step is per-device IRQ delivery plus DMA/surface mapping,
-followed by the user-space display/input/terminal stack. No kernel video or
-keyboard driver is added.
+and input. M4a.3b1 adds physically contiguous DMA and surface buffers with
+fixed 64-page DMA and 512-page surface windows. The next step is per-device IRQ
+delivery, followed by the user-space display/input/terminal stack. No kernel
+video or keyboard driver is added.
 
 ## Storage, network, and display direction
 
@@ -534,3 +538,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0048: M4a.2 endpoint capability transport.
 - ADR-0049: boot stack headroom for M4a object state.
 - ADR-0050: M4a.3a device directory, device capabilities and MMIO mapping.
+- ADR-0051: M4a.3b1 DMA and surface buffers.

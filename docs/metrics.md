@@ -784,6 +784,21 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: arm64 mapping only; no IRQ/DMA/surface mapping, unmap, or hotplug;
   page-granular MMIO grants can share a QEMU virt page. See ADR-0050.
 
+## M4a.3b1 DMA/surface evidence (2026-12-18)
+
+- `make ci`: exit 0 in 58 s (incremental final run), 0 warnings, 105 host tests
+  (26 ABI + 79 kernel-core), all four kernel builds, and the full smoke/SMP
+  matrix.
+- Kernel self-test on all four targets: one-page DMA and four-page surface
+  create/release with frame-count checks (`funos: dma self-test ok`).
+- arm64 init/shell/exec/AP-init and `m4a-probe-smoke` require
+  `dma buffer mapping ok` and `surface mapping ok`. The init test maps a
+  300-page 640x480x4 surface and writes/reads a page at the end of the
+  contiguous range.
+- Limits: no unmap; one mapping per window per process; 2 MiB surface maximum;
+  arm64 mapping only; contiguous allocation can fail; no IRQ/IOMMU yet. See
+  ADR-0051.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

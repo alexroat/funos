@@ -11,8 +11,9 @@
 
 use crate::process::Blockable;
 use funos_abi::{
-    Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
-    SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM, SYSCALL_DEVICE_COUNT, SYSCALL_DEVICE_MAP,
+    Badge, Error, Handle, Message, Rights, SysResult, DMA_FLAG_SURFACE, SYSCALL_CAP_DUP,
+    SYSCALL_CAP_REVOKE, SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM, SYSCALL_DEVICE_COUNT,
+    SYSCALL_DEVICE_MAP, SYSCALL_DMA_CREATE, SYSCALL_DMA_MAP, SYSCALL_DMA_PHYS,
     SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_RECV_CAP,
     SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE,
     SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE,
@@ -183,6 +184,26 @@ fn device_map(process: usize, args: [usize; 6]) -> isize {
     }
 }
 
+fn dma_create(process: usize, args: [usize; 6]) -> isize {
+    handle_result(crate::process::create_dma_buffer(process, args[0], args[1]))
+}
+
+fn dma_map(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    match crate::process::map_dma_buffer(process, handle) {
+        Ok(address) => address as isize,
+        Err(error) => error.as_wire(),
+    }
+}
+
+fn dma_phys(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    match crate::process::dma_physical(process, handle) {
+        Ok(address) => address as isize,
+        Err(error) => error.as_wire(),
+    }
+}
+
 fn shared_create(process: usize, args: [usize; 6]) -> isize {
     let pages = args[0];
     handle_result(crate::process::create_shared_memory(process, pages))
@@ -259,6 +280,9 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_DEVICE_COUNT => Some(device_count(process, args)),
         SYSCALL_DEVICE_CLAIM => Some(device_claim(process, args)),
         SYSCALL_DEVICE_MAP => Some(device_map(process, args)),
+        SYSCALL_DMA_CREATE => Some(dma_create(process, args)),
+        SYSCALL_DMA_MAP => Some(dma_map(process, args)),
+        SYSCALL_DMA_PHYS => Some(dma_phys(process, args)),
         SYSCALL_NOTIFICATION_CREATE => {
             Some(handle_result(crate::process::create_notification(process)))
         }
@@ -295,6 +319,9 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_DEVICE_COUNT
         | SYSCALL_DEVICE_CLAIM
         | SYSCALL_DEVICE_MAP
+        | SYSCALL_DMA_CREATE
+        | SYSCALL_DMA_MAP
+        | SYSCALL_DMA_PHYS
         | SYSCALL_NOTIFICATION_CREATE
         | SYSCALL_NOTIFICATION_SIGNAL
         | SYSCALL_NOTIFICATION_WAIT
@@ -604,6 +631,31 @@ pub fn self_test() {
         panic!("funos: device self-test: directory revoke failed");
     }
 
+    let frames_before_dma = crate::memory::free_frame_count();
+    let dma = match crate::process::create_dma_buffer(process, 1, 0) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: dma self-test: queue create failed"),
+    };
+    if crate::memory::free_frame_count() != frames_before_dma - 1 {
+        panic!("funos: dma self-test: queue frame count mismatch");
+    }
+    if !matches!(crate::process::revoke_cap(process, dma), Ok(())) {
+        panic!("funos: dma self-test: queue revoke failed");
+    }
+    if crate::memory::free_frame_count() != frames_before_dma {
+        panic!("funos: dma self-test: queue frames leaked");
+    }
+    let surface = match crate::process::create_dma_buffer(process, 4, DMA_FLAG_SURFACE as usize) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: dma self-test: surface create failed"),
+    };
+    if !matches!(crate::process::revoke_cap(process, surface), Ok(())) {
+        panic!("funos: dma self-test: surface revoke failed");
+    }
+    if crate::memory::free_frame_count() != frames_before_dma {
+        panic!("funos: dma self-test: surface frames leaked");
+    }
+
     let child = match crate::process::create_process() {
         Some(child) => child,
         None => panic!("funos: process self-test: child create failed"),
@@ -640,4 +692,5 @@ pub fn self_test() {
     crate::console::print(format_args!("funos: shared-memory self-test ok\n"));
     crate::console::print(format_args!("funos: capability-transfer self-test ok\n"));
     crate::console::print(format_args!("funos: device self-test ok\n"));
+    crate::console::print(format_args!("funos: dma self-test ok\n"));
 }

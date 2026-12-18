@@ -42,6 +42,27 @@ pub const USER_SHARED_BASE_32: u64 = USER_SPACE_BASE_32 + USER_SHARED_OFFSET;
 /// Maximum pages in one M3 shared-memory object.
 pub const USER_SHARED_PAGES_MAX: u64 = 4;
 
+/// Fixed user virtual offset of the M4a DMA-window mapping area (128 MiB above
+/// the process window base). One DMA buffer may be mapped here per process.
+pub const USER_DMA_OFFSET: u64 = 1 << 27;
+/// DMA-window base on 64-bit targets.
+pub const USER_DMA_BASE_64: u64 = USER_SPACE_BASE_64 + USER_DMA_OFFSET;
+/// DMA-window base on 32-bit targets.
+pub const USER_DMA_BASE_32: u64 = USER_SPACE_BASE_32 + USER_DMA_OFFSET;
+/// Maximum pages in one DMA-window buffer (virtqueue/control pages).
+pub const USER_DMA_PAGES_MAX: u64 = 64;
+
+/// Fixed user virtual offset of the M4a surface-window mapping area (256 MiB
+/// above the process window base). One surface buffer may be mapped here per
+/// process.
+pub const USER_SURFACE_OFFSET: u64 = 1 << 28;
+/// Surface-window base on 64-bit targets.
+pub const USER_SURFACE_BASE_64: u64 = USER_SPACE_BASE_64 + USER_SURFACE_OFFSET;
+/// Surface-window base on 32-bit targets.
+pub const USER_SURFACE_BASE_32: u64 = USER_SPACE_BASE_32 + USER_SURFACE_OFFSET;
+/// Maximum pages in one surface buffer (512 pages = 2 MiB).
+pub const USER_SURFACE_PAGES_MAX: u64 = 512;
+
 /// Fixed user virtual offset of the M4a device-window mapping area (768 MiB
 /// above the process window base). Device mappings occupy one page per claimed
 /// device index and are skipped by address-space teardown.
@@ -71,6 +92,32 @@ pub const fn user_shared_page_32(address: u64) -> bool {
     let page = address & !(USER_PAGE_SIZE - 1);
     page >= USER_SHARED_BASE_32
         && page < USER_SHARED_BASE_32 + USER_SHARED_PAGES_MAX * USER_PAGE_SIZE
+}
+
+/// Whether a 64-bit address is in the fixed DMA-window mapping area.
+pub const fn user_dma_page_64(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page >= USER_DMA_BASE_64 && page < USER_DMA_BASE_64 + USER_DMA_PAGES_MAX * USER_PAGE_SIZE
+}
+
+/// Whether a 32-bit address is in the fixed DMA-window mapping area.
+pub const fn user_dma_page_32(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page >= USER_DMA_BASE_32 && page < USER_DMA_BASE_32 + USER_DMA_PAGES_MAX * USER_PAGE_SIZE
+}
+
+/// Whether a 64-bit address is in the fixed surface-window mapping area.
+pub const fn user_surface_page_64(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page >= USER_SURFACE_BASE_64
+        && page < USER_SURFACE_BASE_64 + USER_SURFACE_PAGES_MAX * USER_PAGE_SIZE
+}
+
+/// Whether a 32-bit address is in the fixed surface-window mapping area.
+pub const fn user_surface_page_32(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page >= USER_SURFACE_BASE_32
+        && page < USER_SURFACE_BASE_32 + USER_SURFACE_PAGES_MAX * USER_PAGE_SIZE
 }
 
 /// Whether a 64-bit address is in the fixed device-window mapping area.
@@ -188,6 +235,43 @@ mod tests {
             ));
             assert!(!page(device + USER_DEVICE_PAGES_MAX * USER_PAGE_SIZE));
             assert!(!guard(device));
+        }
+    }
+
+    #[test]
+    fn dma_and_surface_windows_are_inside_and_disjoint() {
+        for (base, end, dma, surface, shared, device, dma_fn, surface_fn) in [
+            (
+                USER_SPACE_BASE_64,
+                USER_SPACE_END_64,
+                USER_DMA_BASE_64,
+                USER_SURFACE_BASE_64,
+                USER_SHARED_BASE_64,
+                USER_DEVICE_BASE_64,
+                user_dma_page_64 as fn(u64) -> bool,
+                user_surface_page_64 as fn(u64) -> bool,
+            ),
+            (
+                USER_SPACE_BASE_32,
+                USER_SPACE_END_32,
+                USER_DMA_BASE_32,
+                USER_SURFACE_BASE_32,
+                USER_SHARED_BASE_32,
+                USER_DEVICE_BASE_32,
+                user_dma_page_32 as fn(u64) -> bool,
+                user_surface_page_32 as fn(u64) -> bool,
+            ),
+        ] {
+            assert!(base < dma && dma < surface && surface < shared && shared < device);
+            assert!(device < end);
+            assert!(dma_fn(dma));
+            assert!(surface_fn(surface));
+            assert!(!dma_fn(surface));
+            assert!(!surface_fn(dma));
+            assert!(!dma_fn(dma + USER_DMA_PAGES_MAX * USER_PAGE_SIZE));
+            assert!(!surface_fn(
+                surface + USER_SURFACE_PAGES_MAX * USER_PAGE_SIZE
+            ));
         }
     }
 

@@ -1,7 +1,7 @@
 # M4a plan - user-space visual stack
 
-Status: **in progress**. M4a.1, M4a.2, and M4a.3a are complete (2026-12-18);
-M4a.3b is next. The reference target
+Status: **in progress**. M4a.1, M4a.2, M4a.3a, and M4a.3b1 are complete
+(2026-12-18); M4a.3b2 is next. The reference target
 is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
 M4a stays open until the acceptance in ADR-0008 is met on the reference target
 and the x86_64 port is built and boot-validated. No M4b storage work starts
@@ -80,17 +80,27 @@ before M4a is accepted.
 - Evidence: `make ci` exit 0 in 149 s, 0 warnings, 104 host tests; all four
   target matrices and `m4a-probe-smoke` pass.
 
-### M4a.3b - IRQ delivery, DMA and surface mapping (next)
+### M4a.3b1 - DMA and surface buffers (complete 2026-12-18)
+
+- Added physically contiguous `DmaBuffer` objects with create/map/phys
+  syscalls. Non-surface buffers are limited to 64 pages; surface buffers to 512
+  pages (2 MiB). Physical addresses require `MANAGE`.
+- Fixed user windows: DMA at 128 MiB (64 pages), surface at 256 MiB (512 pages),
+  one mapping per window per process. Mappings are normal user memory, skipped
+  by teardown and rejected by normal mappings; release defers frame freeing
+  until mappings detach.
+- Init creates/maps a one-page DMA buffer and a 300-page surface, reads the
+  physical bases, and writes/reads the first and last pages. Kernel/user
+  self-tests verify frame and mapping lifecycles. See ADR-0051.
+- Evidence: `make ci` exit 0 in 58 s (incremental), 0 warnings, 105 host tests.
+
+### M4a.3b2 - per-device IRQ delivery (next)
 
 - Add per-device IRQ delivery: the driver waits on a Device IRQ notification,
   the kernel masks/unmasks only that GIC SPI, and the driver clears the device.
   The kernel never acknowledges the device on the driver's behalf.
-- Add DMA/shared buffer objects backed by physically contiguous pages and a
-  user mapping API that can cover surfaces larger than the current four-page
-  shared window. Device-visible physical addresses and user-visible mappings
-  are explicit parts of the DMA/surface capability.
-- Define the surface object format, mapping base, size limit, and damage/commit
-  protocol used by the display and terminal services.
+- Define the surface object format, damage/commit protocol, and display/terminal
+  surface APIs used by M4a.4/M4a.6.
 - QEMU virt places multiple virtio-mmio devices in one 4 KiB page. MMIO grants
   are page-granular, so first-party display/input drivers may share that page;
   the shell never receives it. This remains an accepted M4a limitation and is
@@ -146,8 +156,9 @@ before M4a is accepted.
 
 - Exact capability-transfer wire ABI and error semantics: resolved by ADR-0048
   (M4a.2).
-- Device capability rights resolved by ADR-0050 (M4a.3a); IRQ mask/unmask
-  protocol and DMA/surface mapping API are open for M4a.3b.
+- Device capability rights resolved by ADR-0050 (M4a.3a); DMA/surface mapping
+  resolved by ADR-0051 (M4a.3b1); IRQ mask/unmask protocol remains open for
+  M4a.3b2.
 - Surface object format, size limits, mapping base, and damage/commit protocol
   (M4a.3/M4a.4 ADRs).
 - Font license/provenance and glyph coverage (M4a.6 provenance entry).

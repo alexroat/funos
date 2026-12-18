@@ -5,7 +5,8 @@ restart, and non-arm64 user loaders are deferred hardening. The M3.5 SMP gate is
 CLOSED GREEN per ADR-0046 after the ADR-0042 reopening (M3.5h/i/j complete); see
 `docs/m35-plan.md`. M4a is in progress: M4a.1 (boot handoff and virtio-mmio
 discovery), M4a.2 (endpoint capability transport), and M4a.3a (device
-directory/capabilities/MMIO) are complete; see `docs/m4a-plan.md`. Started 2026-12-17; M3.0 (native ABI and capability-table
+directory/capabilities/MMIO) and M4a.3b1 (DMA/surface buffers) are complete;
+see `docs/m4a-plan.md`. Started 2026-12-17; M3.0 (native ABI and capability-table
 model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
 M3.1b2a (thread table / run-queue split), M3.1b2b (thread identity and
 kernel-stack reclaim), M3.2a (native IPC message/capability-space/object
@@ -145,7 +146,7 @@ board support.
 - Measure and record IPC round-trip, context-switch, syscall, service restart,
   and shell command timings. QEMU TCG is correctness evidence, not a performance
   baseline.
-- M3.5 gate was reopened by ADR-0042 for the full lock split and multi-initiator TLB hardening; ADR-0046 closes it GREEN. M4a is in progress (M4a.1, M4a.2, and M4a.3a complete).
+- M3.5 gate was reopened by ADR-0042 for the full lock split and multi-initiator TLB hardening; ADR-0046 closes it GREEN. M4a is in progress (M4a.1, M4a.2, M4a.3a, and M4a.3b1 complete).
 
 ## Design constraints
 

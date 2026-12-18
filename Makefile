@@ -540,7 +540,9 @@ ap-init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos: smp online=2" --expect "funos: smp ap_timers=1" \
 	        --expect "funos-init: shared memory ok" \
 	        --expect "funos-init: capability transfer ok" \
-	        --expect "funos-init: device probe done" --expect "funos> "
+	        --expect "funos-init: device probe done" \
+	        --expect "funos-init: dma buffer mapping ok" \
+	        --expect "funos-init: surface mapping ok" --expect "funos> "
 
 
 $(SMP_SMOKE_RUN_TARGETS): smp-smoke-%: build-%
@@ -648,7 +650,9 @@ m4a-probe-smoke-arm64: init-smoke-build-arm64
 	        --smoke --visual --initrd out/arm64/initrd.img --timeout 15 \
 	        --expect "funos-init: device probe done" \
 	        --expect "funos-init: gpu device found" \
-	        --expect "funos-init: input device found"
+	        --expect "funos-init: input device found" \
+	        --expect "funos-init: dma buffer mapping ok" \
+	        --expect "funos-init: surface mapping ok"
 
 init-smoke: init-smoke-arm64
 
@@ -670,6 +674,7 @@ init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
 	        --expect "funos: capability-transfer self-test ok" \
 	        --expect "funos: device self-test ok" \
+	        --expect "funos: dma self-test ok" \
 	        --expect "funos: process self-test ok" \
 	        --expect "funos: shared-memory self-test ok" --expect "funos: init starting" \
 	        --expect "funos-init: hello" --expect "funos-init: shared memory ok" \
@@ -677,6 +682,8 @@ init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-init: notification wait ok" \
 	        --expect "funos-init: capability transfer ok" \
 	        --expect "funos-init: device probe done" \
+	        --expect "funos-init: dma buffer mapping ok" \
+	        --expect "funos-init: surface mapping ok" \
 	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
 	        --expect "funos: task exit code=7" \
 	        --expect "funos-init: services started" \

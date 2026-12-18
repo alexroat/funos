@@ -20,12 +20,14 @@ use funos_kernel_core::alloc::MAX_PHYS_BYTES;
 
 #[cfg(feature = "user-smoke")]
 use funos_abi::{
-    user_device_page_64, user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64,
+    user_device_page_64, user_dma_page_64, user_guard_page_64, user_surface_page_64,
+    USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64,
 };
 #[cfg(feature = "task-smoke")]
 use funos_abi::{
-    user_shared_page_64, USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_SHARED_BASE_64,
-    USER_SHARED_PAGES_MAX,
+    user_shared_page_64, USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DMA_BASE_64,
+    USER_DMA_PAGES_MAX, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX, USER_SURFACE_BASE_64,
+    USER_SURFACE_PAGES_MAX,
 };
 
 const PAGE_SIZE_U64: u64 = 4096;
@@ -617,11 +619,44 @@ fn map_user_page_raw(root: u64, vaddr: u64, paddr: u64, flags: u64) -> bool {
     true
 }
 
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn unmap_user_page_raw(root: u64, vaddr: u64) -> bool {
+    if vaddr < USER_SPACE_BASE_64
+        || vaddr >= USER_SPACE_END_64
+        || vaddr % USER_PAGE_SIZE != 0
+        || user_guard_page_64(vaddr)
+    {
+        return false;
+    }
+    if ((vaddr >> 39) & 0x1ff) as usize != USER_L0_INDEX {
+        return false;
+    }
+    let l1_entry = read_entry(root, USER_L0_INDEX);
+    if l1_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l2_entry = read_entry(l1_entry & ADDRESS_MASK, ((vaddr >> 30) & 0x1ff) as usize);
+    if l2_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l3_entry = read_entry(l2_entry & ADDRESS_MASK, ((vaddr >> 21) & 0x1ff) as usize);
+    if l3_entry & 0b11 != DESC_TABLE {
+        return false;
+    }
+    let l3 = l3_entry & ADDRESS_MASK;
+    let index = ((vaddr >> 12) & 0x1ff) as usize;
+    if read_entry(l3, index) & DESC_PAGE != DESC_PAGE {
+        return false;
+    }
+    write_entry(l3, index, 0);
+    true
+}
+
 #[cfg(feature = "user-smoke")]
 fn map_page_in_root(root: u64, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
     // Normal user memory never occupies the device window. Only the explicit
     // device-mapping path may install Device-nGnRnE pages there.
-    if user_device_page_64(vaddr) {
+    if user_device_page_64(vaddr) || user_dma_page_64(vaddr) || user_surface_page_64(vaddr) {
         return false;
     }
     let mut flags = DESC_PAGE | ATTR_NORMAL | SH_INNER | AF | PXN;
@@ -667,6 +702,88 @@ pub(crate) fn map_user_device_page_current(index: usize, paddr: u64, writable: b
     }
     // SAFETY: a mapping was added to the active user address space; flush the
     // local TLB so the device page is visible immediately.
+    unsafe {
+        asm!(
+            "dsb ish",
+            "tlbi vmalle1",
+            "dsb sy",
+            "isb",
+            options(nostack, preserves_flags),
+        );
+    }
+    true
+}
+
+/// Map a contiguous DMA or surface buffer into the current user address space
+/// at the corresponding fixed window. All pages must be freshly unmapped; on a
+/// page-table allocation failure the already-installed leaves are removed.
+#[cfg(feature = "task-smoke")]
+pub(crate) fn map_user_buffer_pages_current(
+    base: u64,
+    pages: usize,
+    surface: bool,
+    writable: bool,
+) -> bool {
+    let (window, max_pages) = if surface {
+        (USER_SURFACE_BASE_64, USER_SURFACE_PAGES_MAX)
+    } else {
+        (USER_DMA_BASE_64, USER_DMA_PAGES_MAX)
+    };
+    if pages == 0 || pages > max_pages as usize || base == 0 || base % PAGE_SIZE_U64 != 0 {
+        return false;
+    }
+    let bytes = match (pages as u64).checked_mul(PAGE_SIZE_U64) {
+        Some(bytes) => bytes,
+        None => return false,
+    };
+    if base
+        .checked_add(bytes)
+        .map_or(true, |end| end > MAX_PHYS_BYTES)
+    {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut index = 0usize;
+    while index < pages {
+        if user_page_present(root, window + (index as u64) * PAGE_SIZE_U64) {
+            return false;
+        }
+        index += 1;
+    }
+    let mut flags = DESC_PAGE | ATTR_NORMAL | SH_INNER | AF | PXN | UXN;
+    if writable {
+        flags |= AP_USER_RW;
+    } else {
+        flags |= AP_USER_RO;
+    }
+    let mut mapped = 0usize;
+    while mapped < pages {
+        let vaddr = window + (mapped as u64) * PAGE_SIZE_U64;
+        let paddr = base + (mapped as u64) * PAGE_SIZE_U64;
+        if !map_user_page_raw(root, vaddr, paddr, flags) {
+            let mut rollback = 0usize;
+            while rollback < mapped {
+                let _ = unmap_user_page_raw(root, window + (rollback as u64) * PAGE_SIZE_U64);
+                rollback += 1;
+            }
+            // SAFETY: rollback removed leaves from the active user root.
+            unsafe {
+                asm!(
+                    "dsb ish",
+                    "tlbi vmalle1",
+                    "dsb sy",
+                    "isb",
+                    options(nostack, preserves_flags),
+                );
+            }
+            return false;
+        }
+        mapped += 1;
+    }
+    // SAFETY: mappings were added to the active user address space.
     unsafe {
         asm!(
             "dsb ish",
@@ -1012,6 +1129,8 @@ pub(crate) fn destroy_user_address_space(root: usize) {
                             if leaf & DESC_PAGE == DESC_PAGE
                                 && !user_shared_page_64(vaddr)
                                 && !user_device_page_64(vaddr)
+                                && !user_dma_page_64(vaddr)
+                                && !user_surface_page_64(vaddr)
                             {
                                 release_frame(leaf & ADDRESS_MASK);
                             }

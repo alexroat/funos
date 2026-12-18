@@ -130,6 +130,7 @@ pub enum ObjectKind {
     SharedMemory,
     DeviceDirectory,
     Device,
+    DmaBuffer,
 }
 
 impl ObjectKind {
@@ -144,6 +145,7 @@ impl ObjectKind {
                 | ObjectKind::SharedMemory
                 | ObjectKind::DeviceDirectory
                 | ObjectKind::Device
+                | ObjectKind::DmaBuffer
         )
     }
 }
@@ -416,6 +418,7 @@ mod tests {
         assert!(ObjectKind::SharedMemory.is_transferable());
         assert!(ObjectKind::DeviceDirectory.is_transferable());
         assert!(ObjectKind::Device.is_transferable());
+        assert!(ObjectKind::DmaBuffer.is_transferable());
         assert!(!ObjectKind::Process.is_transferable());
         assert!(!ObjectKind::Thread.is_transferable());
         assert!(!ObjectKind::AddressSpace.is_transferable());

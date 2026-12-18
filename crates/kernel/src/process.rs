@@ -21,10 +21,14 @@
 #[cfg(feature = "smp-ipc-smoke")]
 use core::sync::atomic::{AtomicUsize, Ordering};
 use funos_abi::{
-    Badge, BootInfo, DeviceInfo, Error, Handle, Message, Rights, SysResult, MAX_DEVICES,
+    Badge, BootInfo, DeviceInfo, Error, Handle, Message, Rights, SysResult, DMA_FLAG_SURFACE,
+    MAX_DEVICES, USER_DMA_PAGES_MAX, USER_SURFACE_PAGES_MAX,
 };
 #[cfg(target_arch = "aarch64")]
-use funos_abi::{USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_PAGE_SIZE};
+use funos_abi::{
+    USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DMA_BASE_64, USER_PAGE_SIZE,
+    USER_SURFACE_BASE_64,
+};
 use funos_kernel_core::cap::CapabilitySpace;
 use funos_kernel_core::ipc::{CapTransfer, Endpoint, Notification, ReceivedMessage, SharedMemory};
 use funos_kernel_core::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
@@ -43,6 +47,7 @@ const MAX_NOTIFICATIONS: usize = 16;
 const NOTIFICATION_WAITERS: usize = 8;
 const MAX_SHARED_MEMORY: usize = 8;
 const MAX_SHARED_PAGES: usize = funos_abi::USER_SHARED_PAGES_MAX as usize;
+const MAX_DMA_BUFFERS: usize = 8;
 const MAX_PROCESS_WAITERS: usize = MAX_PROCESSES;
 
 #[cfg(feature = "smp-ipc-smoke")]
@@ -81,6 +86,12 @@ const DEVICE_CREATOR_RIGHTS: Rights = Rights::MAP
     .union(Rights::READ)
     .union(Rights::WRITE)
     .union(Rights::WAIT)
+    .union(Rights::DUPLICATE)
+    .union(Rights::TRANSFER)
+    .union(Rights::MANAGE);
+const DMA_BUFFER_RIGHTS: Rights = Rights::MAP
+    .union(Rights::READ)
+    .union(Rights::WRITE)
     .union(Rights::DUPLICATE)
     .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
@@ -138,12 +149,52 @@ impl SharedMemoryRecord {
     }
 }
 
+struct DmaBufferRecord {
+    base: u64,
+    pages: usize,
+    surface: bool,
+    mappings: u32,
+    released: bool,
+    in_use: bool,
+}
+
+impl DmaBufferRecord {
+    const fn new() -> DmaBufferRecord {
+        DmaBufferRecord {
+            base: 0,
+            pages: 0,
+            surface: false,
+            mappings: 0,
+            released: false,
+            in_use: false,
+        }
+    }
+}
+
+fn release_dma_record(record: &mut DmaBufferRecord) {
+    if !record.in_use {
+        return;
+    }
+    if record.base != 0 && record.pages != 0 {
+        crate::memory::free_zeroed_pages(record.base, record.pages);
+    }
+    *record = DmaBufferRecord::new();
+}
+
+fn maybe_release_dma_record(record: &mut DmaBufferRecord) {
+    if record.in_use && record.released && record.mappings == 0 {
+        release_dma_record(record);
+    }
+}
+
 struct ProcessMeta {
     active: bool,
     state: ProcessState,
     exit_code: u32,
     process_object: Option<ObjectId>,
     shared: Option<usize>,
+    dma: Option<usize>,
+    surface: Option<usize>,
     waiters: WaitQueue<MAX_PROCESS_WAITERS>,
 }
 
@@ -155,6 +206,8 @@ impl ProcessMeta {
             exit_code: 0,
             process_object: None,
             shared: None,
+            dma: None,
+            surface: None,
             waiters: WaitQueue::new(),
         }
     }
@@ -179,6 +232,7 @@ struct ObjectState {
     notifications: [Notification<NOTIFICATION_WAITERS>; MAX_NOTIFICATIONS],
     notification_used: u32,
     shared_memory: [SharedMemoryRecord; MAX_SHARED_MEMORY],
+    dma_buffers: [DmaBufferRecord; MAX_DMA_BUFFERS],
     devices: [DeviceInfo; MAX_DEVICES],
     device_count: usize,
     device_claims: u32,
@@ -193,6 +247,7 @@ impl ObjectState {
             notifications: [(); MAX_NOTIFICATIONS].map(|_| Notification::new()),
             notification_used: 0,
             shared_memory: [(); MAX_SHARED_MEMORY].map(|_| SharedMemoryRecord::new()),
+            dma_buffers: [(); MAX_DMA_BUFFERS].map(|_| DmaBufferRecord::new()),
             devices: [DeviceInfo::EMPTY; MAX_DEVICES],
             device_count: 0,
             device_claims: 0,
@@ -213,6 +268,24 @@ impl ObjectState {
             if record.in_use {
                 record.released = true;
                 maybe_release_shared_record(record);
+            }
+        }
+    }
+
+    fn detach_dma_slot(&mut self, slot: usize) {
+        if let Some(record) = self.dma_buffers.get_mut(slot) {
+            if record.in_use && record.mappings > 0 {
+                record.mappings -= 1;
+                maybe_release_dma_record(record);
+            }
+        }
+    }
+
+    fn release_dma_object(&mut self, slot: usize) {
+        if let Some(record) = self.dma_buffers.get_mut(slot) {
+            if record.in_use {
+                record.released = true;
+                maybe_release_dma_record(record);
             }
         }
     }
@@ -307,6 +380,10 @@ fn cleanup_object_locked(state: &mut ObjectState, info: ObjectInfo) -> Option<us
             state.device_claims &= !(1u32 << payload);
             None
         }
+        ObjectKind::DmaBuffer if payload < MAX_DMA_BUFFERS => {
+            state.release_dma_object(payload);
+            None
+        }
         ObjectKind::DeviceDirectory => None,
         ObjectKind::Process if payload < MAX_PROCESSES => Some(payload),
         _ => None,
@@ -325,6 +402,8 @@ pub fn create_process() -> Option<usize> {
             meta.exit_code = 0;
             meta.process_object = None;
             meta.shared = None;
+            meta.dma = None;
+            meta.surface = None;
             meta.waiters = WaitQueue::new();
             CAPS[index].lock().reset_bootstrap_slots();
             return Some(index);
@@ -374,6 +453,12 @@ pub fn destroy_process(process: usize) -> bool {
         }
         if let Some(slot) = meta.shared.take() {
             state.detach_shared_slot(slot);
+        }
+        if let Some(slot) = meta.dma.take() {
+            state.detach_dma_slot(slot);
+        }
+        if let Some(slot) = meta.surface.take() {
+            state.detach_dma_slot(slot);
         }
         let mut reports = [None; CAPS_PER_PROCESS];
         let count = caps.release_all_report(&mut state.objects, &mut reports);
@@ -1111,6 +1196,139 @@ pub fn device_map(process: usize, handle: Handle) -> SysResult<u64> {
     }
 }
 
+pub fn create_dma_buffer(process: usize, pages: usize, flags: usize) -> SysResult<Handle> {
+    if flags & !(DMA_FLAG_SURFACE as usize) != 0 {
+        return Err(Error::InvalidArgument);
+    }
+    let surface = flags & (DMA_FLAG_SURFACE as usize) != 0;
+    let max_pages = if surface {
+        USER_SURFACE_PAGES_MAX as usize
+    } else {
+        USER_DMA_PAGES_MAX as usize
+    };
+    if pages == 0 || pages > max_pages {
+        return Err(Error::InvalidArgument);
+    }
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let mut slot = 0usize;
+    while slot < MAX_DMA_BUFFERS && state.dma_buffers[slot].in_use {
+        slot += 1;
+    }
+    if slot == MAX_DMA_BUFFERS {
+        return Err(Error::OutOfMemory);
+    }
+    let base = match crate::memory::alloc_zeroed_pages(pages) {
+        Some(base) => base,
+        None => return Err(Error::OutOfMemory),
+    };
+    state.dma_buffers[slot] = DmaBufferRecord {
+        base,
+        pages,
+        surface,
+        mappings: 0,
+        released: false,
+        in_use: true,
+    };
+    let result = caps.create(
+        &mut state.objects,
+        ObjectKind::DmaBuffer,
+        slot,
+        DMA_BUFFER_RIGHTS,
+        Badge::NONE,
+    );
+    if result.is_err() {
+        release_dma_record(&mut state.dma_buffers[slot]);
+    }
+    result
+}
+
+pub fn dma_physical(process: usize, handle: Handle) -> SysResult<u64> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let objects = OBJECTS.lock();
+    let state = objects.as_ref().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::MANAGE)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::DmaBuffer {
+        return Err(Error::InvalidHandle);
+    }
+    let slot = info.object();
+    if slot >= MAX_DMA_BUFFERS {
+        return Err(Error::Internal);
+    }
+    let record = state.dma_buffers.get(slot).ok_or(Error::NotFound)?;
+    if !record.in_use {
+        return Err(Error::NotFound);
+    }
+    Ok(record.base)
+}
+
+pub fn map_dma_buffer(process: usize, handle: Handle) -> SysResult<u64> {
+    #[cfg(target_arch = "aarch64")]
+    {
+        let mut processes = PROCESSES.lock();
+        let table = processes.as_mut().ok_or(Error::Internal)?;
+        let meta = table.slots.get_mut(process).ok_or(Error::NotFound)?;
+        if !meta.active {
+            return Err(Error::NotFound);
+        }
+        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let mut objects = OBJECTS.lock();
+        let (slot, base, pages, surface, writable) = {
+            let state = objects.as_ref().ok_or(Error::Internal)?;
+            let capability = caps.lookup(handle, Rights::MAP.union(Rights::READ))?;
+            let info = state.objects.lookup(capability.object())?;
+            if info.kind() != ObjectKind::DmaBuffer {
+                return Err(Error::InvalidHandle);
+            }
+            let slot = info.object();
+            if slot >= MAX_DMA_BUFFERS {
+                return Err(Error::Internal);
+            }
+            let record = state.dma_buffers.get(slot).ok_or(Error::NotFound)?;
+            if !record.in_use {
+                return Err(Error::NotFound);
+            }
+            (
+                slot,
+                record.base,
+                record.pages,
+                record.surface,
+                capability.rights().contains(Rights::WRITE),
+            )
+        };
+        if surface {
+            if meta.surface.is_some() {
+                return Err(Error::Busy);
+            }
+        } else if meta.dma.is_some() {
+            return Err(Error::Busy);
+        }
+        if !crate::arch::map_user_buffer_pages_current(base, pages, surface, writable) {
+            return Err(Error::OutOfMemory);
+        }
+        let state = objects.as_mut().ok_or(Error::Internal)?;
+        let record = state.dma_buffers.get_mut(slot).ok_or(Error::NotFound)?;
+        record.mappings = record.mappings.checked_add(1).ok_or(Error::Overflow)?;
+        if surface {
+            meta.surface = Some(slot);
+            Ok(USER_SURFACE_BASE_64)
+        } else {
+            meta.dma = Some(slot);
+            Ok(USER_DMA_BASE_64)
+        }
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let _ = (process, handle);
+        Err(Error::NotSupported)
+    }
+}
+
 pub fn create_shared_memory(process: usize, pages: usize) -> SysResult<Handle> {
     if pages == 0 || pages > MAX_SHARED_PAGES {
         return Err(Error::InvalidArgument);
@@ -1210,8 +1428,8 @@ pub fn map_shared_memory(process: usize, handle: Handle) -> SysResult<u64> {
     Ok(shared_base())
 }
 
-pub fn detach_shared_mapping(process: usize) -> bool {
-    let slot = {
+pub fn detach_mapped_buffers(process: usize) -> bool {
+    let (shared, dma, surface) = {
         let mut processes = PROCESSES.lock();
         let table = match processes.as_mut() {
             Some(table) => table,
@@ -1221,12 +1439,20 @@ pub fn detach_shared_mapping(process: usize) -> bool {
             Some(meta) => meta,
             None => return false,
         };
-        meta.shared.take()
+        (meta.shared.take(), meta.dma.take(), meta.surface.take())
     };
-    if let Some(slot) = slot {
+    if shared.is_some() || dma.is_some() || surface.is_some() {
         let mut objects = OBJECTS.lock();
         if let Some(state) = objects.as_mut() {
-            state.detach_shared_slot(slot);
+            if let Some(slot) = shared {
+                state.detach_shared_slot(slot);
+            }
+            if let Some(slot) = dma {
+                state.detach_dma_slot(slot);
+            }
+            if let Some(slot) = surface {
+                state.detach_dma_slot(slot);
+            }
         }
     }
     true
@@ -1281,6 +1507,12 @@ pub fn mark_exited(process: usize, code: u32) -> bool {
             };
             if let Some(slot) = meta.shared.take() {
                 state.detach_shared_slot(slot);
+            }
+            if let Some(slot) = meta.dma.take() {
+                state.detach_dma_slot(slot);
+            }
+            if let Some(slot) = meta.surface.take() {
+                state.detach_dma_slot(slot);
             }
             let mut reports = [None; CAPS_PER_PROCESS];
             let count = caps.release_all_report(&mut state.objects, &mut reports);

@@ -31,6 +31,11 @@ pub const SYSCALL_ENDPOINT_RECV_CAP: u32 = 0x1c;
 pub const SYSCALL_DEVICE_COUNT: u32 = 0x1d;
 pub const SYSCALL_DEVICE_CLAIM: u32 = 0x1e;
 pub const SYSCALL_DEVICE_MAP: u32 = 0x1f;
+pub const SYSCALL_DMA_CREATE: u32 = 0x23;
+pub const SYSCALL_DMA_MAP: u32 = 0x24;
+pub const SYSCALL_DMA_PHYS: u32 = 0x25;
+/// DMA create flag: allocate/map the buffer in the surface window.
+pub const DMA_FLAG_SURFACE: u32 = 1;
 pub const SYSCALL_NOTIFICATION_CREATE: u32 = 0x20;
 pub const SYSCALL_NOTIFICATION_SIGNAL: u32 = 0x21;
 pub const SYSCALL_NOTIFICATION_WAIT: u32 = 0x22;
@@ -65,6 +70,9 @@ mod tests {
             SYSCALL_DEVICE_COUNT,
             SYSCALL_DEVICE_CLAIM,
             SYSCALL_DEVICE_MAP,
+            SYSCALL_DMA_CREATE,
+            SYSCALL_DMA_MAP,
+            SYSCALL_DMA_PHYS,
             SYSCALL_NOTIFICATION_CREATE,
             SYSCALL_NOTIFICATION_SIGNAL,
             SYSCALL_NOTIFICATION_WAIT,

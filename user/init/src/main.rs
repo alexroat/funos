@@ -30,6 +30,9 @@ static DEVICE_GPU_FOUND: &[u8] = b"funos-init: gpu device found\n";
 static DEVICE_INPUT_FOUND: &[u8] = b"funos-init: input device found\n";
 static DEVICE_PROBE_DONE: &[u8] = b"funos-init: device probe done\n";
 static DEVICE_PROBE_FAILED: &[u8] = b"funos-init: device probe failed\n";
+static DMA_BUFFER_OK: &[u8] = b"funos-init: dma buffer mapping ok\n";
+static SURFACE_OK: &[u8] = b"funos-init: surface mapping ok\n";
+static BUFFER_FAILED: &[u8] = b"funos-init: dma/surface mapping failed\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -148,6 +151,77 @@ fn probe_devices() -> bool {
     let _ = rt::cap_revoke(probe_endpoint);
     let _ = (gpu, input);
     let _ = rt::write(DEVICE_PROBE_DONE);
+    true
+}
+
+fn test_buffers() -> bool {
+    let queue = match rt::dma_create(1, false) {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(BUFFER_FAILED);
+            return false;
+        }
+    };
+    let queue_va = match rt::dma_map(queue) {
+        Ok(address) => address,
+        Err(_) => {
+            let _ = rt::write(BUFFER_FAILED);
+            return false;
+        }
+    };
+    let queue_phys = match rt::dma_phys(queue) {
+        Ok(address) if address != 0 && address % 4096 == 0 => address,
+        _ => {
+            let _ = rt::write(BUFFER_FAILED);
+            return false;
+        }
+    };
+    // SAFETY: dma_map mapped the queue buffer as normal user memory.
+    unsafe {
+        core::ptr::write_volatile(queue_va as *mut u64, 0x5451_5545_5545_3031);
+        if core::ptr::read_volatile(queue_va as *const u64) != 0x5451_5545_5545_3031 {
+            let _ = rt::write(BUFFER_FAILED);
+            return false;
+        }
+    }
+    let _ = rt::write(DMA_BUFFER_OK);
+
+    // A 640x480x4 scanout surface is 300 pages. Exercise the full surface
+    // window capacity contract and a page at the end of the contiguous range.
+    let surface = match rt::dma_create(300, true) {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(BUFFER_FAILED);
+            return false;
+        }
+    };
+    let surface_va = match rt::dma_map(surface) {
+        Ok(address) => address,
+        Err(_) => {
+            let _ = rt::write(BUFFER_FAILED);
+            return false;
+        }
+    };
+    let surface_phys = match rt::dma_phys(surface) {
+        Ok(address) if address != 0 && address % 4096 == 0 => address,
+        _ => {
+            let _ = rt::write(BUFFER_FAILED);
+            return false;
+        }
+    };
+    let last_page = surface_va + 299 * 4096;
+    // SAFETY: dma_map mapped all 300 surface pages as normal user memory.
+    unsafe {
+        core::ptr::write_volatile(last_page as *mut u64, 0x5341_5246_4143_4531);
+        if core::ptr::read_volatile(last_page as *const u64) != 0x5341_5246_4143_4531 {
+            let _ = rt::write(BUFFER_FAILED);
+            return false;
+        }
+    }
+    // Keep the queue/surface capabilities and their mappings for the later
+    // display/input service work; process teardown releases them.
+    let _ = (queue, queue_va, queue_phys, surface, surface_va, surface_phys);
+    let _ = rt::write(SURFACE_OK);
     true
 }
 
@@ -311,6 +385,9 @@ pub extern "C" fn _start() -> ! {
 
     if !probe_devices() {
         rt::exit(7);
+    }
+    if !test_buffers() {
+        rt::exit(8);
     }
 
     let output_endpoint = match rt::endpoint_create() {
