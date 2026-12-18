@@ -36,6 +36,8 @@ static BUFFER_FAILED: &[u8] = b"funos-init: dma/surface mapping failed\n";
 static DEVICE_IRQ_OK: &[u8] = b"funos-init: device irq path ok\n";
 static DISPLAY_NAME: &[u8] = b"display";
 static DISPLAY_STARTED: &[u8] = b"funos-init: display started\n";
+static INPUT_NAME: &[u8] = b"input";
+static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -433,7 +435,22 @@ pub extern "C" fn _start() -> ! {
     } else {
         0
     };
-    let _input = devices.input;
+    let mut input_events = 0u32;
+    let _input_service = if devices.input != 0 {
+        input_events = match rt::endpoint_create() {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(SPAWN_FAILED);
+                rt::exit(2);
+            }
+        };
+        let handle = spawn_required(INPUT_NAME, devices.input, input_events);
+        let _ = rt::write(INPUT_STARTED);
+        let _ = rt::cap_revoke(devices.input);
+        handle
+    } else {
+        0
+    };
 
     let output_endpoint = match rt::endpoint_create() {
         Ok(handle) => handle,
@@ -468,6 +485,6 @@ pub extern "C" fn _start() -> ! {
     send_output(output_endpoint, b"\n");
     let _ = rt::cap_revoke(shell);
     let _ = rt::cap_revoke(output_endpoint);
-    let _ = (_display, _input);
+    let _ = (_display, _input_service, input_events);
     rt::exit(0);
 }

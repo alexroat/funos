@@ -5,8 +5,8 @@ complete: M3.5h removed `SCHEDULER`, M3.5i removed `KERNEL`, and M3.5j fixed and
 stressed concurrent TLB initiators. M4a is in progress: M4a.1 (boot handoff and
 virtio-mmio discovery), M4a.2 (endpoint capability transport), M4a.3a
 (device directory/capabilities/MMIO), M4a.3b1 (DMA/surface buffers), and
-M4a.3b2 (per-device GIC IRQ delivery), and M4a.4 (VirtIO MMIO and display) are
-complete; see `docs/m4a-plan.md`.
+M4a.3b2 (per-device GIC IRQ delivery), M4a.4 (VirtIO MMIO and display), and
+M4a.5 (virtio-input/input) are complete; see `docs/m4a-plan.md`.
 
 ## Acceptance
 

@@ -238,7 +238,8 @@ virtio-mmio transports in `BootInfo` (ADR-0047); M4a.2 adds endpoint capability
 transport (ADR-0048); M4a.3a adds device capabilities and arm64 MMIO mapping
 (ADR-0050); M4a.3b1 adds DMA/surface buffers (ADR-0051); M4a.3b2 adds
 capability-gated per-device GIC SPI delivery (ADR-0052); M4a.4 adds a user-space
-modern virtio-mmio transport and a virtio-gpu 2D display service (ADR-0053).
+modern virtio-mmio transport and a virtio-gpu 2D display service (ADR-0053);
+M4a.5 adds a virtio-input keyboard service with raw event delivery (ADR-0054).
 
 ## Multicore model
 
@@ -386,9 +387,11 @@ until its GIC SPI fires; the IRQ handler masks only that SPI and wakes the
 thread without taking process/object locks, and the kernel never acknowledges
 the device. M4a.4 adds a reusable modern virtio-mmio transport and a separate
 display service that owns the GPU Device capability, uploads a 640x480
-B8G8R8A8 surface, scans it out, and is verified by QMP screendump. The next
-steps are the user-space input service and then the terminal/visual shell; no
-kernel video or keyboard driver is added.
+B8G8R8A8 surface, scans it out, and is verified by QMP screendump. M4a.5 adds
+a separate input service that owns the keyboard Device capability, uses a
+multi-buffer event queue, and delivers raw key events to an endpoint. The next
+step is the terminal/visual shell; no kernel video or keyboard driver is
+added.
 
 ## Storage, network, and display direction
 
@@ -549,3 +552,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0051: M4a.3b1 DMA and surface buffers.
 - ADR-0052: M4a.3b2 per-device IRQ delivery and GICv2 SPI routing.
 - ADR-0053: M4a.4 modern virtio-mmio transport, virtio-gpu 2D and display service.
+- ADR-0054: M4a.5 virtio-input keyboard service and QMP key injection.

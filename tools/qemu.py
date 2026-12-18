@@ -282,6 +282,50 @@ def qmp_capture(socket_path, filename, pixels, expected_screen):
     return True, ""
 
 
+def qmp_execute(socket_path, command):
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    connection.settimeout(2.0)
+    deadline = time.monotonic() + 3.0
+    while True:
+        try:
+            connection.connect(socket_path)
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                connection.close()
+                return False, "QMP socket connection failed"
+            time.sleep(0.05)
+    stream = None
+    try:
+        stream = connection.makefile("rwb")
+        greeting = _qmp_read(stream)
+        if greeting is None or "QMP" not in greeting:
+            return False, "QMP greeting missing"
+        response = _qmp_command(stream, {"execute": "qmp_capabilities"})
+        if response is None or "return" not in response:
+            return False, "QMP capabilities negotiation failed"
+        response = _qmp_command(stream, command)
+        if response is None or "return" not in response:
+            detail = ""
+            if isinstance(response, dict) and isinstance(response.get("error"), dict):
+                detail = ": " + str(response["error"].get("desc", ""))
+            return False, "QMP command failed{}".format(detail)
+        print("funos-qmp: {}".format(command.get("execute", "command")))
+        return True, ""
+    except (OSError, ValueError) as error:
+        return False, "QMP command failed: {}".format(error)
+    finally:
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError:
+                pass
+        try:
+            connection.close()
+        except OSError:
+            pass
+
+
 def run_checked(
     target,
     kernel,
@@ -304,7 +348,10 @@ def run_checked(
         return None, False, "missing initrd image"
     qmp_dir = None
     qmp_socket = None
-    if qmp_screendump:
+    qmp_actions = bool(
+        script and any(isinstance(action, dict) and "qmp" in action for action in script)
+    )
+    if qmp_screendump or qmp_actions:
         qmp_dir = tempfile.mkdtemp(prefix="funos-qmp-")
         qmp_socket = os.path.join(qmp_dir, "qmp.sock")
     try:
@@ -340,14 +387,26 @@ def run_checked(
                 if index < 0:
                     break
                 script_offset = index + len(expected)
-                payload = script[script_index].get("send", "")
+                action = script[script_index]
+                payload = action.get("send", "")
                 if payload and process.stdin is not None:
                     try:
                         process.stdin.write(payload.encode("utf-8"))
                         process.stdin.flush()
                     except BrokenPipeError:
                         pass
+                qmp_action = action.get("qmp")
+                if qmp_action is not None:
+                    if qmp_socket is None:
+                        failure_reason = "QMP action requested without a QMP socket"
+                        break
+                    qmp_ok, qmp_reason = qmp_execute(qmp_socket, qmp_action)
+                    if not qmp_ok:
+                        failure_reason = qmp_reason
+                        break
                 script_index += 1
+            if failure_reason:
+                break
         script_done = not script or script_index >= len(script)
         text = output.decode("utf-8", errors="replace")
         if (
@@ -495,7 +554,7 @@ def main():
     )
     parser.add_argument(
         "--script",
-        help="JSON list of {expect, send} interactions for serial input",
+        help="JSON list of {expect, send?, qmp?} interactions for serial/QMP input",
     )
     parser.add_argument(
         "--smp",
@@ -588,9 +647,19 @@ def main():
                 or not isinstance(action.get("expect", ""), str)
                 or not action.get("expect", "")
                 or not isinstance(action.get("send", ""), str)
+                or (
+                    "qmp" in action
+                    and (
+                        not isinstance(action["qmp"], dict)
+                        or not isinstance(action["qmp"].get("execute"), str)
+                        or not action["qmp"].get("execute")
+                    )
+                )
                 for action in script
             ):
-                raise ValueError("script must be a list of {expect, send} objects")
+                raise ValueError(
+                    "script must be a list of {expect, send?, qmp?} objects"
+                )
         except (OSError, ValueError) as error:
             print("funos: invalid --script: {}".format(error), file=sys.stderr)
             return 2

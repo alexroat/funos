@@ -340,3 +340,95 @@ impl VirtQueue {
         Some((id, len))
     }
 }
+
+/// Multi-buffer split virtqueue for devices that consume one descriptor per
+/// report (for example virtio-input events). The caller pre-posts individual
+/// device-writable buffers, consumes used entries, and re-posts each descriptor
+/// after reading its event.
+pub struct MultiQueue {
+    qnum: u16,
+    desc_va: u64,
+    avail_va: u64,
+    used_va: u64,
+    avail_idx: u16,
+    last_used: u16,
+}
+
+impl MultiQueue {
+    pub const fn new(qnum: u16, desc_va: u64, avail_va: u64, used_va: u64) -> MultiQueue {
+        MultiQueue {
+            qnum,
+            desc_va,
+            avail_va,
+            used_va,
+            avail_idx: 0,
+            last_used: 0,
+        }
+    }
+
+    fn write16(address: u64, value: u16) {
+        // SAFETY: queue ring memory is DMA-visible and owned by this queue.
+        unsafe { (address as *mut u16).write_volatile(value) }
+    }
+
+    fn write32(address: u64, value: u32) {
+        // SAFETY: same contract as write16.
+        unsafe { (address as *mut u32).write_volatile(value) }
+    }
+
+    fn write64(address: u64, value: u64) {
+        // SAFETY: same contract as write16.
+        unsafe { (address as *mut u64).write_volatile(value) }
+    }
+
+    fn read32(address: u64) -> u32 {
+        // SAFETY: the used ring is written by the device.
+        unsafe { (address as *const u32).read_volatile() }
+    }
+
+    fn read16(address: u64) -> u16 {
+        // SAFETY: same contract as read32.
+        unsafe { (address as *const u16).read_volatile() }
+    }
+
+    fn descriptor(&self, index: u16, pa: u64, len: u32, flags: u16) {
+        let address = self.desc_va + (index as u64) * 16;
+        Self::write64(address, pa);
+        Self::write32(address + 8, len);
+        Self::write16(address + 12, flags);
+        Self::write16(address + 14, 0);
+    }
+
+    /// Post one single-descriptor buffer at `index`, adding it to the
+    /// available ring. Returns false for an invalid descriptor index or length.
+    pub fn post_buffer(&mut self, index: u16, buffer: Buffer, device_writable: bool) -> bool {
+        if index >= self.qnum || buffer.len == 0 {
+            return false;
+        }
+        let flags = if device_writable { DESC_F_WRITE } else { 0 };
+        self.descriptor(index, buffer.pa, buffer.len, flags);
+        let slot = (self.avail_idx % self.qnum) as u64;
+        Self::write16(self.avail_va + 4 + slot * 2, index);
+        self.avail_idx = self.avail_idx.wrapping_add(1);
+        Self::write16(self.avail_va + 2, self.avail_idx);
+        dsb();
+        true
+    }
+
+    pub fn used_pending(&self) -> bool {
+        Self::read16(self.used_va + 2) != self.last_used
+    }
+
+    /// Consume one used single-descriptor entry, returning `(descriptor, len)`.
+    pub fn consume_used(&mut self) -> Option<(u32, u32)> {
+        dsb();
+        if !self.used_pending() {
+            return None;
+        }
+        let slot = (self.last_used % self.qnum) as u64;
+        let id = Self::read32(self.used_va + 4 + slot * 8);
+        let len = Self::read32(self.used_va + 8 + slot * 8);
+        self.last_used = self.last_used.wrapping_add(1);
+        Some((id, len))
+    }
+}

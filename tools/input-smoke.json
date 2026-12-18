@@ -1,0 +1,16 @@
+[
+  {
+    "expect": "funos-input: ready",
+    "qmp": {
+      "execute": "send-key",
+      "arguments": {
+        "keys": [
+          {
+            "type": "qcode",
+            "data": "a"
+          }
+        ]
+      }
+    }
+  }
+]

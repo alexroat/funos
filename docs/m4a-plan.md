@@ -1,7 +1,7 @@
 # M4a plan - user-space visual stack
 
-Status: **in progress**. M4a.1, M4a.2, M4a.3a, M4a.3b1, M4a.3b2, and M4a.4
-are complete (2026-12-18); M4a.5 is next. The reference target
+Status: **in progress**. M4a.1, M4a.2, M4a.3a, M4a.3b1, M4a.3b2, M4a.4, and
+M4a.5 are complete (2026-12-18); M4a.6 is next. The reference target
 is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
 M4a stays open until the acceptance in ADR-0008 is met on the reference target
 and the x86_64 port is built and boot-validated. No M4b storage work starts
@@ -136,28 +136,39 @@ before M4a is accepted.
   blocking-wake validation. Evidence: `make ci` exit 0 in 31 s (incremental),
   0 warnings, 105 host tests, 125 smoke OK results. See ADR-0053.
 - Deferred: terminal-facing surface capability/damage protocol (M4a.6); QMP
-  send-key and input service (M4a.5); x86_64 virtio-pci (M4a.7); device recovery
-  beyond reset.
+  send-key and input service completed in M4a.5; x86_64 virtio-pci (M4a.7);
+  device recovery beyond reset.
 
-### M4a.5 - virtio-input and input service (next)
+### M4a.5 - virtio-input and input service (complete 2026-12-18)
 
-- Implement the `virtio-input` keyboard event queue and device config, reusing
-  the M4a.4 virtio-mmio transport and Device IRQ path.
-- Add the input service: raw key events, one seat/focus, no shell access to the
-  keyboard device. Init hands it the input Device capability.
-- Add QMP `send-key` support to the runner and verify injected keys reach the
-  input service. Map Linux evdev key codes to terminal text in the terminal
-  service, not in the input service.
+- Added a no_std `funos-input-service`. Init creates an input event endpoint,
+  gives the service the keyboard Device capability (cap0) and endpoint (cap1),
+  and revokes its own keyboard Device capability. The shell/console never
+  receive either.
+- Added `MultiQueue` to `funos-virtio` because QEMU virtio-input consumes one
+  descriptor per EV_KEY/EV_SYN event. The service pre-posts 8 event buffers,
+  consumes used entries, and re-posts each descriptor.
+- The service waits on the real keyboard GIC SPI through Device IRQ wait/ack,
+  prints raw `funos-input: key type=1 code=30 value=1/0` transcript markers,
+  and forwards `MSG_INPUT_EVENT` messages (type/code/value) on the endpoint.
+  Key-to-text mapping is deferred to the terminal service.
+- QMP runner `--script` supports raw `qmp` actions. `tools/input-smoke.json`
+  waits for `funos-input: ready` and sends QMP `send-key` qcode `a`;
+  `m4a-input-smoke` verifies the input IRQ and key code 30 down/up.
+- Evidence: `make ci` exit 0 in 31 s (incremental), 0 warnings, 105 host tests,
+  126 smoke OK results. See ADR-0054.
 - Accepted M4a limitation: QEMU virt places multiple virtio-mmio devices in one
   4 KiB page. MMIO grants are page-granular, so first-party display/input
   services may share that page; the shell never receives it. Revisit with an
   IOMMU later.
 
-### M4a.6 - terminal service and visual shell (next after M4a.5)
+### M4a.6 - terminal service and visual shell (next)
 
 - Define the display/terminal surface capability handoff and damage/commit
   protocol. The display service remains the only GPU/scanout owner; the terminal
   service draws into a surface capability.
+- Wire the input service's event endpoint into the terminal service and map
+  Linux evdev key codes to text there (not in the input service).
 - Add an embedded 8x16 bitmap ASCII font with license/provenance recorded.
 - Add the terminal service: surface management, glyph rendering, cursor,
   scrollback, text input/output endpoint, and keyboard-to-text mapping.
@@ -190,6 +201,8 @@ before M4a is accepted.
   resolved by ADR-0053 (M4a.4).
 - Display/terminal surface capability sharing and damage/commit protocol remain
   open for M4a.6.
+- Input service and QMP send-key resolved by ADR-0054 (M4a.5); keyboard-to-text
+  mapping and terminal IPC remain M4a.6.
 - Font license/provenance and glyph coverage (M4a.6 provenance entry).
 - QMP screendump strategy resolved in M4a.4: built-in PPM pixel checks, no OCR,
   no host image library. The deterministic terminal transcript remains M4a.6.

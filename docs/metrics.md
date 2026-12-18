@@ -833,6 +833,24 @@ Observed markers (QEMU/TCG, one vCPU):
   damage protocol yet, no input service/QMP key injection yet, no error
   recovery beyond reset. See ADR-0053.
 
+## M4a.5 virtio-input/input evidence (2026-12-18)
+
+- `make ci`: exit 0 in 31 s (incremental final run), 0 warnings, 105 host tests
+  (26 ABI + 79 kernel-core), all four kernel builds, 126 `funos-smoke: OK`
+  results.
+- `m4a-input-smoke`: QMP `send-key` qcode `a` after `funos-input: ready`;
+  live `funos-input: irq ok`; raw key events `type=1 code=30 value=1` and
+  `value=0` (Linux KEY_A). The input service forwards `MSG_INPUT_EVENT`
+  messages on the init-owned endpoint for M4a.6.
+- Init hands the keyboard Device capability and event endpoint to the input
+  service and revokes its own keyboard Device capability. The shell/console
+  never receive either.
+- QMP runner `--script` actions now support raw QMP commands; `send-key` is
+  exercised alongside the existing screendump path.
+- Limits: raw event transcript only; no terminal consumer or key-to-text
+  mapping yet; one keyboard/seat; EV_KEY only; arm64 modern virtio-mmio. See
+  ADR-0054.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

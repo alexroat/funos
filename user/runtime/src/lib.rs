@@ -63,6 +63,7 @@ pub const SHARED_TEST_MAGIC: u64 = 0x5348_4d31;
 
 pub const MSG_OUTPUT: u32 = 1;
 pub const MSG_INPUT: u32 = 2;
+pub const MSG_INPUT_EVENT: u32 = 3;
 
 pub type SysResult<T> = Result<T, i64>;
 
@@ -146,6 +147,29 @@ pub fn input_byte(message: &Message) -> Option<u8> {
     }
 }
 
+/// Build a raw input event message: virtio-input type/code/value words.
+pub fn input_event_message(kind: u16, code: u16, value: u32) -> Message {
+    let mut message = Message::new(MSG_INPUT_EVENT);
+    message.len = 3;
+    message.words[0] = kind as u32;
+    message.words[1] = code as u32;
+    message.words[2] = value;
+    message
+}
+
+/// Decode a raw input event message.
+pub fn input_event(message: &Message) -> Option<(u16, u16, u32)> {
+    if message.tag == MSG_INPUT_EVENT && message.len >= 3 {
+        Some((
+            (message.words[0] & 0xffff) as u16,
+            (message.words[1] & 0xffff) as u16,
+            message.words[2],
+        ))
+    } else {
+        None
+    }
+}
+
 #[inline(always)]
 unsafe fn syscall3(number: u64, arg0: u64, arg1: u64, arg2: u64) -> u64 {
     let result: u64;
@@ -186,14 +210,7 @@ fn decode(value: u64) -> SysResult<u64> {
 
 pub fn write(bytes: &[u8]) -> SysResult<()> {
     // SAFETY: kernel write copies from this user slice; exit never returns.
-    let value = unsafe {
-        syscall3(
-            SYSCALL_WRITE,
-            1,
-            bytes.as_ptr() as u64,
-            bytes.len() as u64,
-        )
-    };
+    let value = unsafe { syscall3(SYSCALL_WRITE, 1, bytes.as_ptr() as u64, bytes.len() as u64) };
     decode(value).map(|_| ())
 }
 
@@ -237,14 +254,7 @@ pub fn endpoint_send(handle: u32, message: &Message) -> SysResult<()> {
 /// wrapper; this form lets a service point at shared memory without creating a
 /// Rust reference first.
 pub fn endpoint_send_at(handle: u32, message_address: u64) -> SysResult<()> {
-    let value = unsafe {
-        syscall3(
-            SYSCALL_ENDPOINT_SEND,
-            handle as u64,
-            message_address,
-            0,
-        )
-    };
+    let value = unsafe { syscall3(SYSCALL_ENDPOINT_SEND, handle as u64, message_address, 0) };
     decode(value).map(|_| ())
 }
 
@@ -380,14 +390,7 @@ pub fn device_count(directory: u32) -> SysResult<u32> {
 }
 
 pub fn device_claim(directory: u32, index: u32) -> SysResult<u32> {
-    let value = unsafe {
-        syscall3(
-            SYSCALL_DEVICE_CLAIM,
-            directory as u64,
-            index as u64,
-            0,
-        )
-    };
+    let value = unsafe { syscall3(SYSCALL_DEVICE_CLAIM, directory as u64, index as u64, 0) };
     decode(value).map(|value| value as u32)
 }
 
@@ -425,14 +428,7 @@ pub fn device_irq_ack(handle: u32) -> SysResult<()> {
 
 pub fn dma_create(pages: u32, surface: bool) -> SysResult<u32> {
     let flags = if surface { DMA_FLAG_SURFACE } else { 0 };
-    let value = unsafe {
-        syscall3(
-            SYSCALL_DMA_CREATE,
-            pages as u64,
-            flags as u64,
-            0,
-        )
-    };
+    let value = unsafe { syscall3(SYSCALL_DMA_CREATE, pages as u64, flags as u64, 0) };
     decode(value).map(|value| value as u32)
 }
 
@@ -507,14 +503,7 @@ pub fn exec(name: &[u8]) -> SysResult<()> {
     if name.is_empty() || name.len() > 16 {
         return Err(ERROR_INVALID_ARGUMENT);
     }
-    let value = unsafe {
-        syscall3(
-            SYSCALL_EXEC,
-            name.as_ptr() as u64,
-            name.len() as u64,
-            0,
-        )
-    };
+    let value = unsafe { syscall3(SYSCALL_EXEC, name.as_ptr() as u64, name.len() as u64, 0) };
     decode(value).map(|_| ())
 }
 

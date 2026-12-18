@@ -73,6 +73,7 @@ SHARED_IMAGE_ARM64 := out/arm64/shared.elf
 NOTIFIER_IMAGE_ARM64 := out/arm64/notifier.elf
 EXECSTRESS_IMAGE_ARM64 := out/arm64/execstress.elf
 DISPLAY_IMAGE_ARM64 := out/arm64/display.elf
+INPUT_IMAGE_ARM64 := out/arm64/input.elf
 INITRD_IMAGE_ARM64 := out/arm64/initrd.img
 
 ROOT := $(CURDIR)
@@ -86,7 +87,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-display-smoke m4a-display-smoke-arm64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-display-smoke m4a-display-smoke-arm64 m4a-input-smoke m4a-input-smoke-arm64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -652,12 +653,26 @@ $(DISPLAY_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld 
 	        --target-dir $(ROOT)/target/build/user-display-arm64; \
 	    cp $(ROOT)/target/build/user-display-arm64/arm64-funos/release/funos-display-service $(ROOT)/out/arm64/display.elf
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) tools/make_initrd.py
+$(INPUT_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+                    user/runtime/Cargo.toml user/runtime/src/lib.rs \
+                    user/virtio/Cargo.toml user/virtio/src/lib.rs \
+                    user/input/Cargo.toml user/input/src/main.rs
+	@mkdir -p out/arm64 target/build/user-input-arm64
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    cd $(ROOT)/user/input && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	        --target-dir $(ROOT)/target/build/user-input-arm64; \
+	    cp $(ROOT)/target/build/user-input-arm64/arm64-funos/release/funos-input-service $(ROOT)/out/arm64/input.elf
+
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
 	        shared=$(ROOT)/out/arm64/shared.elf notifier=$(ROOT)/out/arm64/notifier.elf \
-	        execstress=$(ROOT)/out/arm64/execstress.elf display=$(ROOT)/out/arm64/display.elf
+	        execstress=$(ROOT)/out/arm64/execstress.elf display=$(ROOT)/out/arm64/display.elf \
+	        input=$(ROOT)/out/arm64/input.elf
 
 m4a-probe-smoke: m4a-probe-smoke-arm64
 
@@ -670,7 +685,8 @@ m4a-probe-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-init: device irq path ok" \
 	        --expect "funos-init: dma buffer mapping ok" \
 	        --expect "funos-init: surface mapping ok" \
-	        --expect "funos-init: display started"
+	        --expect "funos-init: display started" \
+	        --expect "funos-init: input started"
 
 m4a-display-smoke: m4a-display-smoke-arm64
 
@@ -697,6 +713,22 @@ m4a-display-smoke-arm64: init-smoke-build-arm64
 	        --expect-pixel 630,10,00ff00 \
 	        --expect-pixel 10,470,0000ff \
 	        --expect-pixel 630,470,ffffff
+
+m4a-input-smoke: m4a-input-smoke-arm64
+
+m4a-input-smoke-arm64: init-smoke-build-arm64
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	        --smoke --visual --initrd out/arm64/initrd.img --timeout 20 \
+	        --script tools/input-smoke.json \
+	        --expect "funos-init: input device found" \
+	        --expect "funos-init: input started" \
+	        --expect "funos-input: start" \
+	        --expect "funos-input: virtio mmio ok" \
+	        --expect "funos-input: queue ok" \
+	        --expect "funos-input: ready" \
+	        --expect "funos-input: irq ok" \
+	        --expect "funos-input: key type=1 code=30 value=1" \
+	        --expect "funos-input: key type=1 code=30 value=0"
 
 init-smoke: init-smoke-arm64
 
@@ -880,7 +912,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke m4a-probe-smoke m4a-display-smoke runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke m4a-probe-smoke m4a-display-smoke m4a-input-smoke runner-self-test size-check
 
 clean:
 	rm -rf target out

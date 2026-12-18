@@ -117,6 +117,12 @@ self-test path. The display service uses the existing Device mapping, DMA/
 surface mapping, and `DEVICE_IRQS` wait/ack paths. Its virtio-gpu control
 requests validated the first live device-generated GIC SPI and blocking wake.
 
+M4a.5 (virtio-input/input service) is also user-space and adds no kernel lock.
+The input service uses the same Device mapping and `DEVICE_IRQS` wait/ack path
+and a multi-buffer event queue in the user-space virtio library. The input
+event endpoint is an ordinary endpoint capability; the shell does not receive
+it.
+
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
 reference from the sender's capability table into the endpoint queue; receiving
