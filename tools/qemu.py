@@ -16,10 +16,8 @@ import json
 import os
 import re
 import selectors
-import struct
 import subprocess
 import sys
-import tempfile
 import time
 
 TARGETS = {
@@ -65,98 +63,24 @@ COMMON_ARGS = [
 ARM64_INITRD_ADDR = 0x41000000
 
 
-def arm64_dtb_bytes(memory_base, memory_size, initrd_start, initrd_end, smp=1):
-    """Build a minimal arm64 DTB with memory, /cpus, and /chosen initrd."""
-    strings = bytearray()
-    string_offsets = {}
-
-    def string_offset(name):
-        if name not in string_offsets:
-            string_offsets[name] = len(strings)
-            strings.extend(name.encode("ascii") + b"\0")
-        return string_offsets[name]
-
-    def pad4(data):
-        return data + b"\0" * ((4 - len(data) % 4) % 4)
-
-    def prop(name, data):
-        return struct.pack(">III", 3, len(data), string_offset(name)) + pad4(data)
-
-    def begin(name):
-        return struct.pack(">I", 1) + pad4(name.encode("ascii") + b"\0")
-
-    def end_node():
-        return struct.pack(">I", 2)
-
-    block = bytearray()
-    block += begin("")
-    block += prop("#address-cells", struct.pack(">I", 2))
-    block += prop("#size-cells", struct.pack(">I", 2))
-    block += begin("chosen")
-    block += prop("linux,initrd-start", struct.pack(">Q", initrd_start))
-    block += prop("linux,initrd-end", struct.pack(">Q", initrd_end))
-    block += end_node()
-    block += begin("cpus")
-    block += prop("#address-cells", struct.pack(">I", 1))
-    block += prop("#size-cells", struct.pack(">I", 0))
-    for index in range(max(1, smp)):
-        block += begin("cpu@{:x}".format(index))
-        block += prop("device_type", b"cpu\0")
-        block += prop("reg", struct.pack(">I", index))
-        block += prop("enable-method", b"psci\0")
-        block += prop("compatible", b"arm,cortex-a57\0")
-        block += end_node()
-    block += end_node()
-    block += begin("memory@{:x}".format(memory_base))
-    block += prop("reg", struct.pack(">QQ", memory_base, memory_size))
-    block += end_node()
-    block += end_node()
-    block += struct.pack(">I", 9)
-
-    off_rsvmap = 40
-    off_struct = off_rsvmap + 16
-    off_strings = off_struct + len(block)
-    total = off_strings + len(strings)
-    header = struct.pack(
-        ">10I",
-        0xD00DFEED,
-        total,
-        off_struct,
-        off_strings,
-        off_rsvmap,
-        17,
-        16,
-        0,
-        len(strings),
-        len(block),
-    )
-    return header + b"\0" * 16 + bytes(block) + bytes(strings)
-
-
-def write_temp_arm64_dtb(initrd_path, smp=1):
-    memory_base = 0x40000000
-    memory_size = 128 * 1024 * 1024
-    size = os.path.getsize(initrd_path)
-    start = ARM64_INITRD_ADDR
-    end = start + size
-    if end > memory_base + memory_size:
-        raise ValueError("initrd does not fit in arm64 guest memory")
-    blob = arm64_dtb_bytes(memory_base, memory_size, start, end, smp)
-    handle, path = tempfile.mkstemp(prefix="funos-arm64-", suffix=".dtb")
-    with os.fdopen(handle, "wb") as output:
-        output.write(blob)
-    return path
-
-
-def qemu_command(target, kernel, initrd=None, dtb_path=None, smp=1):
+def qemu_command(target, kernel, initrd=None, smp=1):
     info = TARGETS[target]
     extra = []
     if smp and smp > 1:
         extra += ["-smp", str(smp)]
     if initrd:
         if target == "arm64":
-            extra += ["-dtb", dtb_path, "-device",
-                      "loader,file={},addr={:#x},force-raw=on".format(initrd, ARM64_INITRD_ADDR)]
+            # Keep QEMU's real DTB (it contains the virtio-mmio resources), load
+            # the initrd explicitly, and pass its address/size through bootargs.
+            # QEMU's arm ELF direct boot does not patch -initrd into /chosen.
+            extra += [
+                "-device",
+                "loader,file={},addr={:#x},force-raw=on".format(initrd, ARM64_INITRD_ADDR),
+                "-append",
+                "funos.initrd=0x{:x},0x{:x}".format(
+                    ARM64_INITRD_ADDR, os.path.getsize(initrd)
+                ),
+            ]
         elif target == "x86_64":
             extra += ["-initrd", initrd]
         else:
@@ -175,6 +99,13 @@ def smoke_requirements(target):
         re.compile(r"usable_bytes=[1-9][0-9]*"),
         re.compile(r"funos: frames free=[1-9][0-9]*"),
     ]
+    if target in ("arm32", "arm64"):
+        regexes.append(re.compile(r"funos: devices=32 virtio_mmio=32"))
+        regexes.append(
+            re.compile(
+                r"funos: device\[0\] kind=virtio_mmio base=0xa000000 len=0x200 irq=48"
+            )
+        )
     return markers, regexes
 
 
@@ -186,18 +117,12 @@ def run_checked(target, kernel, markers, regexes, timeout, initrd=None, script=N
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
         return None, False, "missing kernel image"
-    dtb_path = None
-    if initrd:
-        if not os.path.exists(initrd):
-            print("funos: initrd image not found: {}".format(initrd), file=sys.stderr)
-            return None, False, "missing initrd image"
-        if target == "arm64":
-            dtb_path = write_temp_arm64_dtb(initrd, smp)
+    if initrd and not os.path.exists(initrd):
+        print("funos: initrd image not found: {}".format(initrd), file=sys.stderr)
+        return None, False, "missing initrd image"
     try:
-        command = qemu_command(target, kernel, initrd, dtb_path, smp)
+        command = qemu_command(target, kernel, initrd, smp)
     except ValueError as error:
-        if dtb_path:
-            os.unlink(dtb_path)
         return None, False, str(error)
 
     started = time.monotonic()
@@ -282,12 +207,6 @@ def run_checked(target, kernel, markers, regexes, timeout, initrd=None, script=N
             process.stdin.close()
         except OSError:
             pass
-    if dtb_path:
-        try:
-            os.unlink(dtb_path)
-        except OSError:
-            pass
-
     text = output.decode("utf-8", errors="replace")
     if text:
         sys.stdout.write(text)

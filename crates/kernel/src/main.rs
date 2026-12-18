@@ -52,7 +52,7 @@ mod tlb;
 #[cfg(feature = "task-tlb-smoke")]
 mod tlb_test;
 
-use funos_abi::{BootInfo, BootModule};
+use funos_abi::{BootInfo, BootModule, DeviceKind};
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
@@ -130,10 +130,34 @@ fn kernel_main(info: BootInfo) -> ! {
         ));
     }
 
+    let mut virtio_mmio = 0usize;
+    for device in info.devices() {
+        if device.kind == DeviceKind::VirtioMmio {
+            virtio_mmio += 1;
+        }
+    }
+    console::print(format_args!(
+        "funos: devices={} virtio_mmio={}\n",
+        info.devices().len(),
+        virtio_mmio
+    ));
+    if let Some(device) = info.devices().first() {
+        console::print(format_args!(
+            "funos: device[0] kind={} base={:#x} len={:#x} irq={}\n",
+            device.kind.as_str(),
+            device.mmio_base,
+            device.mmio_len,
+            device.irq
+        ));
+    }
+
     if info.truncated() {
         console::print(format_args!(
-            "funos: boot-info truncated memory_map={} modules={} cpus={}\n",
-            info.memory_map_truncated, info.modules_truncated, info.cpus_truncated
+            "funos: boot-info truncated memory_map={} modules={} devices={} cpus={}\n",
+            info.memory_map_truncated,
+            info.modules_truncated,
+            info.devices_truncated,
+            info.cpus_truncated
         ));
         panic!("funos: boot information was truncated");
     }

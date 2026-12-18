@@ -30,6 +30,16 @@ DDI 0406B for short descriptors, and the Intel/AMD manuals for PAE, NX, and
 x86_64 paging). No Linux kernel or QEMU source was copied into the kernel;
 QEMU remains the test environment and is not a code donor.
 
+## M4a device discovery and driver references
+
+QEMU 9.2.1 `hw/arm/virt.c` was consulted to confirm the QEMU `virt` platform's
+32 virtio-mmio transports and SPI numbering used by the device-tree discovery
+test. No QEMU source code was copied; the FDT parser is implemented from the
+Devicetree specification and the DTB layout. QEMU remains the test environment,
+not a code donor. Future VirtIO drivers are implemented from the OASIS VirtIO
+specification; the bitmap-font source and license will be recorded here when
+the terminal service lands.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

@@ -9,6 +9,8 @@
 pub const MAX_MEMORY_REGIONS: usize = 64;
 /// Maximum number of boot modules retained (initrd and future boot modules).
 pub const MAX_BOOT_MODULES: usize = 8;
+/// Maximum number of platform devices retained from boot discovery.
+pub const MAX_DEVICES: usize = 32;
 /// Maximum command-line length retained from the bootloader.
 pub const MAX_CMDLINE: usize = 256;
 /// Maximum number of CPUs retained from the boot topology.
@@ -161,6 +163,53 @@ impl BootModule {
     }
 }
 
+/// Platform-device classes recognized by the boot discovery parser.
+///
+/// The value is the typed form of a device-tree `compatible` string. It is not
+/// a driver binding: the user-space device manager owns matching and probing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceKind {
+    VirtioMmio,
+    Unknown,
+}
+
+impl DeviceKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            DeviceKind::VirtioMmio => "virtio_mmio",
+            DeviceKind::Unknown => "unknown",
+        }
+    }
+}
+
+/// One discovered platform device. For arm QEMU virt `irq` is the resolved
+/// GIC INTID (an SPI number from the device tree plus 32).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceInfo {
+    pub kind: DeviceKind,
+    pub mmio_base: u64,
+    pub mmio_len: u64,
+    pub irq: u32,
+}
+
+impl DeviceInfo {
+    pub const EMPTY: DeviceInfo = DeviceInfo {
+        kind: DeviceKind::Unknown,
+        mmio_base: 0,
+        mmio_len: 0,
+        irq: 0,
+    };
+
+    pub const fn new(kind: DeviceKind, mmio_base: u64, mmio_len: u64, irq: u32) -> DeviceInfo {
+        DeviceInfo {
+            kind,
+            mmio_base,
+            mmio_len,
+            irq,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DtbInfo {
     pub address: u64,
@@ -270,6 +319,9 @@ pub struct BootInfo {
     pub modules: [BootModule; MAX_BOOT_MODULES],
     pub modules_len: usize,
     pub modules_truncated: bool,
+    pub devices: [DeviceInfo; MAX_DEVICES],
+    pub devices_len: usize,
+    pub devices_truncated: bool,
     pub dtb: Option<DtbInfo>,
     pub framebuffer: Option<FramebufferInfo>,
     pub command_line: CommandLine,
@@ -290,6 +342,9 @@ impl BootInfo {
             modules: [BootModule::EMPTY; MAX_BOOT_MODULES],
             modules_len: 0,
             modules_truncated: false,
+            devices: [DeviceInfo::EMPTY; MAX_DEVICES],
+            devices_len: 0,
+            devices_truncated: false,
             dtb: None,
             framebuffer: None,
             command_line: CommandLine::empty(),
@@ -320,6 +375,16 @@ impl BootInfo {
         true
     }
 
+    pub fn push_device(&mut self, device: DeviceInfo) -> bool {
+        if self.devices_len == MAX_DEVICES {
+            self.devices_truncated = true;
+            return false;
+        }
+        self.devices[self.devices_len] = device;
+        self.devices_len += 1;
+        true
+    }
+
     /// Mark memory-map truncation when a parser deliberately stops before
     /// BootInfo's fixed capacity (for example, an over-capacity PVH count).
     pub fn note_memory_truncation(&mut self) {
@@ -333,7 +398,10 @@ impl BootInfo {
     }
 
     pub fn truncated(&self) -> bool {
-        self.memory_map_truncated || self.modules_truncated || self.cpus_truncated
+        self.memory_map_truncated
+            || self.modules_truncated
+            || self.devices_truncated
+            || self.cpus_truncated
     }
 
     pub fn memory(&self) -> &[MemoryRegion] {
@@ -342,6 +410,10 @@ impl BootInfo {
 
     pub fn modules(&self) -> &[BootModule] {
         &self.modules[..self.modules_len]
+    }
+
+    pub fn devices(&self) -> &[DeviceInfo] {
+        &self.devices[..self.devices_len]
     }
 
     pub fn push_cpu(&mut self, hardware_id: u64) -> bool {
@@ -397,6 +469,8 @@ mod tests {
         assert_eq!(info.dtb, None);
         assert!(!info.memory_map_truncated);
         assert!(!info.modules_truncated);
+        assert!(!info.devices_truncated);
+        assert_eq!(info.devices().len(), 0);
         assert!(!info.cpus_truncated);
         assert_eq!(info.cpus().len(), 0);
         assert_eq!(info.cpu_start, CpuStartMethod::Unknown);
@@ -448,6 +522,26 @@ mod tests {
         assert!(!info.modules_truncated);
         assert!(!info.push_module(BootModule::new(0xffff, 0x1000)));
         assert!(info.modules_truncated);
+        assert!(info.truncated());
+    }
+
+    #[test]
+    fn device_table_is_bounded_and_typed() {
+        let mut info = BootInfo::new(Arch::Arm64, BootProtocol::DeviceTree);
+        for index in 0..MAX_DEVICES {
+            assert!(info.push_device(DeviceInfo::new(
+                DeviceKind::VirtioMmio,
+                0x0a00_0000 + (index as u64) * 0x200,
+                0x200,
+                48 + index as u32,
+            )));
+        }
+        assert_eq!(info.devices().len(), MAX_DEVICES);
+        assert_eq!(info.devices()[0].kind, DeviceKind::VirtioMmio);
+        assert_eq!(info.devices()[0].mmio_base, 0x0a00_0000);
+        assert_eq!(info.devices()[0].irq, 48);
+        assert!(!info.push_device(DeviceInfo::EMPTY));
+        assert!(info.devices_truncated);
         assert!(info.truncated());
     }
 

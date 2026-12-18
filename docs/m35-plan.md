@@ -2,8 +2,8 @@
 
 Status: **CLOSED GREEN (2026-12-18)** per ADR-0046. The ADR-0042 reopening is
 complete: M3.5h removed `SCHEDULER`, M3.5i removed `KERNEL`, and M3.5j fixed and
-stressed concurrent TLB initiators. M4a is unblocked; no M4a code has been
-started.
+stressed concurrent TLB initiators. M4a is in progress: M4a.1 (boot handoff and
+virtio-mmio discovery) is complete; see `docs/m4a-plan.md`.
 
 ## Acceptance
 
@@ -59,7 +59,7 @@ hardening; ADR-0046 closes the gate GREEN.
 - **M3.5j Concurrent TLB initiator hardening and stress (complete 2026-12-18):**
   GICv2 IAR source CPUID mask and all-CPU `smp-tlb-multi-smoke`. See ADR-0045.
 - **M3.5k Reopened gate review (complete 2026-12-18):** M3.5 is GREEN per
-  ADR-0046; M4a is unblocked and no M4a code has been started.
+  ADR-0046; M4a is unblocked.
 
 ## Evidence
 

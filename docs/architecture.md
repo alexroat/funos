@@ -227,8 +227,9 @@ multi-initiator TLB hardening. M3.5h has split the global scheduler lock into
 `THREADS` plus per-CPU run queues (ADR-0043); M3.5i has removed the global
 `KERNEL` lock and introduced `PROCESSES`, per-process `CAPS`, and `OBJECTS`
 locks (ADR-0044). M3.5j fixed the GICv2 IAR source-CPUID handling and added
-multi-initiator TLB stress (ADR-0045). ADR-0046 closes the reopened gate GREEN;
-M4a is unblocked and no M4a code has been started.
+multi-initiator TLB stress (ADR-0045). ADR-0046 closes the reopened gate GREEN.
+M4a is in progress: M4a.1 retains QEMU's real arm64 DTB and records the 32
+virtio-mmio transports in `BootInfo` (ADR-0047).
 
 ## Multicore model
 
@@ -359,6 +360,14 @@ kernel-side Linux-style driver objects.
 VirtIO transport and VirtIO devices (console, block, net, framebuffer/gpu, and
 audio later) are the first driver family because QEMU exposes them on all four
 targets. POSIX never receives device privileges and never loads its own drivers.
+
+M4a progress (2026-12-18): M4a.1 keeps the real QEMU arm64 device tree and
+records the discovered virtio-mmio transports (MMIO window, GIC INTID) in
+`BootInfo`; the initrd is handed off through `/chosen/bootargs` because QEMU's
+ELF direct boot does not add it to `/chosen`. This is discovery only. The next
+steps are capability transport, device capabilities, and the user-space
+device-manager/driver/display/input/terminal stack. No kernel video or keyboard
+driver is added.
 
 ## Storage, network, and display direction
 
@@ -512,3 +521,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0044: process/capability/object lock split.
 - ADR-0045: GICv2 SGI source-CPUID mask and multi-initiator TLB stress.
 - ADR-0046: M3.5 reopened gate review and closure.
+- ADR-0047: M4a boot handoff and virtio-mmio discovery.

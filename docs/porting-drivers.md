@@ -1,6 +1,7 @@
 # Porting drivers to funos
 
-**Status: design skeleton for M4. No driver API or driver exists yet.** The
+**Status: design skeleton for M4. No driver API or driver exists yet; M4a.1
+adds kernel boot discovery of virtio-mmio resources only.** The
 target model is ADR-0006. The APIs named below are planned interfaces, not
 current crate exports. Nothing here is copied from Linux; this is a mapping
 guide for clean-room ports from public specifications, permissively licensed

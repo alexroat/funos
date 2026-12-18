@@ -1,11 +1,13 @@
 //! Flattened Device Tree parsing for the ARM direct-boot path.
 //!
 //! Only the subset needed for normalized boot information is consumed:
-//! `/memory` regions, `/chosen` command line and initrd range, plus the DTB
-//! extent itself. The parser validates every structure and string offset.
+//! `/memory` regions, `/chosen` command line and initrd range, `/cpus`, the
+//! root-level `virtio,mmio` transports, and the DTB extent itself. The parser
+//! validates every structure and string offset.
 
 use funos_abi::{
-    Arch, BootInfo, BootModule, BootProtocol, CpuStartMethod, DtbInfo, MemoryKind, MemoryRegion,
+    Arch, BootInfo, BootModule, BootProtocol, CpuStartMethod, DeviceInfo, DeviceKind, DtbInfo,
+    MemoryKind, MemoryRegion,
 };
 
 const FDT_MAGIC: u32 = 0xd00d_feed;
@@ -24,6 +26,7 @@ enum NodeKind {
     Chosen,
     Cpus,
     Cpu,
+    Device,
     Other,
 }
 
@@ -150,6 +153,9 @@ pub fn parse_bytes(bytes: &[u8], address: u64, arch: Arch) -> BootInfo {
     let mut cpu_address_cells = 1u32;
     let mut initrd_start: Option<u64> = None;
     let mut initrd_end: Option<u64> = None;
+    let mut device_virtio = false;
+    let mut device_mmio: Option<(u64, u64)> = None;
+    let mut device_irq: Option<u32> = None;
 
     loop {
         let token = match be32(bytes, offset) {
@@ -176,11 +182,17 @@ pub fn parse_bytes(bytes: &[u8], address: u64, arch: Arch) -> BootInfo {
                         .unwrap_or(NodeKind::Other)
                 };
                 depth += 1;
+                if depth == 2 {
+                    device_virtio = false;
+                    device_mmio = None;
+                    device_irq = None;
+                }
                 node = match depth {
                     1 if name.is_empty() => NodeKind::Root,
                     2 if name == b"chosen" => NodeKind::Chosen,
                     2 if name.starts_with(b"memory") => NodeKind::Memory,
                     2 if name == b"cpus" => NodeKind::Cpus,
+                    2 => NodeKind::Device,
                     3 if parent == NodeKind::Cpus
                         && name.starts_with(b"cpu")
                         && name != b"cpu-map" =>
@@ -196,6 +208,21 @@ pub fn parse_bytes(bytes: &[u8], address: u64, arch: Arch) -> BootInfo {
             FDT_END_NODE => {
                 if depth == 0 {
                     break;
+                }
+                if depth == 2 && node == NodeKind::Device {
+                    if device_virtio {
+                        if let (Some((base, len)), Some(irq)) = (device_mmio, device_irq) {
+                            info.push_device(DeviceInfo::new(
+                                DeviceKind::VirtioMmio,
+                                base,
+                                len,
+                                irq,
+                            ));
+                        }
+                    }
+                    device_virtio = false;
+                    device_mmio = None;
+                    device_irq = None;
                 }
                 depth -= 1;
                 node = if depth == 0 {
@@ -272,6 +299,21 @@ pub fn parse_bytes(bytes: &[u8], address: u64, arch: Arch) -> BootInfo {
                     } else if name == b"enable-method" {
                         apply_cpu_start(data, &mut info);
                     }
+                } else if depth == 2 && node == NodeKind::Device {
+                    match name {
+                        b"compatible" => {
+                            if property_has_string(data, b"virtio,mmio") {
+                                device_virtio = true;
+                            }
+                        }
+                        b"reg" => {
+                            device_mmio = parse_first_reg(data, address_cells, size_cells);
+                        }
+                        b"interrupts" => {
+                            device_irq = parse_gic_irq(data);
+                        }
+                        _ => {}
+                    }
                 }
             }
             FDT_NOP => {}
@@ -284,6 +326,8 @@ pub fn parse_bytes(bytes: &[u8], address: u64, arch: Arch) -> BootInfo {
         if end > start {
             info.push_module(BootModule::new(start, end - start));
         }
+    } else if let Some(module) = parse_bootarg_initrd(info.command_line.as_bytes()) {
+        info.push_module(module);
     }
 
     info
@@ -336,6 +380,107 @@ fn parse_memory_regions(data: &[u8], address_cells: u32, size_cells: u32, info: 
         }
         offset += entry_bytes;
     }
+}
+
+/// Match one NUL-separated string in a device-tree `compatible` property.
+fn property_has_string(data: &[u8], needle: &[u8]) -> bool {
+    let mut start = 0usize;
+    while start < data.len() {
+        let end = data[start..]
+            .iter()
+            .position(|&byte| byte == 0)
+            .map_or(data.len(), |offset| start + offset);
+        if &data[start..end] == needle {
+            return true;
+        }
+        start = end.saturating_add(1);
+    }
+    false
+}
+
+/// Parse the first `reg` entry using the root cell sizes used by the DTB.
+fn parse_first_reg(data: &[u8], address_cells: u32, size_cells: u32) -> Option<(u64, u64)> {
+    if address_cells == 0 || address_cells > 2 || size_cells == 0 || size_cells > 2 {
+        return None;
+    }
+    let address = be_cells(data, 0, address_cells)?;
+    let size_offset = (address_cells as usize).checked_mul(4)?;
+    let size = be_cells(data, size_offset, size_cells)?;
+    if size == 0 {
+        return None;
+    }
+    Some((address, size))
+}
+
+/// Resolve a GICv2 three-cell interrupt specifier to its GIC INTID.
+fn parse_gic_irq(data: &[u8]) -> Option<u32> {
+    if data.len() < 12 {
+        return None;
+    }
+    let kind = be32(data, 0)?;
+    let number = be32(data, 4)?;
+    match kind {
+        0 => number.checked_add(32), // SPI: GIC INTID = 32 + SPI number
+        1 => number.checked_add(16), // PPI: GIC INTID = 16 + PPI number
+        2 => Some(number),           // SGI
+        _ => None,
+    }
+}
+
+/// QEMU's ELF direct boot does not patch an initrd into `/chosen` for this
+/// kernel, so the arm64 test harness passes the loaded module as
+/// `funos.initrd=<start>,<size>` on the kernel command line.
+fn parse_bootarg_initrd(command_line: &[u8]) -> Option<BootModule> {
+    let mut start = 0usize;
+    while start < command_line.len() {
+        while start < command_line.len()
+            && (command_line[start] == b' ' || command_line[start] == b'\t')
+        {
+            start += 1;
+        }
+        let end = command_line[start..]
+            .iter()
+            .position(|&byte| byte == b' ' || byte == b'\t')
+            .map_or(command_line.len(), |offset| start + offset);
+        let token = &command_line[start..end];
+        if token.starts_with(b"funos.initrd=") {
+            let value = &token[b"funos.initrd=".len()..];
+            let mut parts = value.split(|&byte| byte == b',');
+            let module_start = parse_bootarg_number(parts.next()?)?;
+            let module_len = parse_bootarg_number(parts.next()?)?;
+            if module_len != 0 {
+                return Some(BootModule::new(module_start, module_len));
+            }
+        }
+        start = end.saturating_add(1);
+    }
+    None
+}
+
+fn parse_bootarg_number(bytes: &[u8]) -> Option<u64> {
+    let (radix, digits) =
+        if bytes.len() > 2 && bytes[0] == b'0' && (bytes[1] == b'x' || bytes[1] == b'X') {
+            (16u64, &bytes[2..])
+        } else {
+            (10u64, bytes)
+        };
+    if digits.is_empty() {
+        return None;
+    }
+    let mut value = 0u64;
+    for &byte in digits {
+        let digit = match byte {
+            b'0'..=b'9' => (byte - b'0') as u64,
+            b'a'..=b'f' => (byte - b'a') as u64 + 10,
+            b'A'..=b'F' => (byte - b'A') as u64 + 10,
+            _ => return None,
+        };
+        if digit >= radix {
+            return None;
+        }
+        value = value.checked_mul(radix)?.checked_add(digit)?;
+    }
+    Some(value)
 }
 
 fn property_number(data: &[u8]) -> Option<u64> {

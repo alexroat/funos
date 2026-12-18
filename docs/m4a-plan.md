@@ -1,0 +1,132 @@
+# M4a plan - user-space visual stack
+
+Status: **in progress**. M4a.1 is complete (2026-12-18); the reference target
+is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
+M4a stays open until the acceptance in ADR-0008 is met on the reference target
+and the x86_64 port is built and boot-validated. No M4b storage work starts
+before M4a is accepted.
+
+## Fixed constraints
+
+- No kernel framebuffer/video/keyboard driver. The kernel provides device
+  resources, MMIO/IRQ/DMA mechanisms, and IPC; display, input, terminal, and
+  device-manager policy live in user-space services (ADR-0006, ADR-0008).
+- The display service is the only process that programs the GPU scanout. The
+  terminal service draws into a surface capability; applications receive only
+  surfaces or terminal sessions. The shell receives terminal handles, never the
+  GPU device or raw keyboard device.
+- Software bitmap glyphs only (8x16 cell, ASCII first); one full-screen surface;
+  keyboard only. No compositor, window manager, mouse, FreeType, GPU
+  acceleration, audio, storage, network, or POSIX.
+- Large buffers cross service boundaries as capabilities/shared memory, not by
+  copying through control messages.
+- CI is headless. The visual stack is verified with QMP `screendump` and key
+  injection plus a deterministic text transcript where practical. A visible
+  QEMU window is for humans, not the CI source of truth.
+- `make ci` keeps all four targets building and booting; M4a feature parity on
+  x86_64 follows the arm64 slice.
+
+## Increments
+
+### M4a.1 - boot resource foundation (complete 2026-12-18)
+
+- Real QEMU DTB retained for arm64; initrd is loaded explicitly and passed as
+  `funos.initrd=<start>,<size>` via `/chosen/bootargs`. The standard DT initrd
+  properties remain supported.
+- `BootInfo` records up to 32 discovered root-level `virtio,mmio` transports:
+  MMIO base/length and resolved GICv2 INTID. arm32/arm64 boot summaries and
+  smoke assertions require 32 transports and the first descriptor.
+- Evidence: `make ci` exit 0 in 133 s, 0 warnings, 100 host tests; init, shell,
+  exec, SMP-exec, and AP-init arm64 tests pass on the real DTB.
+- See ADR-0047.
+
+### M4a.2 - capability transport (next)
+
+- Add capability transfer over endpoints so services can hand surfaces,
+  terminal handles, device capabilities, and endpoints to clients without
+  pre-baking every resource into `spawn`.
+- A transfer requires `TRANSFER`; a sender that keeps its handle duplicates
+  first (`DUPLICATE`). A receive installs a new handle in the caller's
+  capability space and reports it through the syscall result/out-parameter.
+- Keep the existing 2-capability `spawn` bootstrap path for M3 compatibility.
+- Add host tests for rights monotonicity, queue-full/retry behavior, transfer
+  cleanup on endpoint teardown, and sender/receiver death; add a kernel/user
+  self-test before services depend on it.
+
+### M4a.3 - device capabilities and resource graph
+
+- Add a kernel DeviceDirectory for the discovered device table and a Device
+  capability for a claimed device. The device manager (starting as the init
+  service) enumerates, claims, probes VirtIO device IDs, and matches transports
+  to display/input drivers.
+- Add a Device capability API for: mapping only that device's MMIO window into
+  the caller, waiting for its IRQ notification, and acknowledging/rearming the
+  platform IRQ. The driver clears the device; the kernel masks/unmasks the GIC
+  SPI and never drives the device.
+- Add DMA/shared buffer objects backed by physically contiguous pages and a
+  user mapping API that can cover surfaces larger than the current four-page
+  shared window. Device-visible physical addresses and user-visible mappings
+  are explicit parts of the DMA/surface capability.
+- QEMU virt places multiple virtio-mmio devices in one 4 KiB page. MMIO grants
+  are page-granular, so first-party display/input drivers may share that page;
+  the shell never receives it. This is an accepted M4a limitation to be
+  documented in the device ADR and revisited with an IOMMU later.
+- Split into M4a.3a (directory + Device + MMIO + probing) and M4a.3b (IRQ
+  delivery + DMA/surface mapping) if the implementation does not fit one
+  reviewable increment.
+
+### M4a.4 - VirtIO MMIO transport and display service
+
+- Implement the modern VirtIO MMIO transport from the OASIS specification:
+  feature negotiation, queue setup, descriptor chains, available/used rings,
+  interrupt acknowledge, device configuration, and reset/recovery basics.
+- Implement the `virtio-gpu` 2D subset in user space: display info, 2D resource
+  creation, backing attachment, scanout, transfer-to-host, flush, and error
+  handling. No 3D, virgl, cursor queue, or acceleration.
+- Add the display service: full-screen surface, ownership of the GPU device,
+  commit/damage. First CI proof is a rendered test pattern verified with QMP
+  `screendump`.
+- Add the QEMU runner options for `virtio-gpu-device`/keyboard devices and a QMP
+  client for `screendump`/`send-key`; use `-display none` in CI.
+
+### M4a.5 - virtio-input and input service
+
+- Implement the `virtio-input` keyboard event queue and device config.
+- Add the input service: raw key events, one seat/focus, no shell access to the
+  keyboard device. Verify QMP key injection reaches the input service.
+- Map Linux evdev key codes to terminal text in the terminal service, not in
+  the input service.
+
+### M4a.6 - terminal service and visual shell
+
+- Add an embedded 8x16 bitmap ASCII font with license/provenance recorded.
+- Add the terminal service: surface management, glyph rendering, cursor,
+  scrollback, text input/output endpoint, and keyboard-to-text mapping.
+- Add the native shell image with a terminal handle (reusing or refining the
+  M3 shell protocol). Verify typed commands run and output appears on the
+  framebuffer. QMP key injection + screendump and a deterministic test
+  transcript provide headless evidence; manual QEMU with a visible window
+  remains supported.
+- M4a arm64 acceptance is met when the full-screen terminal shows a prompt,
+  typed input reaches the shell, commands run, and CI verifies it headlessly
+  without the shell receiving raw framebuffer or keyboard access.
+
+### M4a.7 - x86_64 port and M4a review
+
+- Add virtio-pci discovery/transport for x86_64. Keep the device-driver and
+  display/input/terminal APIs unchanged; the transport is the architecture
+  difference.
+- Keep all four targets building and booting; document any arm64-only smoke
+  expectations explicitly.
+- Update status, metrics, locking/device docs, ADRs, and run an M4a acceptance
+  review before M4b starts.
+
+## Open points resolved before the relevant increment
+
+- Exact capability-transfer wire ABI and error semantics (M4a.2 ADR).
+- Device capability rights and IRQ mask/unmask protocol (M4a.3 ADR).
+- Surface object format, size limits, mapping base, and damage/commit protocol
+  (M4a.3/M4a.4 ADRs).
+- Font license/provenance and glyph coverage (M4a.6 provenance entry).
+- QMP screendump comparison strategy: pixel region checks for deterministic
+  glyphs plus a test transcript; no OCR and no host image library in CI.

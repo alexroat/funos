@@ -30,7 +30,7 @@ cross-target blocking IPC, and repeated IRQ/TLB stress are complete. The gate
 was initially closed by ADR-0041, reopened by ADR-0042, and is now **CLOSED
 GREEN by ADR-0046**. The scheduler split (M3.5h), process/capability/object
 split (M3.5i), and multi-initiator TLB hardening (M3.5j) are complete. M4a is
-unblocked; no M4a code has been started.
+in progress; M4a.1 (boot handoff and virtio-mmio discovery) is complete.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -117,7 +117,26 @@ is closed green by ADR-0046.
   IAR source CPUID mask on arm64/arm32 and all-CPU `smp-tlb-multi-smoke`
   stress. See ADR-0045.
 - **M3.5k reopened gate review (complete 2026-12-18):** M3.5 is GREEN per
-  ADR-0046. M4a is unblocked; no M4a code has been started.
+  ADR-0046. M4a is unblocked.
+
+## M4a.1: boot handoff and virtio-mmio discovery (complete 2026-12-18)
+
+- Kept QEMU's real arm64 DTB for M4a instead of the synthetic initrd DTB; the
+  real tree exposes the 32 `virtio,mmio` transports and their interrupted
+  resources. The initrd is loaded explicitly and passed as
+  `funos.initrd=<start>,<size>` on `/chosen/bootargs`; standard
+  `/chosen/linux,initrd-start/end` remains the primary path.
+- `BootInfo` now carries up to 32 typed platform devices with MMIO base/length
+  and resolved GICv2 INTID. The FDT parser resolves the root-level
+  `virtio,mmio` nodes; the boot summary prints the count and first descriptor.
+- arm32/arm64 smoke requirements now assert `devices=32 virtio_mmio=32` and the
+  first transport at `0xa000000`, length `0x200`, GIC INTID `48`.
+- This is boot discovery only: no kernel driver, device claim, MMIO mapping,
+  IRQ delivery, DMA, or user-space device API. The device manager and drivers
+  remain the next M4a increments.
+- Verification: `make ci` exit 0 in 133 s, 0 warnings, 100 host tests (24 ABI +
+  76 kernel-core); arm64 init, shell, exec, SMP-exec, and AP-init tests pass on
+  the real DTB. See ADR-0047 and `docs/m4a-plan.md`.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -969,7 +988,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 120 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 99 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 133 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 100 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1096,7 +1115,8 @@ M3.3b1, M3.3b2a, M3.3b2b, M3.3b3/M3.4a, M3.2c3a, and M3.2c3b are complete.
 The M3 objective list is complete. Deferred hardening: process-owned address
 spaces, service restart, non-arm64 user loaders/console services, timeouts/
 reply ordering, and a non-polling serial input path. M3.5 is closed GREEN by
-ADR-0046; M4a is next (no M4a code started).
+ADR-0046. M4a is in progress: M4a.1 (boot handoff and virtio-mmio discovery)
+is complete; M4a.2 (capability transport) is next. See `docs/m4a-plan.md`.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -1198,3 +1218,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5i process/capability/object lock split: `KERNEL` removed; `PROCESSES`, per-process `CAPS`, and `OBJECTS` locks added with documented ordering, per-process wait queues, and final-reference object cleanup. `make ci` passed in 80 s with 99 host tests and 0 warnings.
 - 2026-12-18: M3.5j concurrent TLB initiators: fixed GICv2 IAR source CPUID handling on arm64/arm32, added `smp-tlb-multi-smoke` for every online CPU at 2/4 vCPUs on all four targets, and kept the TLB request IRQ-safe. `make ci` passed in 120 s with 99 host tests and 0 warnings.
 - 2026-12-18: Reopened M3.5 gate review complete (ADR-0046): scheduler, process/capability/object, and TLB criteria evidenced on all four targets; M3.5 is GREEN. M4a is unblocked; no M4a code started.
+- 2026-12-18: M4a.1 boot handoff and virtio-mmio discovery: real QEMU arm64 DTB, initrd bootarg handoff, `BootInfo` device table (32 transports), and arm32/arm64 device smoke assertions. `make ci` passed in 133 s with 100 host tests and 0 warnings.

@@ -739,6 +739,17 @@ Observed markers (QEMU/TCG, one vCPU):
   pass on all four targets.
 - M3.5 is GREEN; M4a is unblocked and no M4a code has been started.
 
+## M4a.1 boot/device discovery evidence (2026-12-18)
+
+- `make ci`: exit 0 in 133 s, 0 warnings, 100 host tests (24 ABI + 76
+  kernel-core), all four kernel builds, and the full smoke/SMP matrix.
+- arm32 and arm64 boot summaries report 32 `virtio,mmio` transports; the first
+  descriptor is `base=0xa000000 len=0x200 irq=48` (GIC INTID).
+- arm64 init, shell, exec, SMP-exec, and AP-init tests pass with QEMU's real DTB
+  and the `funos.initrd` bootarg handoff.
+- Scope limit: discovery only; no device capability, MMIO mapping, IRQ
+  delivery, DMA, or VirtIO driver yet. See ADR-0047 and `docs/m4a-plan.md`.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.
