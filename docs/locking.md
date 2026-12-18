@@ -112,6 +112,11 @@ waiter through `THREADS -> RUNQUEUES[cpu]`; it never takes `PROCESSES`,
 `CAPS[p]`, or `OBJECTS`. The syscall path enables/disables only the claimed
 device's SPI; the driver clears the device itself.
 
+M4a.4 (VirtIO MMIO and display) is user-space: it adds no kernel lock or kernel
+self-test path. The display service uses the existing Device mapping, DMA/
+surface mapping, and `DEVICE_IRQS` wait/ack paths. Its virtio-gpu control
+requests validated the first live device-generated GIC SPI and blocking wake.
+
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
 reference from the sender's capability table into the endpoint queue; receiving
@@ -156,6 +161,6 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 149 s, 0 warnings, 105 host tests, all four kernel
-  builds, and the full smoke/SMP matrix. The reopened M3.5 gate is closed by
-  ADR-0046.
+- `make ci`: exit 0 in 31 s (incremental), 0 warnings, 105 host tests, all four
+  kernel builds, and the full smoke/SMP matrix. The reopened M3.5 gate is closed
+  by ADR-0046.

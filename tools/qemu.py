@@ -16,8 +16,11 @@ import json
 import os
 import re
 import selectors
+import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 TARGETS = {
@@ -41,7 +44,16 @@ TARGETS = {
     },
     "arm64": {
         "qemu": "qemu-system-aarch64",
-        "machine": ["-M", "virt", "-cpu", "cortex-a57", "-m", "128M"],
+        "machine": [
+            "-M",
+            "virt",
+            "-cpu",
+            "cortex-a57",
+            "-m",
+            "128M",
+            "-global",
+            "virtio-mmio.force-legacy=false",
+        ],
         "protocol": "device-tree",
         "smoke_extra": ["funos: dtb address=0x40000000", "funos: mmu=wx"],
     },
@@ -63,7 +75,9 @@ COMMON_ARGS = [
 ARM64_INITRD_ADDR = 0x41000000
 
 
-def qemu_command(target, kernel, initrd=None, smp=1, visual=False):
+def qemu_command(
+    target, kernel, initrd=None, smp=1, visual=False, qmp_socket=None
+):
     info = TARGETS[target]
     extra = []
     if smp and smp > 1:
@@ -71,7 +85,14 @@ def qemu_command(target, kernel, initrd=None, smp=1, visual=False):
     if visual:
         if target != "arm64":
             raise ValueError("--visual is currently supported for arm64 only")
-        extra += ["-device", "virtio-gpu-device", "-device", "virtio-keyboard-device"]
+        extra += [
+            "-device",
+            "virtio-gpu-device,xres=640,yres=480",
+            "-device",
+            "virtio-keyboard-device",
+        ]
+    if qmp_socket:
+        extra += ["-qmp", "unix:{},server=on,wait=off".format(qmp_socket)]
     if initrd:
         if target == "arm64":
             # Keep QEMU's real DTB (it contains the virtio-mmio resources), load
@@ -117,8 +138,163 @@ def panic_requirements():
     return ["funos: boot OK", "funos: PANIC:", "funos: HALT"], []
 
 
+def _qmp_read(stream):
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        try:
+            message = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            continue
+        if not isinstance(message, dict):
+            continue
+        if "event" in message:
+            continue
+        return message
+
+
+def _qmp_command(stream, command):
+    stream.write((json.dumps(command) + "\n").encode("utf-8"))
+    stream.flush()
+    return _qmp_read(stream)
+
+
+def _read_ppm(path):
+    with open(path, "rb") as handle:
+        data = handle.read()
+    count = len(data)
+    position = 0
+
+    def skip_separators(index):
+        while index < count:
+            byte = data[index]
+            if byte in b" \t\r\n":
+                index += 1
+            elif byte == ord("#"):
+                while index < count and data[index] not in b"\r\n":
+                    index += 1
+            else:
+                break
+        return index
+
+    def read_token(index):
+        index = skip_separators(index)
+        start = index
+        while index < count and data[index] not in b" \t\r\n#":
+            index += 1
+        return data[start:index], index
+
+    magic, position = read_token(position)
+    width_token, position = read_token(position)
+    height_token, position = read_token(position)
+    maxval_token, position = read_token(position)
+    if magic != b"P6":
+        raise ValueError("screendump is not a P6 PPM")
+    width = int(width_token)
+    height = int(height_token)
+    maxval = int(maxval_token)
+    if width <= 0 or height <= 0 or maxval != 255:
+        raise ValueError("unsupported PPM header")
+    if position < count and data[position] in b" \t\r\n":
+        if (
+            data[position] == 13
+            and position + 1 < count
+            and data[position + 1] == 10
+        ):
+            position += 2
+        else:
+            position += 1
+    expected = width * height * 3
+    if len(data) - position < expected:
+        raise ValueError("truncated PPM data")
+    return width, height, data[position : position + expected]
+
+
+def qmp_capture(socket_path, filename, pixels, expected_screen):
+    absolute = os.path.abspath(filename)
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    connection.settimeout(2.0)
+    deadline = time.monotonic() + 3.0
+    while True:
+        try:
+            connection.connect(socket_path)
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                connection.close()
+                return False, "QMP socket connection failed"
+            time.sleep(0.05)
+    stream = None
+    try:
+        stream = connection.makefile("rwb")
+        greeting = _qmp_read(stream)
+        if greeting is None or "QMP" not in greeting:
+            return False, "QMP greeting missing"
+        response = _qmp_command(stream, {"execute": "qmp_capabilities"})
+        if response is None or "return" not in response:
+            return False, "QMP capabilities negotiation failed"
+        response = _qmp_command(
+            stream,
+            {"execute": "screendump", "arguments": {"filename": absolute}},
+        )
+        if response is None or "return" not in response:
+            return False, "QMP screendump failed"
+    except (OSError, ValueError) as error:
+        return False, "QMP screendump failed: {}".format(error)
+    finally:
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError:
+                pass
+        try:
+            connection.close()
+        except OSError:
+            pass
+
+    deadline = time.monotonic() + 2.0
+    while not os.path.exists(absolute) or os.path.getsize(absolute) == 0:
+        if time.monotonic() >= deadline:
+            return False, "screendump file was not created"
+        time.sleep(0.05)
+    try:
+        width, height, rgb = _read_ppm(absolute)
+    except (OSError, ValueError) as error:
+        return False, "screendump verification failed: {}".format(error)
+    if expected_screen is not None and (width, height) != expected_screen:
+        return False, "screendump is {}x{}, expected {}x{}".format(
+            width, height, expected_screen[0], expected_screen[1]
+        )
+    for x, y, red, green, blue in pixels:
+        if x < 0 or y < 0 or x >= width or y >= height:
+            return False, "pixel {},{} is outside {}x{}".format(x, y, width, height)
+        offset = (y * width + x) * 3
+        actual = (rgb[offset], rgb[offset + 1], rgb[offset + 2])
+        expected = (red, green, blue)
+        if actual != expected:
+            return False, "pixel {},{} is {:02x}{:02x}{:02x}, expected {:02x}{:02x}{:02x}".format(
+                x, y, actual[0], actual[1], actual[2], red, green, blue
+            )
+    print("funos-qmp: screendump {}x{} verified ({} pixel checks)".format(
+        width, height, len(pixels)
+    ))
+    return True, ""
+
+
 def run_checked(
-    target, kernel, markers, regexes, timeout, initrd=None, script=None, smp=1, visual=False
+    target,
+    kernel,
+    markers,
+    regexes,
+    timeout,
+    initrd=None,
+    script=None,
+    smp=1,
+    visual=False,
+    qmp_screendump=None,
+    expect_pixels=None,
+    expect_screen=None,
 ):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
@@ -126,9 +302,16 @@ def run_checked(
     if initrd and not os.path.exists(initrd):
         print("funos: initrd image not found: {}".format(initrd), file=sys.stderr)
         return None, False, "missing initrd image"
+    qmp_dir = None
+    qmp_socket = None
+    if qmp_screendump:
+        qmp_dir = tempfile.mkdtemp(prefix="funos-qmp-")
+        qmp_socket = os.path.join(qmp_dir, "qmp.sock")
     try:
-        command = qemu_command(target, kernel, initrd, smp, visual)
+        command = qemu_command(target, kernel, initrd, smp, visual, qmp_socket)
     except ValueError as error:
+        if qmp_dir:
+            shutil.rmtree(qmp_dir, ignore_errors=True)
         return None, False, str(error)
 
     started = time.monotonic()
@@ -146,6 +329,8 @@ def run_checked(
     success = False
     script_index = 0
     script_offset = 0
+    qmp_done = False
+    failure_reason = ""
 
     while True:
         if script:
@@ -170,6 +355,18 @@ def run_checked(
             and all(marker in text for marker in markers)
             and all(regex.search(text) for regex in regexes)
         ):
+            if qmp_screendump and not qmp_done:
+                time.sleep(0.15)
+                qmp_ok, qmp_reason = qmp_capture(
+                    qmp_socket,
+                    qmp_screendump,
+                    expect_pixels or [],
+                    expect_screen,
+                )
+                qmp_done = True
+                if not qmp_ok:
+                    failure_reason = qmp_reason
+                    break
             success = True
             break
 
@@ -184,11 +381,23 @@ def run_checked(
                 output.extend(rest)
             text = output.decode("utf-8", errors="replace")
             script_done = not script or script_index >= len(script)
-            success = (
+            markers_ok = (
                 script_done
                 and all(marker in text for marker in markers)
                 and all(regex.search(text) for regex in regexes)
             )
+            if markers_ok and qmp_screendump and not qmp_done:
+                qmp_ok, qmp_reason = qmp_capture(
+                    qmp_socket,
+                    qmp_screendump,
+                    expect_pixels or [],
+                    expect_screen,
+                )
+                qmp_done = True
+                if not qmp_ok:
+                    failure_reason = qmp_reason
+                    markers_ok = False
+            success = markers_ok
             break
 
         events = selector.select(min(0.05, max(0.0, deadline - now)))
@@ -213,6 +422,8 @@ def run_checked(
             process.stdin.close()
         except OSError:
             pass
+    if qmp_dir:
+        shutil.rmtree(qmp_dir, ignore_errors=True)
     text = output.decode("utf-8", errors="replace")
     if text:
         sys.stdout.write(text)
@@ -221,6 +432,8 @@ def run_checked(
 
     if success:
         return elapsed_ms, True, ""
+    if failure_reason:
+        return elapsed_ms, False, failure_reason
     if timed_out:
         return elapsed_ms, False, "timed out after {:.1f}s".format(timeout)
     return elapsed_ms, False, "QEMU exited before all markers were observed"
@@ -264,7 +477,21 @@ def main():
     parser.add_argument(
         "--visual",
         action="store_true",
-        help="attach virtio-gpu-device and virtio-keyboard-device (arm64 M4a probe)",
+        help="attach a 640x480 virtio-gpu-device and virtio-keyboard-device (arm64 M4a)",
+    )
+    parser.add_argument(
+        "--qmp-screendump",
+        help="capture a QMP screendump to this path after markers succeed",
+    )
+    parser.add_argument(
+        "--expect-screen",
+        help="expected QMP screendump size, WIDTHxHEIGHT",
+    )
+    parser.add_argument(
+        "--expect-pixel",
+        action="append",
+        default=[],
+        help="expected QMP screendump pixel X,Y,RRGGBB (repeatable)",
     )
     parser.add_argument(
         "--script",
@@ -303,6 +530,8 @@ def main():
             parser.error("--initrd is not supported with --interactive")
         if args.script:
             parser.error("--script is not supported with --interactive")
+        if args.qmp_screendump or args.expect_pixel or args.expect_screen:
+            parser.error("QMP screendump options are not supported with --interactive")
         if not os.path.exists(args.kernel):
             print("funos: kernel image not found: {}".format(args.kernel), file=sys.stderr)
             return 2
@@ -324,6 +553,30 @@ def main():
     except re.error as error:
         print("funos: invalid --require-regex: {}".format(error), file=sys.stderr)
         return 2
+
+    expect_screen = None
+    if args.expect_screen:
+        try:
+            width_text, height_text = args.expect_screen.lower().split("x", 1)
+            expect_screen = (int(width_text), int(height_text))
+            if expect_screen[0] <= 0 or expect_screen[1] <= 0:
+                raise ValueError
+        except ValueError:
+            parser.error("--expect-screen must be WIDTHxHEIGHT")
+    expect_pixels = []
+    for spec in args.expect_pixel:
+        try:
+            x_text, y_text, rgb_text = spec.split(",")
+            x = int(x_text)
+            y = int(y_text)
+            if len(rgb_text) != 6:
+                raise ValueError
+            rgb = int(rgb_text, 16)
+        except ValueError:
+            parser.error("--expect-pixel must be X,Y,RRGGBB")
+        expect_pixels.append((x, y, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF))
+    if (expect_screen is not None or expect_pixels) and not args.qmp_screendump:
+        parser.error("--expect-screen/--expect-pixel require --qmp-screendump")
 
     script = None
     if args.script:
@@ -352,6 +605,9 @@ def main():
         script,
         args.smp,
         args.visual,
+        args.qmp_screendump,
+        expect_pixels,
+        expect_screen,
     )
 
     if args.metrics_file:

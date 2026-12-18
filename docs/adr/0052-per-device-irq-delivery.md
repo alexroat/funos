@@ -106,11 +106,16 @@ table keyed by device index is required.
 - One waiter per device, no IRQ sharing, no waiter queue, fixed priority
   `0x80`, SPI-only, and default level trigger. No MSI/PCI/APIC support yet;
   x86_64 VirtIO/PCI interrupt delivery comes with the M4a.7 port.
-- The blocking-wait/wake path and live SPI delivery await the first VirtIO
-  device interrupt in M4a.4.
+- The blocking-wait/wake path and live SPI delivery were first validated by the
+  first VirtIO device interrupt in M4a.4 (ADR-0053).
 - A Device capability is expected to remain valid while its driver waits.
   Device release wakes a registered waiter, but revoking a Device capability as
   a concurrent cancellation mechanism is not a supported M4a driver pattern.
 - The IRQ route is acquired at Device claim time, so an arm64 Device claim
   fails if the boot IRQ is not a valid GIC SPI. All QEMU virt virtio-mmio
   transports have valid SPIs.
+
+## Follow-up (M4a.4, 2026-12-18)
+
+The first live device-generated GIC SPI and blocking wake were validated by the
+display service's virtio-gpu control requests in M4a.4 (ADR-0053).

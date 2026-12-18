@@ -815,6 +815,24 @@ Observed markers (QEMU/TCG, one vCPU):
   the first VirtIO control request in M4a.4. This increment does not claim live
   device IRQ delivery yet.
 
+## M4a.4 virtio-mmio/display evidence (2026-12-18)
+
+- `make ci`: exit 0 in 31 s (incremental final run), 0 warnings, 105 host tests
+  (26 ABI + 79 kernel-core), all four kernel builds, 125 `funos-smoke: OK`
+  results.
+- `m4a-display-smoke`: QMP screendump 640x480 verified with four pixels
+  (top-left red, top-right green, bottom-left blue, bottom-right white); the
+  display service printed the first live `funos-display: irq ok` from a real
+  GIC SPI.
+- Init hands the GPU Device capability to the display service and revokes its
+  own GPU capability; init/shell/exec/AP-init tests without a GPU still pass.
+- The QMP runner parses PPM directly and uses no host image library. The
+  screenshot is a generated artifact in `out/arm64/display.ppm`.
+- Limits: arm64 modern virtio-mmio, QEMU launched with
+  `virtio-mmio.force-legacy=false`, fixed test pattern, no terminal surface/
+  damage protocol yet, no input service/QMP key injection yet, no error
+  recovery beyond reset. See ADR-0053.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

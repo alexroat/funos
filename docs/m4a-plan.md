@@ -1,7 +1,7 @@
 # M4a plan - user-space visual stack
 
-Status: **in progress**. M4a.1, M4a.2, M4a.3a, M4a.3b1, and M4a.3b2 are
-complete (2026-12-18); M4a.4 is next. The reference target
+Status: **in progress**. M4a.1, M4a.2, M4a.3a, M4a.3b1, M4a.3b2, and M4a.4
+are complete (2026-12-18); M4a.5 is next. The reference target
 is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
 M4a stays open until the acceptance in ADR-0008 is met on the reference target
 and the x86_64 port is built and boot-validated. No M4b storage work starts
@@ -109,42 +109,55 @@ before M4a is accepted.
   the real handler pending path, and reads back enable/target; `sched::start`
   reinitializes the GIC before threads run.
 - The init device manager verifies the user non-blocking wait/ack path. Live
-  device-generated IRQ delivery and blocking wake are the first validation item
-  of M4a.4. Evidence: `make ci` exit 0 in 149 s, 0 warnings, 105 host tests.
-  See ADR-0052.
+  device-generated IRQ delivery and blocking wake were validated by M4a.4's
+  first VirtIO control request. Evidence: `make ci` exit 0 in 149 s, 0 warnings,
+  105 host tests. See ADR-0052.
 
-### M4a.4 - VirtIO MMIO transport and display service (next)
+### M4a.4 - VirtIO MMIO transport and display service (complete 2026-12-18)
 
-- Implement the modern VirtIO MMIO transport from the OASIS specification:
-  feature negotiation, queue setup, descriptor chains, available/used rings,
-  interrupt acknowledge, device configuration, and reset/recovery basics.
-  Validate the first live GIC SPI delivery/wake with a virtio-gpu control
-  request.
-- Define the surface object format, damage/commit protocol, and display/terminal
-  surface APIs used by the display and terminal services.
-- Implement the `virtio-gpu` 2D subset in user space: display info, 2D resource
-  creation, backing attachment, scanout, transfer-to-host, flush, and error
-  handling. No 3D, virgl, cursor queue, or acceleration.
-- Add the display service: full-screen surface, ownership of the GPU device,
-  commit/damage. First CI proof is a rendered test pattern verified with QMP
-  `screendump`.
-- Add the QEMU runner options for `virtio-gpu-device`/keyboard devices and a QMP
-  client for `screendump`/`send-key`; use `-display none` in CI.
-- QEMU virt places multiple virtio-mmio devices in one 4 KiB page. MMIO grants
-  are page-granular, so first-party display/input drivers may share that page;
-  the shell never receives it. This remains an accepted M4a limitation and is
-  revisited with an IOMMU later.
+- Added a no_std user-space modern virtio-mmio transport with magic/version/
+  DeviceID checks, VERSION_1 negotiation, split queue setup (descriptor,
+  available and used rings), one-in-flight chain submission, queue notify,
+  interrupt status/ack, and config accessors.
+- Added `funos-display-service`. Init hands it the GPU Device capability and
+  revokes its own GPU capability. Display creates a 4-page DMA queue and a
+  640x480 B8G8R8A8 surface, uses the real Device IRQ path for every control
+  command, and issues GET_DISPLAY_INFO, RESOURCE_CREATE_2D, ATTACH_BACKING,
+  SET_SCANOUT, TRANSFER_TO_HOST_2D, and RESOURCE_FLUSH. It renders a
+  deterministic four-quadrant test pattern and stays alive holding the GPU and
+  surface.
+- QEMU `virt` defaults virtio-mmio to legacy version 1; the runner forces modern
+  transport with `-global virtio-mmio.force-legacy=false` and configures the GPU
+  at 640x480.
+- Runner QMP support: screendump to PPM, expected screen size, repeatable pixel
+  checks, and a built-in PPM parser. No host image library or OCR.
+- `m4a-display-smoke` verifies the init/display markers, 640x480 screenshot, and
+  four quadrant pixels. This is the first live device-generated GIC SPI and
+  blocking-wake validation. Evidence: `make ci` exit 0 in 31 s (incremental),
+  0 warnings, 105 host tests, 125 smoke OK results. See ADR-0053.
+- Deferred: terminal-facing surface capability/damage protocol (M4a.6); QMP
+  send-key and input service (M4a.5); x86_64 virtio-pci (M4a.7); device recovery
+  beyond reset.
 
-### M4a.5 - virtio-input and input service
+### M4a.5 - virtio-input and input service (next)
 
-- Implement the `virtio-input` keyboard event queue and device config.
+- Implement the `virtio-input` keyboard event queue and device config, reusing
+  the M4a.4 virtio-mmio transport and Device IRQ path.
 - Add the input service: raw key events, one seat/focus, no shell access to the
-  keyboard device. Verify QMP key injection reaches the input service.
-- Map Linux evdev key codes to terminal text in the terminal service, not in
-  the input service.
+  keyboard device. Init hands it the input Device capability.
+- Add QMP `send-key` support to the runner and verify injected keys reach the
+  input service. Map Linux evdev key codes to terminal text in the terminal
+  service, not in the input service.
+- Accepted M4a limitation: QEMU virt places multiple virtio-mmio devices in one
+  4 KiB page. MMIO grants are page-granular, so first-party display/input
+  services may share that page; the shell never receives it. Revisit with an
+  IOMMU later.
 
-### M4a.6 - terminal service and visual shell
+### M4a.6 - terminal service and visual shell (next after M4a.5)
 
+- Define the display/terminal surface capability handoff and damage/commit
+  protocol. The display service remains the only GPU/scanout owner; the terminal
+  service draws into a surface capability.
 - Add an embedded 8x16 bitmap ASCII font with license/provenance recorded.
 - Add the terminal service: surface management, glyph rendering, cursor,
   scrollback, text input/output endpoint, and keyboard-to-text mapping.
@@ -173,9 +186,10 @@ before M4a is accepted.
   (M4a.2).
 - Device capability rights resolved by ADR-0050 (M4a.3a); DMA/surface mapping
   resolved by ADR-0051 (M4a.3b1); per-device IRQ delivery resolved by ADR-0052
-  (M4a.3b2). Surface format/damage/commit remains open for M4a.4/M4a.6.
-- Surface object format, size limits, mapping base, and damage/commit protocol
-  (M4a.3/M4a.4 ADRs).
+  (M4a.3b2); modern VirtIO transport, B8G8R8A8 scanout and QMP screendump
+  resolved by ADR-0053 (M4a.4).
+- Display/terminal surface capability sharing and damage/commit protocol remain
+  open for M4a.6.
 - Font license/provenance and glyph coverage (M4a.6 provenance entry).
-- QMP screendump comparison strategy: pixel region checks for deterministic
-  glyphs plus a test transcript; no OCR and no host image library in CI.
+- QMP screendump strategy resolved in M4a.4: built-in PPM pixel checks, no OCR,
+  no host image library. The deterministic terminal transcript remains M4a.6.

@@ -1,8 +1,8 @@
-//! M3.3b3 init supervisor.
+//! M4a init supervisor and bootstrap device manager.
 //!
-//! It verifies spawn/wait with the static child image, creates two endpoints,
-//! starts the user-space console service and shell with those endpoints as
-//! bootstrap capabilities, and waits for the shell to exit.
+//! It verifies spawn/wait, probes the virtio-mmio transports through the
+//! DeviceDirectory, hands the GPU Device capability to the display service, and
+//! starts the console/shell services with endpoint capabilities.
 
 #![no_std]
 #![no_main]
@@ -34,6 +34,8 @@ static DMA_BUFFER_OK: &[u8] = b"funos-init: dma buffer mapping ok\n";
 static SURFACE_OK: &[u8] = b"funos-init: surface mapping ok\n";
 static BUFFER_FAILED: &[u8] = b"funos-init: dma/surface mapping failed\n";
 static DEVICE_IRQ_OK: &[u8] = b"funos-init: device irq path ok\n";
+static DISPLAY_NAME: &[u8] = b"display";
+static DISPLAY_STARTED: &[u8] = b"funos-init: display started\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -83,20 +85,25 @@ fn wait_for_exit(handle: u32) -> Option<u32> {
     }
 }
 
-fn probe_devices() -> bool {
+struct Devices {
+    gpu: u32,
+    input: u32,
+}
+
+fn probe_devices() -> Option<Devices> {
     let directory = rt::BOOTSTRAP_CAP0;
     let count = match rt::device_count(directory) {
         Ok(count) => count,
         Err(_) => {
             let _ = rt::write(DEVICE_PROBE_FAILED);
-            return false;
+            return None;
         }
     };
     let probe_endpoint = match rt::endpoint_create() {
         Ok(handle) => handle,
         Err(_) => {
             let _ = rt::write(DEVICE_PROBE_FAILED);
-            return false;
+            return None;
         }
     };
     let mut gpu = 0u32;
@@ -109,7 +116,7 @@ fn probe_devices() -> bool {
             Ok(handle) => handle,
             Err(_) => {
                 let _ = rt::write(DEVICE_PROBE_FAILED);
-                return false;
+                return None;
             }
         };
         let address = match rt::device_map(handle) {
@@ -117,7 +124,7 @@ fn probe_devices() -> bool {
             Err(_) => {
                 let _ = rt::cap_revoke(handle);
                 let _ = rt::write(DEVICE_PROBE_FAILED);
-                return false;
+                return None;
             }
         };
         if !probed {
@@ -130,7 +137,7 @@ fn probe_devices() -> bool {
             ) {
                 let _ = rt::cap_revoke(handle);
                 let _ = rt::write(DEVICE_PROBE_FAILED);
-                return false;
+                return None;
             }
             probed = true;
         }
@@ -144,12 +151,12 @@ fn probe_devices() -> bool {
             ) {
                 let _ = rt::cap_revoke(handle);
                 let _ = rt::write(DEVICE_PROBE_FAILED);
-                return false;
+                return None;
             }
             if rt::device_irq_ack(handle).is_err() {
                 let _ = rt::cap_revoke(handle);
                 let _ = rt::write(DEVICE_PROBE_FAILED);
-                return false;
+                return None;
             }
             irq_tested = true;
         }
@@ -167,15 +174,14 @@ fn probe_devices() -> bool {
         }
         index += 1;
     }
-    // Keep the GPU and input Device capabilities for the later service
-    // manager; the other Device handles were released after probing.
+    // Keep the GPU and input Device capabilities; the caller hands the GPU to
+    // the display service and retains the input capability for M4a.5.
     let _ = rt::cap_revoke(probe_endpoint);
-    let _ = (gpu, input);
     if irq_tested {
         let _ = rt::write(DEVICE_IRQ_OK);
     }
     let _ = rt::write(DEVICE_PROBE_DONE);
-    true
+    Some(Devices { gpu, input })
 }
 
 fn test_buffers() -> bool {
@@ -242,9 +248,16 @@ fn test_buffers() -> bool {
             return false;
         }
     }
-    // Keep the queue/surface capabilities and their mappings for the later
-    // display/input service work; process teardown releases them.
-    let _ = (queue, queue_va, queue_phys, surface, surface_va, surface_phys);
+    // Keep these test buffers and their mappings alive until process
+    // teardown; the display service creates its own queue and surface.
+    let _ = (
+        queue,
+        queue_va,
+        queue_phys,
+        surface,
+        surface_va,
+        surface_phys,
+    );
     let _ = rt::write(SURFACE_OK);
     true
 }
@@ -384,9 +397,7 @@ pub extern "C" fn _start() -> ! {
             rt::exit(6);
         }
     };
-    if received.message.tag != 0x4341_5000
-        || received.sender_badge != 0
-        || received.capability == 0
+    if received.message.tag != 0x4341_5000 || received.sender_badge != 0 || received.capability == 0
     {
         let _ = rt::write(NOTIFICATION_FAILED);
         rt::exit(6);
@@ -407,12 +418,22 @@ pub extern "C" fn _start() -> ! {
     let _ = rt::cap_revoke(transfer_endpoint);
     let _ = rt::write(CAP_TRANSFER_OK);
 
-    if !probe_devices() {
-        rt::exit(7);
-    }
+    let devices = match probe_devices() {
+        Some(devices) => devices,
+        None => rt::exit(7),
+    };
     if !test_buffers() {
         rt::exit(8);
     }
+    let _display = if devices.gpu != 0 {
+        let handle = spawn_required(DISPLAY_NAME, devices.gpu, 0);
+        let _ = rt::write(DISPLAY_STARTED);
+        let _ = rt::cap_revoke(devices.gpu);
+        handle
+    } else {
+        0
+    };
+    let _input = devices.input;
 
     let output_endpoint = match rt::endpoint_create() {
         Ok(handle) => handle,
@@ -447,5 +468,6 @@ pub extern "C" fn _start() -> ! {
     send_output(output_endpoint, b"\n");
     let _ = rt::cap_revoke(shell);
     let _ = rt::cap_revoke(output_endpoint);
+    let _ = (_display, _input);
     rt::exit(0);
 }

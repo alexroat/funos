@@ -4,8 +4,9 @@
 adds kernel boot discovery of virtio-mmio resources, M4a.2 adds endpoint
 capability transport, and M4a.3a adds DeviceDirectory/Device capabilities and
 arm64 MMIO mapping in the init device-manager stage, and M4a.3b1 adds
-physically contiguous DMA/surface buffers, and M4a.3b2 adds per-device GIC
-SPI wait/ack for claimed Device capabilities (arm64).** The
+physically contiguous DMA/surface buffers, M4a.3b2 adds per-device GIC SPI
+wait/ack for claimed Device capabilities (arm64), and M4a.4 adds a user-space
+modern virtio-mmio transport and a virtio-gpu 2D display service.** The
 target model is ADR-0006. The APIs named below are planned interfaces, not
 current crate exports. Nothing here is copied from Linux; this is a mapping
 guide for clean-room ports from public specifications, permissively licensed
