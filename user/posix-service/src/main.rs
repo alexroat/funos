@@ -23,10 +23,12 @@ static FAILED: &[u8] = b"funos-posix: failed\n";
 const FS_PATH_OFFSET: usize = 2048;
 const MAX_APP_FDS: usize = 16;
 const FIRST_APP_FD: u32 = 3;
-const MAX_APP_PATH: usize = 48;
-const MAX_APP_WRITE: usize = 48;
+const MAX_APP_PATH: usize = 40;
+const MAX_APP_WRITE: usize = 40;
 const MAX_APP_READ: usize = 52;
 const MAX_CWD: usize = 48;
+const MAX_CLIENTS: usize = 16;
+const MAX_FS_FDS: usize = 32;
 
 #[derive(Clone, Copy)]
 struct AppFd {
@@ -34,10 +36,35 @@ struct AppFd {
     service_fd: u32,
 }
 
+#[derive(Clone, Copy)]
+struct Client {
+    used: bool,
+    pid: u32,
+    ppid: u32,
+    fds: [AppFd; MAX_APP_FDS],
+    cwd: [u8; MAX_CWD],
+    cwd_len: usize,
+}
+
+const EMPTY_FD: AppFd = AppFd {
+    used: false,
+    service_fd: 0,
+};
+const EMPTY_CLIENT: Client = Client {
+    used: false,
+    pid: 0,
+    ppid: 0,
+    fds: [EMPTY_FD; MAX_APP_FDS],
+    cwd: [0; MAX_CWD],
+    cwd_len: 1,
+};
+
 static mut APP_FDS: [AppFd; MAX_APP_FDS] = [AppFd {
     used: false,
     service_fd: 0,
 }; MAX_APP_FDS];
+static mut CLIENTS: [Client; MAX_CLIENTS] = [EMPTY_CLIENT; MAX_CLIENTS];
+static mut FS_REFS: [u8; MAX_FS_FDS] = [0; MAX_FS_FDS];
 static mut SHARED_VA: u64 = 0;
 static mut CWD: [u8; MAX_CWD] = [0; MAX_CWD];
 static mut CWD_LEN: usize = 1;
@@ -349,6 +376,31 @@ fn fs_write(service_fd: u32, length: usize) -> bool {
     }
 }
 
+fn ref_service_fd(service_fd: u32) {
+    let index = service_fd as usize;
+    if index < MAX_FS_FDS {
+        unsafe {
+            FS_REFS[index] = FS_REFS[index].saturating_add(1);
+        }
+    }
+}
+
+fn release_service_fd(service_fd: u32) -> bool {
+    let index = service_fd as usize;
+    if index >= MAX_FS_FDS {
+        return false;
+    }
+    unsafe {
+        if FS_REFS[index] > 1 {
+            FS_REFS[index] -= 1;
+            true
+        } else {
+            FS_REFS[index] = 0;
+            fs_close(service_fd)
+        }
+    }
+}
+
 fn allocate_app_fd(service_fd: u32) -> Option<u32> {
     let mut index = 0usize;
     while index < MAX_APP_FDS {
@@ -357,6 +409,7 @@ fn allocate_app_fd(service_fd: u32) -> Option<u32> {
                 APP_FDS[index].used = true;
                 APP_FDS[index].service_fd = service_fd;
             }
+            ref_service_fd(service_fd);
             return Some(FIRST_APP_FD + index as u32);
         }
         index += 1;
@@ -390,33 +443,111 @@ fn close_app_fd(app_fd: u32) -> bool {
         }
         APP_FDS[index].service_fd
     };
-    let closed = fs_close(service_fd);
     unsafe {
         APP_FDS[index].used = false;
     }
-    closed
+    release_service_fd(service_fd)
 }
 
-fn close_all() {
+fn client_by_pid(pid: u32) -> Option<usize> {
     let mut index = 0usize;
-    while index < MAX_APP_FDS {
-        let used = unsafe { APP_FDS[index].used };
-        if used {
-            let service_fd = unsafe { APP_FDS[index].service_fd };
-            let _ = fs_close(service_fd);
-            unsafe {
-                APP_FDS[index].used = false;
-            }
+    while index < MAX_CLIENTS {
+        if unsafe { CLIENTS[index].used && CLIENTS[index].pid == pid } {
+            return Some(index);
         }
         index += 1;
     }
+    None
 }
 
-fn reset_process() {
-    close_all();
+fn load_client(index: usize) {
     unsafe {
-        CWD[0] = b'/';
-        CWD_LEN = 1;
+        let mut fd_index = 0usize;
+        while fd_index < MAX_APP_FDS {
+            APP_FDS[fd_index] = CLIENTS[index].fds[fd_index];
+            fd_index += 1;
+        }
+        let mut cwd_index = 0usize;
+        while cwd_index < MAX_CWD {
+            CWD[cwd_index] = CLIENTS[index].cwd[cwd_index];
+            cwd_index += 1;
+        }
+        CWD_LEN = CLIENTS[index].cwd_len;
+    }
+}
+
+fn save_client(index: usize) {
+    unsafe {
+        let mut fd_index = 0usize;
+        while fd_index < MAX_APP_FDS {
+            CLIENTS[index].fds[fd_index] = APP_FDS[fd_index];
+            fd_index += 1;
+        }
+        let mut cwd_index = 0usize;
+        while cwd_index < MAX_CWD {
+            CLIENTS[index].cwd[cwd_index] = CWD[cwd_index];
+            cwd_index += 1;
+        }
+        CLIENTS[index].cwd_len = CWD_LEN;
+    }
+}
+
+fn activate_client(pid: u32, ppid: u32) -> Option<usize> {
+    if let Some(index) = client_by_pid(pid) {
+        load_client(index);
+        return Some(index);
+    }
+    let mut index = 0usize;
+    while index < MAX_CLIENTS && unsafe { CLIENTS[index].used } {
+        index += 1;
+    }
+    if index >= MAX_CLIENTS {
+        return None;
+    }
+    let mut client = EMPTY_CLIENT;
+    client.used = true;
+    client.pid = pid;
+    client.ppid = ppid;
+    client.cwd[0] = b'/';
+    client.cwd_len = 1;
+    if let Some(parent) = client_by_pid(ppid) {
+        unsafe {
+            let mut fd_index = 0usize;
+            while fd_index < MAX_APP_FDS {
+                if CLIENTS[parent].fds[fd_index].used {
+                    client.fds[fd_index] = CLIENTS[parent].fds[fd_index];
+                    ref_service_fd(CLIENTS[parent].fds[fd_index].service_fd);
+                }
+                fd_index += 1;
+            }
+            client.cwd = CLIENTS[parent].cwd;
+            client.cwd_len = CLIENTS[parent].cwd_len;
+        }
+    }
+    unsafe {
+        CLIENTS[index] = client;
+    }
+    load_client(index);
+    Some(index)
+}
+
+fn cleanup_client(pid: u32) {
+    if let Some(index) = client_by_pid(pid) {
+        let mut fd_index = 0usize;
+        while fd_index < MAX_APP_FDS {
+            let used = unsafe { CLIENTS[index].fds[fd_index].used };
+            if used {
+                let service_fd = unsafe { CLIENTS[index].fds[fd_index].service_fd };
+                let _ = release_service_fd(service_fd);
+                unsafe {
+                    CLIENTS[index].fds[fd_index].used = false;
+                }
+            }
+            fd_index += 1;
+        }
+        unsafe {
+            CLIENTS[index].used = false;
+        }
     }
 }
 
@@ -687,8 +818,27 @@ fn handle_rmdir(reply_endpoint: u32, message: &rt::Message) {
 }
 
 fn handle_message(reply_endpoint: u32, message: &rt::Message) {
+    let pid = message.words[12];
+    let ppid = message.words[13];
+    if message.tag == rt::MSG_POSIX_EXIT {
+        cleanup_client(pid);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_BEGIN || message.tag == rt::MSG_POSIX_END {
+        return;
+    }
+    if pid == 0 {
+        send_done(reply_endpoint, 1);
+        return;
+    }
+    let index = match activate_client(pid, ppid) {
+        Some(index) => index,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
     match message.tag {
-        rt::MSG_POSIX_BEGIN | rt::MSG_POSIX_END => reset_process(),
         rt::MSG_POSIX_OPEN => handle_open(reply_endpoint, message),
         rt::MSG_POSIX_READ => handle_read(reply_endpoint, message),
         rt::MSG_POSIX_WRITE => handle_write(reply_endpoint, message),
@@ -704,6 +854,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message) {
         rt::MSG_POSIX_LIST => handle_list(reply_endpoint, message),
         _ => {}
     }
+    save_client(index);
 }
 
 #[link_section = ".text._start"]

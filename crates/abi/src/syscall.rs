@@ -29,6 +29,7 @@ pub const SYSCALL_FORK: u32 = 0x2a;
 /// Return the calling process's native id, or resolve a process handle to one.
 pub const SYSCALL_GETPID: u32 = 0x2b;
 pub const SYSCALL_PROCESS_PID: u32 = 0x2c;
+pub const SYSCALL_GETPPID: u32 = 0x2d;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -75,6 +76,7 @@ mod tests {
             SYSCALL_FORK,
             SYSCALL_GETPID,
             SYSCALL_PROCESS_PID,
+            SYSCALL_GETPPID,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

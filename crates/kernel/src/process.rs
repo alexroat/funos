@@ -192,6 +192,7 @@ fn maybe_release_dma_record(record: &mut DmaBufferRecord) {
 struct ProcessMeta {
     active: bool,
     pid: u32,
+    ppid: u32,
     state: ProcessState,
     exit_code: u32,
     process_object: Option<ObjectId>,
@@ -206,6 +207,7 @@ impl ProcessMeta {
         ProcessMeta {
             active: false,
             pid: 0,
+            ppid: 0,
             state: ProcessState::Running,
             exit_code: 0,
             process_object: None,
@@ -413,6 +415,31 @@ pub fn current_process_id() -> Option<u32> {
     process_id(process)
 }
 
+pub fn process_ppid(process: usize) -> Option<u32> {
+    let processes = PROCESSES.lock();
+    let table = processes.as_ref()?;
+    let meta = table.slots.get(process)?;
+    if meta.active {
+        Some(meta.ppid)
+    } else {
+        None
+    }
+}
+
+pub fn current_process_ppid() -> Option<u32> {
+    let process = crate::sched::current_process()?;
+    process_ppid(process)
+}
+
+fn set_process_ppid(process: usize, ppid: u32) {
+    let mut processes = PROCESSES.lock();
+    if let Some(table) = processes.as_mut() {
+        if let Some(meta) = table.slots.get_mut(process) {
+            meta.ppid = ppid;
+        }
+    }
+}
+
 /// Resolve a process capability handle to the native process id. The kernel
 /// does not attach POSIX semantics to this id; a user-space personality may
 /// choose an identity mapping.
@@ -443,6 +470,7 @@ pub fn create_process() -> Option<usize> {
         if !table.slots[index].active {
             let meta = &mut table.slots[index];
             meta.active = true;
+            meta.ppid = 0;
             meta.pid = NEXT_PID.fetch_add(1, Ordering::Relaxed);
             if meta.pid == 0 {
                 meta.pid = NEXT_PID.fetch_add(1, Ordering::Relaxed);
@@ -1729,6 +1757,9 @@ fn clone_fork_capabilities(parent: usize, child: usize) -> SysResult<()> {
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub fn fork_child(parent: usize, address_space: usize, frame: usize) -> SysResult<Handle> {
     let child = create_process().ok_or(Error::OutOfMemory)?;
+    if let Some(parent_pid) = process_id(parent) {
+        set_process_ppid(child, parent_pid);
+    }
     if let Err(error) = clone_fork_capabilities(parent, child) {
         destroy_process(child);
         crate::arch::destroy_user_address_space(address_space);
@@ -1782,6 +1813,9 @@ pub fn spawn_child_caps(
             return Err(Error::OutOfMemory);
         }
     };
+    if let Some(parent_pid) = process_id(parent) {
+        set_process_ppid(child, parent_pid);
+    }
     if let Err(error) = install_initial_caps(parent, child, handles) {
         destroy_process(child);
         crate::arch::destroy_user_address_space(address_space);

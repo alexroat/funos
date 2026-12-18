@@ -18,5 +18,6 @@ long funos_setup_argv(const char *stream, unsigned long length);
 long funos_fork(void);
 long funos_process_pid(long handle);
 long funos_getpid(void);
+long funos_getppid(void);
 
 #endif

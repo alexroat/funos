@@ -182,23 +182,42 @@ static int run_builtin(const char *name, const char *arguments) {
         return 1;
     }
     if (strcmp(name, "forktest") == 0) {
+        char start_cwd[64];
+        if (getcwd(start_cwd, sizeof(start_cwd)) == 0) {
+            command_error("forktest");
+            return 1;
+        }
+        rmdir("/pdir");
+        if (mkdir("/pdir", 0755) != 0) {
+            command_error("forktest");
+            return 1;
+        }
         int marker = 123;
         pid_t self = getpid();
         pid_t child = fork();
         if (child == 0) {
             marker = 456;
+            if (chdir("/pdir") != 0) {
+                _exit(8);
+            }
             write(1, "funos-fork: child marker=456\n", 29);
             _exit(7);
         }
         if (child < 0 || self <= 0) {
+            rmdir("/pdir");
             command_error("forktest");
             return 1;
         }
         int status = 0;
         pid_t waited = waitpid(child, &status, 0);
-        if (marker == 123 && waited == child && self != child &&
+        char after_cwd[64];
+        int cwd_isolated = getcwd(after_cwd, sizeof(after_cwd)) != 0 &&
+                           strcmp(start_cwd, after_cwd) == 0;
+        rmdir("/pdir");
+        if (marker == 123 && waited == child && self != child && cwd_isolated &&
             WIFEXITED(status) && WEXITSTATUS(status) == 7) {
             write(1, "funos-fork: parent marker=123 status=7\n", 39);
+            write(1, "funos-fork: cwd-ok\n", 18);
             return 0;
         }
         command_error("forktest");

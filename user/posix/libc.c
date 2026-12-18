@@ -41,6 +41,7 @@ struct message {
 #define MSG_POSIX_RMDIR 65
 #define MSG_POSIX_LIST 66
 #define MSG_POSIX_NAME 67
+#define MSG_POSIX_EXIT 68
 #define MSG_ARGV_CHUNK 70
 #define MSG_ARGV_END 71
 #define CAP_ARGV 0x8005u
@@ -48,8 +49,8 @@ struct message {
 #define CAP_INPUT 0x8002u
 #define CAP_POSIX_REQUEST 0x8003u
 #define CAP_POSIX_REPLY 0x8004u
-#define MAX_PATH 48
-#define MAX_WRITE 48
+#define MAX_PATH 40
+#define MAX_WRITE 40
 #define MAX_READ 52
 
 static inline long syscall3(unsigned long number, unsigned long arg0,
@@ -148,6 +149,11 @@ static long endpoint_recv_blocking(unsigned long handle, struct message *msg) {
     return result;
 }
 
+static void fill_client_ids(struct message *msg) {
+    msg->words[12] = (unsigned int)getpid();
+    msg->words[13] = (unsigned int)getppid();
+}
+
 static ssize_t console_write(const void *buffer, size_t count) {
     const unsigned char *bytes = (const unsigned char *)buffer;
     size_t done = 0;
@@ -211,6 +217,7 @@ static int send_path_done(unsigned int tag, const char *path) {
         request.words[2 + i / 4] |=
             ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
     }
+    fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         return -1;
     }
@@ -238,6 +245,7 @@ char *getcwd(char *buffer, size_t size) {
     for (unsigned int i = 0; i < 14; i++) {
         request.words[i] = 0;
     }
+    fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         return 0;
     }
@@ -289,6 +297,7 @@ int open(const char *path, int flags) {
         request.words[2 + i / 4] |=
             ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
     }
+    fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         return -1;
     }
@@ -326,6 +335,7 @@ ssize_t read(int fd, void *buffer, size_t count) {
     }
     request.words[0] = (unsigned int)fd;
     request.words[1] = (unsigned int)count;
+    fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         return -1;
     }
@@ -369,6 +379,7 @@ ssize_t write(int fd, const void *buffer, size_t count) {
         request.words[2 + i / 4] |=
             ((unsigned int)((const unsigned char *)buffer)[i]) << ((i % 4) * 8);
     }
+    fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         return -1;
     }
@@ -393,6 +404,7 @@ int close(int fd) {
         request.words[i] = 0;
     }
     request.words[0] = (unsigned int)fd;
+    fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         return -1;
     }
@@ -439,6 +451,10 @@ long funos_process_pid(long handle) {
 
 long funos_getpid(void) {
     return syscall3(0x2b, 0, 0, 0);
+}
+
+long funos_getppid(void) {
+    return syscall3(0x2d, 0, 0, 0);
 }
 
 #define MAX_CHILDREN 16
@@ -498,6 +514,11 @@ pid_t fork(void) {
 
 pid_t getpid(void) {
     long pid = funos_getpid();
+    return pid > 0 ? (pid_t)pid : -1;
+}
+
+pid_t getppid(void) {
+    long pid = funos_getppid();
     return pid > 0 ? (pid_t)pid : -1;
 }
 
@@ -700,6 +721,7 @@ DIR *opendir(const char *path) {
         request.words[2 + i / 4] |=
             ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
     }
+    fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         directory->used = 0;
         return 0;
@@ -796,6 +818,14 @@ int execv(const char *path, char *const argv[]) {
 }
 
 void _exit(int status) {
+    struct message request;
+    request.tag = MSG_POSIX_EXIT;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    fill_client_ids(&request);
+    endpoint_send_blocking(CAP_POSIX_REQUEST, &request);
     syscall3(2, (unsigned long)status, 0, 0);
     for (;;) {
     }

@@ -650,3 +650,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0085: multicall base utilities and external shell commands.
 - ADR-0086: native PIDs, full capability inheritance, POSIX fork/waitpid/getpid.
 - ADR-0087: C `execv` with argv over the native exec mechanism.
+- ADR-0088: per-PID POSIX client state, lazy parent clone and exit cleanup.

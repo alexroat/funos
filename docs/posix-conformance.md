@@ -12,9 +12,9 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | Persistent hierarchical FS | I | FUNOFS v2: inodes, directories, path resolution, 4 KiB files, 16-byte names (ADR-0076). |
-| Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per active process. |
-| open/read/write/close | P | C wrappers over `MSG_POSIX_*`; fds 3..18, one active process table, chunks 48/52 bytes; no `O_APPEND`/`O_EXCL`, mode ignored (ADR-0080). |
-| chdir/getcwd | P | C wrappers; cwd ≤48 bytes, reset per run, not inherited from native shell (ADR-0081). |
+| Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per client PID. |
+| open/read/write/close | P | C wrappers over `MSG_POSIX_*`; per-PID fd tables (16 clients, 16 fds, 3..18), chunks 40/52 bytes, ref-counted shared FS descriptors; no `O_APPEND`/`O_EXCL`, mode ignored (ADRs 0080/0088). |
+| chdir/getcwd | P | C wrappers; cwd ≤48 bytes per PID, lazily cloned from parent at first POSIX request; not inherited from native shell (ADRs 0081/0088). |
 | mkdir/unlink/rmdir | P | C wrappers; empty-directory check; mode ignored; no permissions. |
 | readdir | P | C `opendir/readdir/closedir` via POSIX list; names only, d_type unknown, ≤32 names, ≤2 DIRs; no directory fd (ADR-0082). |
 | stat/fstat | N (C API) | FS internal `MSG_FS_STAT`; no C `struct stat`/`stat`/`fstat`. |
@@ -28,11 +28,11 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | Native process create/wait | I | Kernel `spawn`/`wait`; native shell `run` (ADR-0020). |
-| C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_spawn_caps`/`funos_wait`/`funos_release` (non-POSIX names); argv via fifth cap; C `fork` returns native PID; full caps inherited; no per-process POSIX fds/cwd. |
-| fork | P | C `fork()` returns 1:1 native PID; kernel arm64 clone of address space and trap frame, full capability table inherited; no CoW, shared/device mappings not copied, POSIX service state shared (ADRs 0084/0086). |
+| C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_spawn_caps`/`funos_wait`/`funos_release` (non-POSIX names); argv via fifth cap; C `fork` returns native PID; full caps inherited; child POSIX state clones parent lazily by PID. |
+| fork | P | C `fork()` returns 1:1 native PID; kernel arm64 clone of address space and trap frame, full capability table inherited; POSIX fd/cwd per PID cloned lazily; no CoW, shared/device mappings not copied, shared reply endpoint (ADRs 0084/0086/0088). |
 | exec from POSIX/C | P | C `execv()` replaces the current initrd image and passes argv through the exec path (arm64); no PATH/filesystem exec, environment, interpreter or dynamic loader (ADR-0087). |
-| exit/_exit | P | C `_exit` native syscall; no atexit/exit status conventions beyond kernel code. |
-| waitpid/process IDs | P | Native PID syscalls, C `getpid()`, `waitpid()` local child table (WNOHANG/status); no process server, getppid, process groups/sessions or signals (ADR-0086). |
+| exit/_exit | P | C `_exit` sends POSIX_EXIT cleanup then native syscall; no atexit; status encoded by waitpid. |
+| waitpid/process IDs | P | Native PID/PPID syscalls, C `getpid()`/`getppid()`, `waitpid()` local child table (WNOHANG/status); no authoritative process server, process groups/sessions or signals (ADRs 0086/0088). |
 | signals/sigaction/sigprocmask | N | No signal mechanism or user-space signal dispositions. |
 | pthreads/TLS | N | Kernel thread/address-space mechanisms exist; no POSIX thread ABI or TLS. |
 | timers/clock APIs | N | Kernel timer/notification primitives exist; no POSIX clocks/timers. |
@@ -67,11 +67,12 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-file-smoke`: C `open/read/write/close` of `cfile`, persisted in host image.
 - `posix-stdin-smoke`: C `read(0)` from console.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
-- `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with child marker=456, parent marker=123, status 7.
-- Full rebuild after the exec kernel change: **93.51 s**; incremental follow-up:
-  **68.02 s**, 149 smoke OK, 0 warnings, 105 host tests. Smoke evidence includes
-  external utilities, argv, POSIX-shaped fork/waitpid and execv over native
-  arm64 mechanisms. The matrix is not a POSIX conformance claim.
+- `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with child marker=456, parent marker=123, status 7 and parent cwd isolation (`cwd-ok`).
+- Full rebuild after the per-PID POSIX-state kernel change: **112.32 s**;
+  incremental follow-up: **102.45 s**, 149 smoke OK, 0 warnings, 105 host tests.
+  Smoke evidence includes external utilities, argv, POSIX-shaped
+  fork/waitpid/execv and per-PID cwd isolation. The matrix is not a POSIX
+  conformance claim.
 
 The matrix will be revised before any declared conformance subset; entries are
 kept honest and may be downgraded when a limit is discovered.

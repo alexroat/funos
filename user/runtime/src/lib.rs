@@ -18,6 +18,7 @@ pub const SYSCALL_SPAWN_CAPS: u64 = 0x29;
 pub const SYSCALL_FORK: u64 = 0x2a;
 pub const SYSCALL_GETPID: u64 = 0x2b;
 pub const SYSCALL_PROCESS_PID: u64 = 0x2c;
+pub const SYSCALL_GETPPID: u64 = 0x2d;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
@@ -137,6 +138,7 @@ pub const MSG_FS_STAT_PATH: u32 = 40;
 pub const MSG_FS_STAT: u32 = 41;
 pub const MSG_POSIX_LIST: u32 = 66;
 pub const MSG_POSIX_NAME: u32 = 67;
+pub const MSG_POSIX_EXIT: u32 = 68;
 
 pub type SysResult<T> = Result<T, i64>;
 
@@ -779,6 +781,11 @@ pub fn spawn_caps(name: &[u8], caps: &[u32]) -> SysResult<u32> {
 
 pub fn getpid() -> SysResult<u32> {
     let value = unsafe { syscall3(SYSCALL_GETPID, 0, 0, 0) };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn getppid() -> SysResult<u32> {
+    let value = unsafe { syscall3(SYSCALL_GETPPID, 0, 0, 0) };
     decode(value).map(|value| value as u32)
 }
 

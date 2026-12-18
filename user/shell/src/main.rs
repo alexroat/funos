@@ -83,10 +83,6 @@ fn run_image(name: &[u8], posix_request: u32, posix_reply: u32) {
         send_output(BAD_NAME);
         return;
     }
-    if posix_request != 0 {
-        let begin = rt::Message::new(rt::MSG_POSIX_BEGIN);
-        let _ = rt::endpoint_send_blocking(posix_request, &begin);
-    }
     let handle = match rt::spawn(
         name,
         rt::BOOTSTRAP_CAP0,
@@ -107,10 +103,6 @@ fn run_image(name: &[u8], posix_request: u32, posix_reply: u32) {
         send_output(b"exit ");
         send_decimal(status);
         send_output(b"\n");
-    }
-    if posix_request != 0 {
-        let end = rt::Message::new(rt::MSG_POSIX_END);
-        let _ = rt::endpoint_send_blocking(posix_request, &end);
     }
     let _ = rt::cap_revoke(handle);
 }

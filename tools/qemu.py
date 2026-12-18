@@ -442,7 +442,9 @@ def qmp_send_keys(socket_path, text):
         )
         if not ok:
             return False, reason
-        time.sleep(0.03)
+        # Visual-terminal tests use virtio-input; a short host-side gap keeps
+        # QMP send-key events from outrunning the guest input queue.
+        time.sleep(0.08)
     return True, ""
 
 

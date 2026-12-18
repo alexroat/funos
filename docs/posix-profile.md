@@ -60,12 +60,16 @@ bootstrap capability now carries argv for C images launched by the C shell
 inheritance; libc exposes `fork()`, `getpid()` and `waitpid()` with a 1:1
 POSIX-PID/native-PID mapping and a local child table (ADR-0084, ADR-0086).
 C `execv()` can replace the current image with an initrd image and pass argv
-through the exec path (ADR-0087). This
-is not yet a multi-client process server; fork is full-copy and the POSIX
-service fd/cwd state remains shared.
-Standalone utilities beyond that, pipes/redirection/scripts, multi-process
-fd/cwd/stdio ownership, POSIX fork/exec/wait/signals, stat/fstat, permissions,
-the wider libc and the declared conformance subset remain to be built. The working status matrix is
+through the exec path (ADR-0087). The POSIX service now keeps fd/cwd state per
+PID and clones the parent's state lazily for fork/spawn/exec children, with
+reference-counted shared FS open descriptions and exit cleanup (ADR-0088). This
+is not yet an authoritative multi-client process server: the reply endpoint is
+shared and concurrent parent/child POSIX calls are unsafe; fork remains
+full-copy.
+Standalone utilities beyond that, pipes/redirection/scripts, per-process
+stdio/credential ownership, POSIX fork/exec/wait/signals, stat/fstat,
+permissions, the wider libc and the declared conformance subset remain to be
+built. The working status matrix is
 [docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
 claimed.
 
