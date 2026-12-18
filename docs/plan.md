@@ -260,8 +260,9 @@ are up to date.
   shell, M4c.1 virtio-net ARP/ICMP, M4d.1 virtio-snd playback and M4e.1 desktop
   shell are complete on arm64 virt; the H618 early-boot kernel/DTB/boot-script
   scaffold is build-checked and the optional mainline U-Boot/SPL/ATF firmware is
-  built. Network API/protocols, mouse/window UX, H618 flashing/UART validation
-  and H618 peripheral drivers/audio codec are next.
+  built, and a 64 MiB H618 SD image is assembled/mount-checked. Network
+  API/protocols, mouse/window UX, H618 flashing/UART validation and H618
+  peripheral drivers/audio codec are next.
   ARMv6
   is a new target; ARMv9 remains the arm64 target with feature detection.
   Android phones/tablets and TV boxes require SoC/boot-chain support and are

@@ -56,7 +56,7 @@ def main():
 
     with open(args.boot, "r", encoding="utf-8") as handle:
         script = handle.read()
-    for needed in ("fatload", "funos.bin", "0x40200000", "0x4e000000", "go 0x40200000"):
+    for needed in ("fatload", "FUNOS.BIN", "FUNOS1G.DTB", "0x40200000", "0x4e000000", "go 0x40200000"):
         if needed not in script:
             print("H618 boot script is missing {!r}".format(needed), file=sys.stderr)
             return 1

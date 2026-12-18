@@ -186,6 +186,14 @@ by U-Boot's `mkimage` from the project's `boot.cmd`. Their upstream licenses
 apply to those downloaded sources/binaries; the funos kernel, DTB and boot
 script remain project code.
 
+## H618 SD image builder
+
+`tools/h618/make_sd_image.py` is project code using only the Python standard
+library. It constructs the MBR, FAT16 filesystem, 8.3 directory entries and
+file cluster chains itself; no mtools, dosfstools or third-party image builder
+is required. The SD image contains the project's kernel/DTB/boot.scr plus the
+downloaded U-Boot/SPL/ATF binaries described above.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

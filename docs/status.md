@@ -53,9 +53,10 @@ stereo, sixteen 440 Hz playback periods, control/TX queue verification
 icons, taskbar and a framed 64x20 terminal window running the real shell and
 filesystem (ADR-0069). The network API/DHCP/TCP/HTTP stack, pointer/window
 management UX, H618 firmware flashing/UART validation and physical drivers are
-next. ADR-0070 adds a build-verified H618 early-boot kernel/DTB/boot-script
-scaffold; ADR-0071 adds the optional mainline U-Boot/SPL/ATF build (931,409-byte
-combined image); no H618 physical boot or drivers yet. The arm32 H3 QEMU target remains a board-like test, not the
+next. ADR-0070 adds the H618 early-boot kernel/DTB/boot-script scaffold,
+ADR-0071 the optional mainline U-Boot/SPL/ATF build (931,409-byte combined
+image), and ADR-0072 a 64 MiB SD image assembled and mount-checked on macOS; no
+H618 physical boot or drivers yet. The arm32 H3 QEMU target remains a board-like test, not the
 target. M4b/M4c/M4d are in progress.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
@@ -79,9 +80,9 @@ the pre-hardware path. The arm32 H3 QEMU target boots with serial output
 persistent FUNOFS files/block I/O, a desktop shell with a terminal window,
 virtio-net ARP/ICMP and virtio-snd playback on QEMU arm64 virt
 (ADR-0064..0069), the H618 early-boot scaffold is build-checked (ADR-0070), and
-the optional U-Boot/SPL/ATF firmware build is verified (ADR-0071); network
-API/protocols, mouse/window UX, H618 flashing/UART validation and physical
-drivers are next. The reopened M3.5
+the optional U-Boot/SPL/ATF firmware build is verified (ADR-0071) and the SD
+image builder is mount-checked (ADR-0072); network API/protocols, mouse/window
+UX, H618 flashing/UART validation and physical drivers are next. The reopened M3.5
 gate is closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
@@ -516,7 +517,11 @@ gate is closed green by ADR-0046.
   `out/h618/firmware/u-boot-sunxi-with-spl.bin` (931,409 bytes), `u-boot.bin`,
   `sunxi-spl.bin`, `bl31.bin` (45,164 bytes) and `boot.scr`; it is optional,
   network-dependent and not part of CI. See ADR-0071.
-- Final CI: exit 0 in 54.8 s (incremental; the full rebuild after the shared
+- `make h618-sd` assembles `out/h618/funos-h618-sd.img` (64 MiB): MBR, U-Boot at
+  8 KiB and a FAT16 partition with `FUNOS.BIN`, `FUNOS1G/2G/4G.DTB` and
+  `BOOT.SCR`. macOS mounts it as `Windows_FAT_16` with the expected files; it
+  was not written to a real SD. See ADR-0072.
+- Final CI: exit 0 in 54.5 s (incremental; the full rebuild after the shared
   kernel/H618 changes was 175.1 s), 0 warnings, 105 host tests, 143 smoke OK
   results, `h618-check` ok. See ADR-0070 and ADR-0071.
 - Limits: no physical H618 boot or flash, no UART validation, no storage/HDMI/
@@ -1374,7 +1379,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 54.8 s (incremental; full rebuild after shared kernel/H618 changes was 175.1 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` (H618 kernel/raw image/DTBs/boot script; no physical boot; optional `h618-firmware` is not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 54.5 s (incremental; full rebuild after shared kernel/H618 changes was 175.1 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` (H618 kernel/raw image/DTBs/boot script; no physical boot; optional `h618-firmware`/`h618-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1639,4 +1644,5 @@ boundary
 - 2026-12-18: M4d.1 virtio-snd playback: audio service, `--audio` runner, stream 0 S16/48 kHz stereo, sixteen 440 Hz periods, control/TX queue completion. `make ci` passed in 57.1 s (incremental) with 105 host tests, 0 warnings, and 142 smoke OK results. See ADR-0068.
 - 2026-12-18: M4e.1 desktop shell on QEMU arm64: terminal `desktop` feature, 64x20 terminal window with panel/icons/taskbar, separate desktop init/initrd, QMP screenshot checks and interactive demo. `make ci` passed in 57.2 s with 105 host tests, 0 warnings, and 143 smoke OK results. See ADR-0069.
 - 2026-12-18: H618 early-boot scaffold: board-h618 platform, UART/GIC/SMC PSCI/EL2 drop, DTB fallback, raw image, 1/2/4 GiB DTBs, U-Boot boot script and `h618-check`. `make ci` passed in 175.1 s (full) with 105 host tests, 0 warnings, 143 smokes and H618 artifact check. No physical H618 boot. See ADR-0070.
-- 2026-12-18: H618 firmware build: optional script builds mainline U-Boot 2027.01-rc4/SPL and ATF v2.16.0 with host clang/lld, producing a 931,409-byte U-Boot+SPL+BL31 image and boot.scr. Verified build, not flashed. `make ci` passed in 54.8 s incremental with 0 warnings, 143 smokes and h618-check. See ADR-0071.
+- 2026-12-18: H618 firmware build: optional script builds mainline U-Boot 2027.01-rc4/SPL and ATF v2.16.0 with host clang/lld, producing a 931,409-byte U-Boot+SPL+BL31 image and boot.scr. Verified build, not flashed. `make ci` passed in 54.5 s incremental with 0 warnings, 143 smokes and h618-check. See ADR-0071.
+- 2026-12-18: H618 SD image: 64 MiB raw image with MBR, U-Boot at 8 KiB and FAT16 partition containing FUNOS.BIN, three DTBs and BOOT.SCR. Build/mount-checked on macOS; not written to a real SD or booted. See ADR-0072. `make ci` passed in 54.5 s with 0 warnings, 143 smokes and h618-check.

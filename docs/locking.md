@@ -236,7 +236,7 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 54.8 s (incremental; full rebuild after shared kernel/H618
+- `make ci`: exit 0 in 54.5 s (incremental; full rebuild after shared kernel/H618
   changes was 175.1 s), 0 warnings, 105 host tests, four baseline kernel builds plus the H618
   artifact check and the arm32 H3 target, and the full smoke/SMP matrix
   including QMP display/input/terminal/scrollback visual tests on arm64 and

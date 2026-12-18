@@ -14,8 +14,9 @@ arm64 virt (ADR-0064..0066), M4c.1 adds a virtio-net ARP/ICMP service
 desktop shell (ADR-0069); the current board target is Orange Pi Zero 3 / H618
 64-bit with QEMU arm64 virt as the pre-hardware path (ADR-0063). The H618
 early-boot kernel/DTB/U-Boot-script scaffold is build-checked (ADR-0070) and
-mainline U-Boot/SPL/ATF are built by an optional script (ADR-0071); nothing has
-been flashed or booted physically yet.
+mainline U-Boot/SPL/ATF are built by an optional script (ADR-0071), and a
+64 MiB SD image is assembled/mount-checked (ADR-0072); nothing has been flashed
+or booted physically yet.
 
 ## Fixed constraints
 
