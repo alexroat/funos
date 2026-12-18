@@ -63,11 +63,15 @@ COMMON_ARGS = [
 ARM64_INITRD_ADDR = 0x41000000
 
 
-def qemu_command(target, kernel, initrd=None, smp=1):
+def qemu_command(target, kernel, initrd=None, smp=1, visual=False):
     info = TARGETS[target]
     extra = []
     if smp and smp > 1:
         extra += ["-smp", str(smp)]
+    if visual:
+        if target != "arm64":
+            raise ValueError("--visual is currently supported for arm64 only")
+        extra += ["-device", "virtio-gpu-device", "-device", "virtio-keyboard-device"]
     if initrd:
         if target == "arm64":
             # Keep QEMU's real DTB (it contains the virtio-mmio resources), load
@@ -113,7 +117,9 @@ def panic_requirements():
     return ["funos: boot OK", "funos: PANIC:", "funos: HALT"], []
 
 
-def run_checked(target, kernel, markers, regexes, timeout, initrd=None, script=None, smp=1):
+def run_checked(
+    target, kernel, markers, regexes, timeout, initrd=None, script=None, smp=1, visual=False
+):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
         return None, False, "missing kernel image"
@@ -121,7 +127,7 @@ def run_checked(target, kernel, markers, regexes, timeout, initrd=None, script=N
         print("funos: initrd image not found: {}".format(initrd), file=sys.stderr)
         return None, False, "missing initrd image"
     try:
-        command = qemu_command(target, kernel, initrd, smp)
+        command = qemu_command(target, kernel, initrd, smp, visual)
     except ValueError as error:
         return None, False, str(error)
 
@@ -253,7 +259,12 @@ def main():
     parser.add_argument("--timeout", type=float, default=10.0)
     parser.add_argument(
         "--initrd",
-        help="boot module initrd image (arm64: custom DTB + loader; x86_64: QEMU -initrd)",
+        help="boot module initrd image (arm64: loader + bootargs; x86_64: QEMU -initrd)",
+    )
+    parser.add_argument(
+        "--visual",
+        action="store_true",
+        help="attach virtio-gpu-device and virtio-keyboard-device (arm64 M4a probe)",
     )
     parser.add_argument(
         "--script",
@@ -299,7 +310,7 @@ def main():
             "funos: booting {} (serial console; Ctrl-C to stop)".format(args.target),
             file=sys.stderr,
         )
-        command = qemu_command(args.target, args.kernel, smp=args.smp)
+        command = qemu_command(args.target, args.kernel, smp=args.smp, visual=args.visual)
         os.execvp(command[0], command)
 
     if args.smoke:
@@ -340,6 +351,7 @@ def main():
         args.initrd,
         script,
         args.smp,
+        args.visual,
     )
 
     if args.metrics_file:
@@ -350,7 +362,11 @@ def main():
             "funos-smoke: FAIL {}: {}\n  command: {}".format(
                 args.target,
                 reason,
-                " ".join(qemu_command(args.target, args.kernel, smp=args.smp)),
+                " ".join(
+                    qemu_command(
+                        args.target, args.kernel, smp=args.smp, visual=args.visual
+                    )
+                ),
             ),
             file=sys.stderr,
         )

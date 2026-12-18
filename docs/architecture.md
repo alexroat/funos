@@ -127,12 +127,14 @@ L1 root, clears the 3-4 GiB window, installs a 32-byte vector table at VBAR,
 enters USR mode via SPSR/LR, handles `svc #0` with banked SP/LR, and handles
 data aborts by switching from Abort mode to SVC before touching a stack. x86
 uses GDT/TSS/IDT and `int 0x80`; arm blocks use `svc #0`. User memory is
-validated against the active page tables before a kernel copy. The test harness
-uses a feature-gated embedded payload; normal kernels do not run user mode yet.
-A user write to a read-only code page is caught as #PF/data abort and reported
-by the kernel; the test path currently halts after exit or fault. Guard-page
-fault delivery, invalid-pointer tests, and scheduler-driven task termination are
-still pending.
+validated against the active page tables before a kernel copy. M4a.3a adds a
+fixed 32-page device window at 768 MiB: device MMIO mappings use Device-nGnRnE,
+are skipped by teardown, and are excluded from normal user-copy validation
+(ADR-0050). The M2 low-level boundary tests use feature-gated embedded payloads;
+M3 adds normal init/console/shell user images. A user write to a read-only code
+page is caught as #PF/data abort and reported by the kernel; guard-page fault
+delivery, invalid-pointer tests, and scheduler-driven task termination are
+implemented in M2.5/M3.
 
 ## Execution model
 
@@ -230,7 +232,8 @@ locks (ADR-0044). M3.5j fixed the GICv2 IAR source-CPUID handling and added
 multi-initiator TLB stress (ADR-0045). ADR-0046 closes the reopened gate GREEN.
 M4a is in progress: M4a.1 retains QEMU's real arm64 DTB and records the 32
 virtio-mmio transports in `BootInfo` (ADR-0047); M4a.2 adds endpoint capability
-transport (ADR-0048).
+transport (ADR-0048); M4a.3a adds device capabilities and arm64 MMIO mapping
+(ADR-0050).
 
 ## Multicore model
 
@@ -369,11 +372,11 @@ M4a progress (2026-12-18): M4a.1 keeps the real QEMU arm64 device tree and
 records the discovered virtio-mmio transports (MMIO window, GIC INTID) in
 `BootInfo`; the initrd is handed off through `/chosen/bootargs` because QEMU's
 ELF direct boot does not add it to `/chosen`. M4a.2 adds endpoint capability
-transport: a message can carry one capability, and send/receive-capability
-syscalls move an object reference from sender to receiver with explicit rights,
-normal-receive refusal, and queued-reference teardown. The next step is device
-capabilities, followed by the user-space device-manager/driver/display/input/
-terminal stack. No kernel video or keyboard driver is added.
+transport. M4a.3a adds a DeviceDirectory and Device capability, an arm64
+Device-nGnRnE MMIO window, and an init device manager that probes VirtIO GPU
+and input. The next step is per-device IRQ delivery plus DMA/surface mapping,
+followed by the user-space display/input/terminal stack. No kernel video or
+keyboard driver is added.
 
 ## Storage, network, and display direction
 
@@ -530,3 +533,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0047: M4a boot handoff and virtio-mmio discovery.
 - ADR-0048: M4a.2 endpoint capability transport.
 - ADR-0049: boot stack headroom for M4a object state.
+- ADR-0050: M4a.3a device directory, device capabilities and MMIO mapping.

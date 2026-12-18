@@ -26,6 +26,10 @@ static NOTIFIER_NAME: &[u8] = b"notifier";
 static NOTIFICATION_OK: &[u8] = b"funos-init: notification wait ok\n";
 static CAP_TRANSFER_OK: &[u8] = b"funos-init: capability transfer ok\n";
 static NOTIFICATION_FAILED: &[u8] = b"funos-init: notification wait failed\n";
+static DEVICE_GPU_FOUND: &[u8] = b"funos-init: gpu device found\n";
+static DEVICE_INPUT_FOUND: &[u8] = b"funos-init: input device found\n";
+static DEVICE_PROBE_DONE: &[u8] = b"funos-init: device probe done\n";
+static DEVICE_PROBE_FAILED: &[u8] = b"funos-init: device probe failed\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -73,6 +77,78 @@ fn wait_for_exit(handle: u32) -> Option<u32> {
             Err(_) => return None,
         }
     }
+}
+
+fn probe_devices() -> bool {
+    let directory = rt::BOOTSTRAP_CAP0;
+    let count = match rt::device_count(directory) {
+        Ok(count) => count,
+        Err(_) => {
+            let _ = rt::write(DEVICE_PROBE_FAILED);
+            return false;
+        }
+    };
+    let probe_endpoint = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(DEVICE_PROBE_FAILED);
+            return false;
+        }
+    };
+    let mut gpu = 0u32;
+    let mut input = 0u32;
+    let mut probed = false;
+    let mut index = 0u32;
+    while index < count {
+        let handle = match rt::device_claim(directory, index) {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(DEVICE_PROBE_FAILED);
+                return false;
+            }
+        };
+        let address = match rt::device_map(handle) {
+            Ok(address) => address,
+            Err(_) => {
+                let _ = rt::cap_revoke(handle);
+                let _ = rt::write(DEVICE_PROBE_FAILED);
+                return false;
+            }
+        };
+        if !probed {
+            // A device MMIO page must not be accepted as an ordinary user
+            // syscall buffer. The kernel's normal-memory page check must reject
+            // address before any device register is read.
+            if !matches!(
+                rt::endpoint_send_at(probe_endpoint, address),
+                Err(rt::ERROR_INVALID_ADDRESS)
+            ) {
+                let _ = rt::cap_revoke(handle);
+                let _ = rt::write(DEVICE_PROBE_FAILED);
+                return false;
+            }
+            probed = true;
+        }
+        // SAFETY: device_map mapped the device's MMIO page and returned its
+        // base. VirtIO MMIO DeviceID is the 32-bit register at offset 8.
+        let id = unsafe { core::ptr::read_volatile((address + 8) as *const u32) };
+        if id == 16 {
+            gpu = handle;
+            let _ = rt::write(DEVICE_GPU_FOUND);
+        } else if id == 18 {
+            input = handle;
+            let _ = rt::write(DEVICE_INPUT_FOUND);
+        } else {
+            let _ = rt::cap_revoke(handle);
+        }
+        index += 1;
+    }
+    // Keep the GPU and input Device capabilities for the later service
+    // manager; the other Device handles were released after probing.
+    let _ = rt::cap_revoke(probe_endpoint);
+    let _ = (gpu, input);
+    let _ = rt::write(DEVICE_PROBE_DONE);
+    true
 }
 
 fn spawn_required(name: &[u8], cap0: u32, cap1: u32) -> u32 {
@@ -232,6 +308,10 @@ pub extern "C" fn _start() -> ! {
     let _ = rt::cap_revoke(transfer_note);
     let _ = rt::cap_revoke(transfer_endpoint);
     let _ = rt::write(CAP_TRANSFER_OK);
+
+    if !probe_devices() {
+        rt::exit(7);
+    }
 
     let output_endpoint = match rt::endpoint_create() {
         Ok(handle) => handle,

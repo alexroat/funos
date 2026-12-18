@@ -20,7 +20,11 @@
 
 #[cfg(feature = "smp-ipc-smoke")]
 use core::sync::atomic::{AtomicUsize, Ordering};
-use funos_abi::{Badge, Error, Handle, Message, Rights, SysResult};
+use funos_abi::{
+    Badge, BootInfo, DeviceInfo, Error, Handle, Message, Rights, SysResult, MAX_DEVICES,
+};
+#[cfg(target_arch = "aarch64")]
+use funos_abi::{USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_PAGE_SIZE};
 use funos_kernel_core::cap::CapabilitySpace;
 use funos_kernel_core::ipc::{CapTransfer, Endpoint, Notification, ReceivedMessage, SharedMemory};
 use funos_kernel_core::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
@@ -66,6 +70,17 @@ const PROCESS_CREATOR_RIGHTS: Rights = Rights::WAIT.union(Rights::DUPLICATE).uni
 const SHARED_MEMORY_RIGHTS: Rights = Rights::MAP
     .union(Rights::READ)
     .union(Rights::WRITE)
+    .union(Rights::DUPLICATE)
+    .union(Rights::TRANSFER)
+    .union(Rights::MANAGE);
+const DEVICE_DIRECTORY_RIGHTS: Rights = Rights::READ
+    .union(Rights::MANAGE)
+    .union(Rights::DUPLICATE)
+    .union(Rights::TRANSFER);
+const DEVICE_CREATOR_RIGHTS: Rights = Rights::MAP
+    .union(Rights::READ)
+    .union(Rights::WRITE)
+    .union(Rights::WAIT)
     .union(Rights::DUPLICATE)
     .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
@@ -164,6 +179,9 @@ struct ObjectState {
     notifications: [Notification<NOTIFICATION_WAITERS>; MAX_NOTIFICATIONS],
     notification_used: u32,
     shared_memory: [SharedMemoryRecord; MAX_SHARED_MEMORY],
+    devices: [DeviceInfo; MAX_DEVICES],
+    device_count: usize,
+    device_claims: u32,
 }
 
 impl ObjectState {
@@ -175,6 +193,9 @@ impl ObjectState {
             notifications: [(); MAX_NOTIFICATIONS].map(|_| Notification::new()),
             notification_used: 0,
             shared_memory: [(); MAX_SHARED_MEMORY].map(|_| SharedMemoryRecord::new()),
+            devices: [DeviceInfo::EMPTY; MAX_DEVICES],
+            device_count: 0,
+            device_claims: 0,
         }
     }
 
@@ -218,7 +239,7 @@ static CAPS: [IrqLock<CapabilitySpace<CAPS_PER_PROCESS>>; MAX_PROCESSES] = [
 ];
 static OBJECTS: IrqLock<Option<ObjectState>> = IrqLock::new(None);
 
-pub fn init() {
+pub fn init(info: &BootInfo) {
     {
         let mut processes = PROCESSES.lock();
         *processes = Some(ProcessMetaTable::new());
@@ -229,7 +250,17 @@ pub fn init() {
     }
     {
         let mut objects = OBJECTS.lock();
-        *objects = Some(ObjectState::new());
+        let mut state = ObjectState::new();
+        let mut index = 0usize;
+        for device in info.devices() {
+            if index >= MAX_DEVICES {
+                break;
+            }
+            state.devices[index] = *device;
+            index += 1;
+        }
+        state.device_count = index;
+        *objects = Some(state);
     }
     #[cfg(feature = "smp-ipc-smoke")]
     LAST_NOTIFICATION.store(usize::MAX, Ordering::Release);
@@ -272,6 +303,11 @@ fn cleanup_object_locked(state: &mut ObjectState, info: ObjectInfo) -> Option<us
             state.release_shared_object(payload);
             None
         }
+        ObjectKind::Device if payload < MAX_DEVICES => {
+            state.device_claims &= !(1u32 << payload);
+            None
+        }
+        ObjectKind::DeviceDirectory => None,
         ObjectKind::Process if payload < MAX_PROCESSES => Some(payload),
         _ => None,
     }
@@ -977,6 +1013,102 @@ fn install_initial_caps(
         let _ = state.objects.release_report(capability.object());
     }
     result
+}
+
+pub fn create_device_directory(process: usize) -> SysResult<Handle> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    caps.create(
+        &mut state.objects,
+        ObjectKind::DeviceDirectory,
+        0,
+        DEVICE_DIRECTORY_RIGHTS,
+        Badge::NONE,
+    )
+}
+
+pub fn device_count(process: usize, handle: Handle) -> SysResult<usize> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let objects = OBJECTS.lock();
+    let state = objects.as_ref().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::READ)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::DeviceDirectory {
+        return Err(Error::InvalidHandle);
+    }
+    Ok(state.device_count)
+}
+
+pub fn device_claim(process: usize, handle: Handle, index: usize) -> SysResult<Handle> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::MANAGE)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::DeviceDirectory {
+        return Err(Error::InvalidHandle);
+    }
+    if index >= state.device_count || index >= MAX_DEVICES {
+        return Err(Error::InvalidArgument);
+    }
+    let bit = 1u32 << index;
+    if state.device_claims & bit != 0 {
+        return Err(Error::AlreadyExists);
+    }
+    state.device_claims |= bit;
+    let result = caps.create(
+        &mut state.objects,
+        ObjectKind::Device,
+        index,
+        DEVICE_CREATOR_RIGHTS,
+        Badge::NONE,
+    );
+    if result.is_err() {
+        state.device_claims &= !bit;
+    }
+    result
+}
+
+pub fn device_map(process: usize, handle: Handle) -> SysResult<u64> {
+    #[cfg(target_arch = "aarch64")]
+    {
+        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let objects = OBJECTS.lock();
+        let state = objects.as_ref().ok_or(Error::Internal)?;
+        let capability = caps.lookup(handle, Rights::MAP.union(Rights::READ))?;
+        let info = state.objects.lookup(capability.object())?;
+        if info.kind() != ObjectKind::Device {
+            return Err(Error::InvalidHandle);
+        }
+        let index = info.object();
+        if index >= state.device_count || index >= MAX_DEVICES {
+            return Err(Error::InvalidArgument);
+        }
+        if index >= USER_DEVICE_PAGES_MAX as usize {
+            return Err(Error::NoSlots);
+        }
+        let device = state.devices[index];
+        if device.mmio_len == 0 {
+            return Err(Error::InvalidArgument);
+        }
+        let page = device.mmio_base & !(USER_PAGE_SIZE - 1);
+        let writable = capability.rights().contains(Rights::WRITE);
+        if !crate::arch::map_user_device_page_current(index, page, writable) {
+            return Err(Error::OutOfMemory);
+        }
+        let offset = device.mmio_base & (USER_PAGE_SIZE - 1);
+        Ok(USER_DEVICE_BASE_64 + (index as u64) * USER_PAGE_SIZE + offset)
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let _ = (process, handle);
+        Err(Error::NotSupported)
+    }
 }
 
 pub fn create_shared_memory(process: usize, pages: usize) -> SysResult<Handle> {

@@ -37,8 +37,10 @@ QEMU 9.2.1 `hw/arm/virt.c` was consulted to confirm the QEMU `virt` platform's
 test. No QEMU source code was copied; the FDT parser is implemented from the
 Devicetree specification and the DTB layout. QEMU remains the test environment,
 not a code donor. Future VirtIO drivers are implemented from the OASIS VirtIO
-specification; the bitmap-font source and license will be recorded here when
-the terminal service lands.
+specification. The M4a.3a device probe reads the virtio-mmio `DeviceID`
+register at offset `0x008` and identifies GPU (16) and input (18) from that
+specification; no QEMU device-model code was copied. The bitmap-font source and
+license will be recorded here when the terminal service lands.
 
 ## Build-time tools (not vendored)
 

@@ -20,6 +20,9 @@ pub const SYSCALL_SHARED_CREATE: u64 = 0x19;
 pub const SYSCALL_SHARED_MAP: u64 = 0x1a;
 pub const SYSCALL_ENDPOINT_SEND_CAP: u64 = 0x1b;
 pub const SYSCALL_ENDPOINT_RECV_CAP: u64 = 0x1c;
+pub const SYSCALL_DEVICE_COUNT: u64 = 0x1d;
+pub const SYSCALL_DEVICE_CLAIM: u64 = 0x1e;
+pub const SYSCALL_DEVICE_MAP: u64 = 0x1f;
 pub const SYSCALL_NOTIFICATION_CREATE: u64 = 0x20;
 pub const SYSCALL_NOTIFICATION_SIGNAL: u64 = 0x21;
 pub const SYSCALL_NOTIFICATION_WAIT: u64 = 0x22;
@@ -29,6 +32,7 @@ pub const FLAG_BLOCK: u64 = 1;
 
 /// Error wire values used by polling loops.
 pub const ERROR_INVALID_ARGUMENT: i64 = -1;
+pub const ERROR_INVALID_ADDRESS: i64 = -5;
 pub const ERROR_WOULD_BLOCK: i64 = -8;
 pub const ERROR_NOT_SUPPORTED: i64 = -10;
 
@@ -222,6 +226,22 @@ pub fn endpoint_send(handle: u32, message: &Message) -> SysResult<()> {
     decode(value).map(|_| ())
 }
 
+/// Send a message whose 64-byte address is supplied as a user virtual address.
+/// The kernel validates the pointer exactly as for the safe `endpoint_send`
+/// wrapper; this form lets a service point at shared memory without creating a
+/// Rust reference first.
+pub fn endpoint_send_at(handle: u32, message_address: u64) -> SysResult<()> {
+    let value = unsafe {
+        syscall3(
+            SYSCALL_ENDPOINT_SEND,
+            handle as u64,
+            message_address,
+            0,
+        )
+    };
+    decode(value).map(|_| ())
+}
+
 pub fn endpoint_recv(handle: u32) -> SysResult<Message> {
     let mut message = Message::new(0);
     let value = unsafe {
@@ -346,6 +366,28 @@ pub fn endpoint_recv_cap_blocking(handle: u32) -> SysResult<ReceivedCap> {
             Err(error) => return Err(error),
         }
     }
+}
+
+pub fn device_count(directory: u32) -> SysResult<u32> {
+    let value = unsafe { syscall3(SYSCALL_DEVICE_COUNT, directory as u64, 0, 0) };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn device_claim(directory: u32, index: u32) -> SysResult<u32> {
+    let value = unsafe {
+        syscall3(
+            SYSCALL_DEVICE_CLAIM,
+            directory as u64,
+            index as u64,
+            0,
+        )
+    };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn device_map(handle: u32) -> SysResult<u64> {
+    let value = unsafe { syscall3(SYSCALL_DEVICE_MAP, handle as u64, 0, 0) };
+    decode(value)
 }
 
 pub fn notification_create() -> SysResult<u32> {

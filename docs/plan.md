@@ -1,7 +1,7 @@
 # funos plan
 
 Status: M0, M1, M2, and the M3 objective list are implemented and verified;
-M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is in progress: M4a.1 boot/resource discovery and M4a.2 endpoint capability transport complete, M4a.3 device capabilities next). M3 increments:
+M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is in progress: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, and M4a.3a device directory/capabilities/MMIO complete; M4a.3b IRQ/DMA/surface mapping next). M3 increments:
 (M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, M3.1b2a thread table/run-queue split, M3.1b2b generation/stack reclaim, M3.2a native IPC/capability-space models, M3.2b kernel process/capability syscalls, M3.2c1 kernel endpoint/notification operations, M3.2c2 user-pointer IPC/arm64 smoke, M3.3a static ELF init/arm64 initrd, M3.3b1 address-space teardown, M3.3b2a initrd/process/spawn/wait, M3.3b2b exec, M3.3b3/M3.4a runtime/console service/serial shell, M3.2c3a shared-memory mappings, and M3.2c3b blocking waits complete; M3 objective list complete). M2 increments A-E are complete on
 all four targets, including user-task termination, guard-page/pointer tests,
 multi-task address-space isolation, user-mode timer preemption, local TLB
@@ -171,10 +171,11 @@ headlessly (QMP screendump/key injection) as well as in a visible QEMU window.
 Only display/input/terminal services may touch the raw framebuffer or keyboard;
 the shell gets a terminal handle.
 
-Status (2026-12-18): M4a.1 and M4a.2 are complete - QEMU's real arm64 DTB is
-retained, `BootInfo` records the 32 virtio-mmio transports, and endpoints carry
-one capability per message with send/receive capability syscalls. M4a.3 device
-capabilities and the VirtIO/display/input/terminal/shell stack follow. See
+Status (2026-12-18): M4a.1, M4a.2, and M4a.3a are complete - QEMU's real arm64
+DTB is retained, `BootInfo` records the 32 virtio-mmio transports, endpoints
+carry one capability per message, and a user-space device manager claims
+devices and maps their MMIO while finding VirtIO GPU/input. M4a.3b IRQ/DMA/
+surface mapping and the VirtIO/display/input/terminal/shell stack follow. See
 [docs/m4a-plan.md](m4a-plan.md).
 
 #### M4b - storage

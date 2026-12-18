@@ -19,9 +19,14 @@ use funos_abi::{BootInfo, MemoryKind};
 use funos_kernel_core::alloc::MAX_PHYS_BYTES;
 
 #[cfg(feature = "user-smoke")]
-use funos_abi::{user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64};
+use funos_abi::{
+    user_device_page_64, user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64,
+};
 #[cfg(feature = "task-smoke")]
-use funos_abi::{user_shared_page_64, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX};
+use funos_abi::{
+    user_shared_page_64, USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_SHARED_BASE_64,
+    USER_SHARED_PAGES_MAX,
+};
 
 const PAGE_SIZE_U64: u64 = 4096;
 const TWO_MIB: u64 = 2 * 1024 * 1024;
@@ -34,6 +39,8 @@ const DESC_PAGE: u64 = 0b11;
 
 // MAIR attrs: index 0 = Device-nGnRnE, index 1 = Normal WB/WA.
 const ATTR_NORMAL: u64 = 1 << 2;
+#[cfg(feature = "user-smoke")]
+const ATTR_MASK: u64 = 0b111 << 2;
 const SH_INNER: u64 = 0b11 << 8;
 const AF: u64 = 1 << 10;
 const AP_RO_EL1: u64 = 0b10 << 6;
@@ -574,7 +581,7 @@ impl UserAddressSpace {
 }
 
 #[cfg(feature = "user-smoke")]
-fn map_page_in_root(root: u64, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
+fn map_user_page_raw(root: u64, vaddr: u64, paddr: u64, flags: u64) -> bool {
     if vaddr < USER_SPACE_BASE_64
         || vaddr >= USER_SPACE_END_64
         || vaddr % USER_PAGE_SIZE != 0
@@ -606,18 +613,69 @@ fn map_page_in_root(root: u64, vaddr: u64, paddr: u64, writable: bool, executabl
     if read_entry(table, l3_index) & DESC_PAGE != 0 {
         return false;
     }
+    write_entry(table, l3_index, paddr | flags);
+    true
+}
+
+#[cfg(feature = "user-smoke")]
+fn map_page_in_root(root: u64, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
+    // Normal user memory never occupies the device window. Only the explicit
+    // device-mapping path may install Device-nGnRnE pages there.
+    if user_device_page_64(vaddr) {
+        return false;
+    }
     let mut flags = DESC_PAGE | ATTR_NORMAL | SH_INNER | AF | PXN;
     if writable {
         flags |= AP_USER_RW;
     } else {
         flags |= AP_USER_RO;
     }
-    if executable {
-        // EL0 execute permission; kernel execute is already disabled by PXN.
-    } else {
+    if !executable {
         flags |= UXN;
     }
-    write_entry(table, l3_index, paddr | flags);
+    map_user_page_raw(root, vaddr, paddr, flags)
+}
+
+/// Map one device MMIO page into the current user address space at the fixed
+/// per-device slot. The page uses Device-nGnRnE attributes, is user-accessible,
+/// and is never treated as normal user memory by syscall copy validation.
+#[cfg(feature = "task-smoke")]
+pub(crate) fn map_user_device_page_current(index: usize, paddr: u64, writable: bool) -> bool {
+    if index >= USER_DEVICE_PAGES_MAX as usize
+        || paddr == 0
+        || paddr % PAGE_SIZE_U64 != 0
+        || paddr >= MAX_PHYS_BYTES
+    {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let vaddr = USER_DEVICE_BASE_64 + (index as u64) * PAGE_SIZE_U64;
+    if !user_device_page_64(vaddr) {
+        return false;
+    }
+    let mut flags = DESC_PAGE | AF | PXN | UXN;
+    if writable {
+        flags |= AP_USER_RW;
+    } else {
+        flags |= AP_USER_RO;
+    }
+    if !map_user_page_raw(root, vaddr, paddr, flags) {
+        return false;
+    }
+    // SAFETY: a mapping was added to the active user address space; flush the
+    // local TLB so the device page is visible immediately.
+    unsafe {
+        asm!(
+            "dsb ish",
+            "tlbi vmalle1",
+            "dsb sy",
+            "isb",
+            options(nostack, preserves_flags),
+        );
+    }
     true
 }
 
@@ -692,7 +750,10 @@ fn user_page_present(root: u64, vaddr: u64) -> bool {
     }
     let l3 = l3_entry & ADDRESS_MASK;
     let leaf = read_entry(l3, ((vaddr >> 12) & 0x1ff) as usize);
-    leaf & DESC_PAGE == DESC_PAGE && leaf & AF != 0 && leaf & (1 << 6) != 0
+    leaf & DESC_PAGE == DESC_PAGE
+        && leaf & AF != 0
+        && leaf & (1 << 6) != 0
+        && leaf & ATTR_MASK == ATTR_NORMAL
 }
 
 #[cfg(feature = "smp-sched-smoke")]
@@ -948,7 +1009,10 @@ pub(crate) fn destroy_user_address_space(root: usize) {
                                 | ((l1_index as u64) << 30)
                                 | ((l2_index as u64) << 21)
                                 | ((l3_index as u64) << 12);
-                            if leaf & DESC_PAGE == DESC_PAGE && !user_shared_page_64(vaddr) {
+                            if leaf & DESC_PAGE == DESC_PAGE
+                                && !user_shared_page_64(vaddr)
+                                && !user_device_page_64(vaddr)
+                            {
                                 release_frame(leaf & ADDRESS_MASK);
                             }
                             l3_index += 1;

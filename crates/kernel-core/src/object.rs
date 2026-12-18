@@ -128,6 +128,8 @@ pub enum ObjectKind {
     Endpoint,
     Notification,
     SharedMemory,
+    DeviceDirectory,
+    Device,
 }
 
 impl ObjectKind {
@@ -137,7 +139,11 @@ impl ObjectKind {
     pub const fn is_transferable(self) -> bool {
         matches!(
             self,
-            ObjectKind::Endpoint | ObjectKind::Notification | ObjectKind::SharedMemory
+            ObjectKind::Endpoint
+                | ObjectKind::Notification
+                | ObjectKind::SharedMemory
+                | ObjectKind::DeviceDirectory
+                | ObjectKind::Device
         )
     }
 }
@@ -408,6 +414,8 @@ mod tests {
         assert!(ObjectKind::Endpoint.is_transferable());
         assert!(ObjectKind::Notification.is_transferable());
         assert!(ObjectKind::SharedMemory.is_transferable());
+        assert!(ObjectKind::DeviceDirectory.is_transferable());
+        assert!(ObjectKind::Device.is_transferable());
         assert!(!ObjectKind::Process.is_transferable());
         assert!(!ObjectKind::Thread.is_transferable());
         assert!(!ObjectKind::AddressSpace.is_transferable());

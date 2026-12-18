@@ -767,6 +767,23 @@ Observed markers (QEMU/TCG, one vCPU):
   process/thread/address-space capabilities are not transferable; endpoint
   reference cycles are bounded but possible. See ADR-0048.
 
+## M4a.3a device discovery/MMIO evidence (2026-12-18)
+
+- `make ci`: exit 0 in 149 s, 0 warnings, 104 host tests (25 ABI + 79
+  kernel-core), all four kernel builds, and the full smoke/SMP matrix.
+- Kernel self-test on all four targets: DeviceDirectory create/count,
+  exclusive claim/reclaim, and claim cleanup (`funos: device self-test ok`).
+- arm64 init device manager: enumerates 32 transports, maps each device page,
+  reads VirtIO DeviceID, finds GPU (16) and input (18) under
+  `tools/qemu.py --visual`; `make m4a-probe-smoke` requires the GPU/input and
+  probe-done markers. Normal init/shell/exec/AP-init runs require the no-device
+  probe-done marker.
+- A mapped device MMIO address passed to `endpoint_send` returns
+  `InvalidAddress`; device pages are rejected by normal user-memory copy
+  validation and skipped by address-space teardown.
+- Limits: arm64 mapping only; no IRQ/DMA/surface mapping, unmap, or hotplug;
+  page-granular MMIO grants can share a QEMU virt page. See ADR-0050.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

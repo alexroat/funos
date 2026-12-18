@@ -74,6 +74,8 @@ pub use arm64::load_user_image;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::map_user_device_page_current;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::map_user_shared_pages_current;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::tlb_current_root;

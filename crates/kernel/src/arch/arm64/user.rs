@@ -845,7 +845,20 @@ pub fn run_init_smoke() -> ! {
     if crate::sched::create_task_idle_thread().is_none() {
         panic!("arm64: failed to create init idle thread");
     }
-    if crate::sched::create_user_thread(1, root, entry, USER_STACK_TOP_64).is_none() {
+    let process = match crate::process::create_process() {
+        Some(process) => process,
+        None => panic!("arm64: failed to create init process"),
+    };
+    let directory = match crate::process::create_device_directory(process) {
+        Ok(handle) => handle,
+        Err(_) => panic!("arm64: failed to create init device directory"),
+    };
+    if directory.raw() != funos_abi::BOOTSTRAP_CAP0 {
+        panic!("arm64: init device directory is not bootstrap cap0");
+    }
+    if crate::sched::create_user_thread_for_process(1, process, root, entry, USER_STACK_TOP_64)
+        .is_none()
+    {
         panic!("arm64: failed to create init thread");
     }
     crate::console::print(format_args!("funos: init starting\n"));

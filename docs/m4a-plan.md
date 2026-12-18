@@ -1,7 +1,7 @@
 # M4a plan - user-space visual stack
 
-Status: **in progress**. M4a.1 and M4a.2 are complete (2026-12-18); M4a.3 is
-next. The reference target
+Status: **in progress**. M4a.1, M4a.2, and M4a.3a are complete (2026-12-18);
+M4a.3b is next. The reference target
 is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
 M4a stays open until the acceptance in ADR-0008 is met on the reference target
 and the x86_64 port is built and boot-validated. No M4b storage work starts
@@ -60,27 +60,41 @@ before M4a is accepted.
 - Evidence: `make ci` exit 0 in 143 s, 0 warnings, 103 host tests; init, shell,
   exec, and AP-init smokes require the capability-transfer markers.
 
-### M4a.3 - device capabilities and resource graph (next)
+### M4a.3a - device directory, device capabilities and MMIO (complete 2026-12-18)
 
-- Add a kernel DeviceDirectory for the discovered device table and a Device
-  capability for a claimed device. The device manager (starting as the init
-  service) enumerates, claims, probes VirtIO device IDs, and matches transports
-  to display/input drivers.
-- Add a Device capability API for: mapping only that device's MMIO window into
-  the caller, waiting for its IRQ notification, and acknowledging/rearming the
-  platform IRQ. The driver clears the device; the kernel masks/unmasks the GIC
-  SPI and never drives the device.
+- The boot device table is copied into the object state; the arm64 init
+  process receives a DeviceDirectory capability in bootstrap slot 1. New
+  DeviceDirectory/Device object kinds are transferable; Device claims are
+  exclusive and cleared when the Device object's final reference is released.
+- New syscalls count/claim/map (`0x1d`/`0x1e`/`0x1f`). The arm64 map places the
+  device page in a fixed 32-page device window at 768 MiB with Device-nGnRnE
+  attributes. Normal user mappings, syscall copy validation, and address-space
+  teardown treat the device window specially; MMIO cannot be used as an
+  ordinary user buffer.
+- The init device manager enumerates all 32 transports, claims/maps each, reads
+  the VirtIO DeviceID at offset `0x008`, finds GPU (16) and input (18), keeps
+  those Device capabilities, and releases the rest. `tools/qemu.py --visual`
+  attaches the GPU/keyboard; `make m4a-probe-smoke` verifies the findings.
+- Kernel and user init self-tests cover directory/claim lifecycle, MMIO
+  rejection as a syscall buffer, and the no-device path. See ADR-0050.
+- Evidence: `make ci` exit 0 in 149 s, 0 warnings, 104 host tests; all four
+  target matrices and `m4a-probe-smoke` pass.
+
+### M4a.3b - IRQ delivery, DMA and surface mapping (next)
+
+- Add per-device IRQ delivery: the driver waits on a Device IRQ notification,
+  the kernel masks/unmasks only that GIC SPI, and the driver clears the device.
+  The kernel never acknowledges the device on the driver's behalf.
 - Add DMA/shared buffer objects backed by physically contiguous pages and a
   user mapping API that can cover surfaces larger than the current four-page
   shared window. Device-visible physical addresses and user-visible mappings
   are explicit parts of the DMA/surface capability.
+- Define the surface object format, mapping base, size limit, and damage/commit
+  protocol used by the display and terminal services.
 - QEMU virt places multiple virtio-mmio devices in one 4 KiB page. MMIO grants
   are page-granular, so first-party display/input drivers may share that page;
-  the shell never receives it. This is an accepted M4a limitation to be
-  documented in the device ADR and revisited with an IOMMU later.
-- Split into M4a.3a (directory + Device + MMIO + probing) and M4a.3b (IRQ
-  delivery + DMA/surface mapping) if the implementation does not fit one
-  reviewable increment.
+  the shell never receives it. This remains an accepted M4a limitation and is
+  revisited with an IOMMU later.
 
 ### M4a.4 - VirtIO MMIO transport and display service
 
@@ -132,7 +146,8 @@ before M4a is accepted.
 
 - Exact capability-transfer wire ABI and error semantics: resolved by ADR-0048
   (M4a.2).
-- Device capability rights and IRQ mask/unmask protocol (M4a.3 ADR).
+- Device capability rights resolved by ADR-0050 (M4a.3a); IRQ mask/unmask
+  protocol and DMA/surface mapping API are open for M4a.3b.
 - Surface object format, size limits, mapping base, and damage/commit protocol
   (M4a.3/M4a.4 ADRs).
 - Font license/provenance and glyph coverage (M4a.6 provenance entry).

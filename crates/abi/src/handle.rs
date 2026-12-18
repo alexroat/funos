@@ -60,6 +60,12 @@ impl Default for Handle {
     }
 }
 
+/// Fixed capability slots installed for the first user process. A fresh
+/// process has generation 1 in these slots. The M4a init process receives the
+/// DeviceDirectory in slot 1.
+pub const BOOTSTRAP_CAP0: u32 = 0x8001;
+pub const BOOTSTRAP_CAP1: u32 = 0x8002;
+
 /// Capability rights. Objects validate which rights are meaningful for their
 /// type; the capability table only enforces monotonic derivation (a copy may
 /// remove rights, never add them).

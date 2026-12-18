@@ -3,8 +3,8 @@
 Status: **CLOSED GREEN (2026-12-18)** per ADR-0046. The ADR-0042 reopening is
 complete: M3.5h removed `SCHEDULER`, M3.5i removed `KERNEL`, and M3.5j fixed and
 stressed concurrent TLB initiators. M4a is in progress: M4a.1 (boot handoff and
-virtio-mmio discovery) and M4a.2 (endpoint capability transport) are complete;
-see `docs/m4a-plan.md`.
+virtio-mmio discovery), M4a.2 (endpoint capability transport), and M4a.3a
+(device directory/capabilities/MMIO) are complete; see `docs/m4a-plan.md`.
 
 ## Acceptance
 

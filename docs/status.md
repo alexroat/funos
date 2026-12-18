@@ -30,8 +30,9 @@ cross-target blocking IPC, and repeated IRQ/TLB stress are complete. The gate
 was initially closed by ADR-0041, reopened by ADR-0042, and is now **CLOSED
 GREEN by ADR-0046**. The scheduler split (M3.5h), process/capability/object
 split (M3.5i), and multi-initiator TLB hardening (M3.5j) are complete. M4a is
-in progress; M4a.1 (boot handoff and virtio-mmio discovery) and M4a.2
-(endpoint capability transport) are complete; M4a.3 is next.
+in progress; M4a.1 (boot handoff and virtio-mmio discovery), M4a.2 (endpoint
+capability transport), and M4a.3a (device directory, device capabilities, MMIO)
+are complete; M4a.3b (IRQ/DMA/surface mapping) is next.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -164,6 +165,30 @@ is closed green by ADR-0046.
   grew `ObjectState`: all boot stacks are now 128 KiB (ADR-0049). Full `make ci`
   passes in 143 s with 0 warnings and 103 host tests.
 - See ADR-0048 and ADR-0049.
+
+## M4a.3a: device directory, device capabilities and MMIO (complete 2026-12-18)
+
+- The boot device table is copied into `ObjectState`; the arm64 init process
+  receives a `DeviceDirectory` capability in bootstrap slot 1. `Device` and
+  `DeviceDirectory` object kinds join the transfer whitelist; a Device object's
+  final reference clears its exclusive claim.
+- New syscalls: count (`0x1d`), claim (`0x1e`), and MMIO map (`0x1f`). The map
+  places the device page in the arm64 device window at 768 MiB (32 pages, one
+  per device index) with Device-nGnRnE attributes. The device window is skipped
+  by address-space teardown, and normal user mappings/user-copy validation
+  reject it. The user probe confirms a device address is rejected as a syscall
+  buffer.
+- The init device manager enumerates all 32 transports, claims/maps each,
+  reads the VirtIO DeviceID at offset `0x008`, finds GPU (16) and input (18),
+  and releases unneeded Device handles. It keeps the GPU/input capabilities for
+  the driver work.
+- `tools/qemu.py --visual` attaches `virtio-gpu-device` and
+  `virtio-keyboard-device`; `make m4a-probe-smoke` requires the GPU/input
+  markers. Normal init/shell/exec/AP-init runs require `device probe done`.
+- Kernel self-test: DeviceDirectory/count/exclusive claim/reclaim on all four
+  targets (`funos: device self-test ok`).
+- Verification: `make ci` exit 0 in 149 s, 0 warnings, 104 host tests (25 ABI +
+  79 kernel-core), all four builds, and `m4a-probe-smoke`. See ADR-0050.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -1015,7 +1040,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 143 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 103 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 149 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 104 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device self-test/probe, with-device `m4a-probe-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1130,10 +1155,11 @@ Observed boot-info evidence per target:
   clippy currently covers the host `funos-abi` and `funos-kernel-core` crates.
 - Metric regression gating (>10%) is not automated yet; the current boot
   baseline is in `docs/metrics.md`.
-- Active SMP, audio, and general user-space/service work have not started; the
-  feature-gated M2 smoke images are the only user-mode paths. The scheduler
-  instance is per-CPU-shaped but only the boot CPU exists. The GIC group/PPI
-  configuration is QEMU-direct-boot-specific and must become platform data.
+- Active SMP, per-CPU scheduling, init/console/shell, and the M4a device
+  discovery/service-capability foundation are in place. M4a drivers, display,
+  input, terminal, and the visual stack are not implemented yet. The GIC
+  group/PPI configuration is QEMU-direct-boot-specific and must become platform
+  data.
 
 ## Next step
 
@@ -1142,17 +1168,18 @@ M3.3b1, M3.3b2a, M3.3b2b, M3.3b3/M3.4a, M3.2c3a, and M3.2c3b are complete.
 The M3 objective list is complete. Deferred hardening: process-owned address
 spaces, service restart, non-arm64 user loaders/console services, timeouts/
 reply ordering, and a non-polling serial input path. M3.5 is closed GREEN by
-ADR-0046. M4a is in progress: M4a.1 (boot handoff and virtio-mmio discovery)
-and M4a.2 (endpoint capability transport) are complete; M4a.3 (device
-capabilities and resource graph) is next. See `docs/m4a-plan.md`.
+ADR-0046. M4a is in progress: M4a.1, M4a.2, and M4a.3a (device directory,
+device capabilities, MMIO mapping) are complete; M4a.3b (IRQ/DMA/surface
+mapping) is next. See `docs/m4a-plan.md`.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
 x86 write-back direct-map aliases. The first M3 vertical slice and M4a use
 arm64 QEMU virt as the reference target (ADR-0014); x86_64 is second, arm32
 third, x86_32 last. All four targets remain bootable and tested, and feature
-skips stay explicit. Cross-CPU IPI/TLB delivery and active per-CPU scheduling
-remain behind the M3.5 SMP gate; no service work outruns the security boundary
+skips stay explicit. Cross-CPU IPI/TLB delivery and per-CPU scheduling are
+in place behind the closed M3.5 SMP gate; no service work outruns the security
+boundary
 (ADR-0005).
 
 ## Evidence log
@@ -1248,3 +1275,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: Reopened M3.5 gate review complete (ADR-0046): scheduler, process/capability/object, and TLB criteria evidenced on all four targets; M3.5 is GREEN. M4a is unblocked; no M4a code started.
 - 2026-12-18: M4a.1 boot handoff and virtio-mmio discovery: real QEMU arm64 DTB, initrd bootarg handoff, `BootInfo` device table (32 transports), and arm32/arm64 device smoke assertions. `make ci` passed in 133 s with 100 host tests and 0 warnings.
 - 2026-12-18: M4a.2 endpoint capability transport: one capability per queued message, send/recv-capability syscalls, normal-receive refusal, transfer whitelist, queued-cap teardown, kernel/user self-tests, and 128 KiB boot stacks after the x86_64 stack overflow finding. `make ci` passed in 143 s with 103 host tests and 0 warnings.
+- 2026-12-18: M4a.3a device directory/device capabilities/MMIO: DeviceDirectory bootstrap cap, exclusive Device claims, arm64 device window with Device-nGnRnE mappings, user-copy guard, init device-manager probe finding VirtIO GPU/input, and `m4a-probe-smoke`. `make ci` passed in 149 s with 104 host tests and 0 warnings.

@@ -12,10 +12,11 @@
 use crate::process::Blockable;
 use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
-    SYSCALL_CONSOLE_READ, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV,
-    SYSCALL_ENDPOINT_RECV_CAP, SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC,
-    SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
-    SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_WAIT,
+    SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM, SYSCALL_DEVICE_COUNT, SYSCALL_DEVICE_MAP,
+    SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_RECV_CAP,
+    SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE,
+    SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE,
+    SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -161,6 +162,27 @@ fn spawn(process: usize, args: [usize; 6]) -> isize {
     ))
 }
 
+fn device_count(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    match crate::process::device_count(process, handle) {
+        Ok(count) => count as isize,
+        Err(error) => error.as_wire(),
+    }
+}
+
+fn device_claim(process: usize, args: [usize; 6]) -> isize {
+    let directory = Handle::from_raw(args[0] as u32);
+    handle_result(crate::process::device_claim(process, directory, args[1]))
+}
+
+fn device_map(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    match crate::process::device_map(process, handle) {
+        Ok(address) => address as isize,
+        Err(error) => error.as_wire(),
+    }
+}
+
 fn shared_create(process: usize, args: [usize; 6]) -> isize {
     let pages = args[0];
     handle_result(crate::process::create_shared_memory(process, pages))
@@ -234,6 +256,9 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_ENDPOINT_RECV => Some(endpoint_recv(process, args)),
         SYSCALL_ENDPOINT_SEND_CAP => Some(endpoint_send_cap(process, args)),
         SYSCALL_ENDPOINT_RECV_CAP => Some(endpoint_recv_cap(process, args)),
+        SYSCALL_DEVICE_COUNT => Some(device_count(process, args)),
+        SYSCALL_DEVICE_CLAIM => Some(device_claim(process, args)),
+        SYSCALL_DEVICE_MAP => Some(device_map(process, args)),
         SYSCALL_NOTIFICATION_CREATE => {
             Some(handle_result(crate::process::create_notification(process)))
         }
@@ -267,6 +292,9 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_ENDPOINT_RECV
         | SYSCALL_ENDPOINT_SEND_CAP
         | SYSCALL_ENDPOINT_RECV_CAP
+        | SYSCALL_DEVICE_COUNT
+        | SYSCALL_DEVICE_CLAIM
+        | SYSCALL_DEVICE_MAP
         | SYSCALL_NOTIFICATION_CREATE
         | SYSCALL_NOTIFICATION_SIGNAL
         | SYSCALL_NOTIFICATION_WAIT
@@ -539,6 +567,43 @@ pub fn self_test() {
         panic!("funos: capability-transfer self-test: queued frame leaked");
     }
 
+    // DeviceDirectory/Device lifecycle self-test (mapping is exercised in
+    // user mode by the init device manager). The BootInfo device table is
+    // populated before this self-test; count is zero only on non-DTB targets.
+    let directory = match crate::process::create_device_directory(process) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: device self-test: directory create failed"),
+    };
+    let count = match crate::process::device_count(process, directory) {
+        Ok(count) => count,
+        Err(_) => panic!("funos: device self-test: count failed"),
+    };
+    if count > 0 {
+        let device = match crate::process::device_claim(process, directory, 0) {
+            Ok(handle) => handle,
+            Err(_) => panic!("funos: device self-test: claim failed"),
+        };
+        if !matches!(
+            crate::process::device_claim(process, directory, 0),
+            Err(Error::AlreadyExists)
+        ) {
+            panic!("funos: device self-test: duplicate claim was accepted");
+        }
+        if !matches!(crate::process::revoke_cap(process, device), Ok(())) {
+            panic!("funos: device self-test: device revoke failed");
+        }
+        let second = match crate::process::device_claim(process, directory, 0) {
+            Ok(handle) => handle,
+            Err(_) => panic!("funos: device self-test: reclaim failed"),
+        };
+        if !matches!(crate::process::revoke_cap(process, second), Ok(())) {
+            panic!("funos: device self-test: second revoke failed");
+        }
+    }
+    if !matches!(crate::process::revoke_cap(process, directory), Ok(())) {
+        panic!("funos: device self-test: directory revoke failed");
+    }
+
     let child = match crate::process::create_process() {
         Some(child) => child,
         None => panic!("funos: process self-test: child create failed"),
@@ -574,4 +639,5 @@ pub fn self_test() {
     crate::console::print(format_args!("funos: process self-test ok\n"));
     crate::console::print(format_args!("funos: shared-memory self-test ok\n"));
     crate::console::print(format_args!("funos: capability-transfer self-test ok\n"));
+    crate::console::print(format_args!("funos: device self-test ok\n"));
 }

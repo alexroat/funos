@@ -187,7 +187,7 @@ fn kernel_main(info: BootInfo) -> ! {
 
     #[cfg(feature = "task-smoke")]
     {
-        crate::process::init();
+        crate::process::init(&info);
         crate::syscall::self_test();
         if !crate::arch::vm_teardown_self_test() {
             panic!("funos: VM teardown self-test failed");
