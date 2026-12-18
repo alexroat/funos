@@ -729,7 +729,7 @@ shell-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
 	        --expect "funos-init: services started" --expect "funos-console: ready" \
 	        --expect "funos-shell: ready" \
-	        --expect "commands: help, echo <text>, ls, cat <name>, save <name> <text>, rm <name>, run <image>, exec <image>, exit" \
+	        --expect "commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, exit" \
 	        --expect "hello-shell" --expect "exit 7" \
 	        --expect "funos-shell: bye" --expect "funos-init: shell exit=42" \
 	        --expect "funos: task exit code=42" --expect "funos: task exit code=0"
@@ -811,7 +811,7 @@ m4a-terminal-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "funos-terminal: ready" \
 	        --expect "funos-terminal: out funos-shell: ready" \
 	        --expect "funos-terminal: out funos> help" \
-	        --expect "funos-terminal: out commands: help, echo <text>, ls, cat <name>, save <name> <text>, rm <name>, run <image>, exec <image>, exit" \
+	        --expect "funos-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, exit" \
 	        --expect "funos-terminal: out funos> echo hi" \
 	        --expect "funos-terminal: out hi" \
 	        --expect "funos-terminal: out funos> echo Hello, World!" \
@@ -1161,7 +1161,7 @@ m4b-fs-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-terminal: out funos-shell: ready" \
 	        --expect "funos-terminal: out world" \
 	        --expect "funos-terminal: out hello"
-	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/block.img","rb").read(1024); assert d[0:8] == b"FUNOFS01", d[0:8]; assert d[512:518] == b"world\n", d[512:518]; print("funos-fs: host image verify ok")'
+	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/block.img","rb").read(); assert d[0:8] == b"FUNOFS02", d[0:8]; assert b"world\n" in d; print("funos-fs: host image verify ok")'
 
 m4b-block-smoke: m4b-block-smoke-arm64
 
@@ -1336,7 +1336,7 @@ m4a-terminal-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-terminal: ready" \
 	        --expect "funos-terminal: out funos-shell: ready" \
 	        --expect "funos-terminal: out funos> help" \
-	        --expect "funos-terminal: out commands: help, echo <text>, ls, cat <name>, save <name> <text>, rm <name>, run <image>, exec <image>, exit" \
+	        --expect "funos-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, exit" \
 	        --expect "funos-terminal: out funos> echo hi" \
 	        --expect "funos-terminal: out hi" \
 	        --expect "funos-terminal: out funos> echo Hello, World!" \
@@ -1398,7 +1398,7 @@ shell-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
 	        --expect "funos-init: services started" --expect "funos-console: ready" \
 	        --expect "funos-shell: ready" \
-	        --expect "commands: help, echo <text>, ls, cat <name>, save <name> <text>, rm <name>, run <image>, exec <image>, exit" \
+	        --expect "commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, exit" \
 	        --expect "hello-shell" --expect "exit 7" \
 	        --expect "funos-shell: bye" --expect "funos-init: shell exit=42" \
 	        --expect "funos: task exit code=42" --expect "funos: task exit code=0"

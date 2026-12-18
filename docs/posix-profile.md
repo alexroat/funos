@@ -1,7 +1,7 @@
 # POSIX profile and conformance
 
-**Status: bring-up target defined, still not implemented (2026-12-18). No POSIX
-interface is claimed.** The user made a POSIX base the current objective after
+**Status: bring-up target defined; filesystem path layer partially implemented
+(2026-12-18). No POSIX interface is claimed.** The user made a POSIX base the current objective after
 M4e.2: a hierarchical filesystem, POSIX file descriptors/process APIs, a C
 toolchain/libc that can recompile POSIX applications, and base utilities.
 The kernel stays mechanism-only; POSIX policy lives in a user-space personality
@@ -39,6 +39,13 @@ list is part of the M6 profile declaration.
 | Sockets | `AF_INET` and `AF_INET6` over the native network service, `AF_UNIX` local sockets, socket/bind/listen/accept/connect/send/recv/shutdown, `getsockopt`/`setsockopt`, resolver/`getaddrinfo`, blocking and non-blocking modes. No second network stack in the POSIX layer. |
 | C library | Required libc surface, stdio, malloc/free, strings, C/POSIX locale, errno, `setjmp`/`longjmp`, pthread and signal glue, exact C ABI and headers, documented sysroot and `funos-cc`. |
 | Shell/utilities | A POSIX shell and a small set of permissively licensed utilities for scripts, redirection, fork/exec, pipes, and interactive job control/terminal semantics. |
+
+## Progress note
+
+FUNOFS v2 and a path-aware shell (`mkdir`, `cd`, `pwd`, path `ls/cat/save/rm`)
+are implemented (ADR-0076). This is a native filesystem/path layer, not the
+POSIX file-descriptor API: `open/read/write/close`, per-process fds/cwd, stat,
+permissions and the C library remain to be built.
 
 ## Initial bring-up subset (target; not implemented)
 

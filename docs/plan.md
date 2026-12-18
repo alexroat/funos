@@ -222,6 +222,11 @@ launchers runs on QEMU arm64 virt; the normal 80x30 terminal remains for
 existing tests (ADR-0069, ADR-0074). Window drag/maximize, multiple windows and
 a compositor remain future work.
 
+### POSIX base (current objective, ADR-0075)
+
+FUNOFS v2 hierarchical filesystem and path shell are implemented (ADR-0076).
+POSIX VFS/fd, C toolchain/libc, process APIs and utilities are next.
+
 ### M5 - native services and demos
 
 Complete and integrate the native service set (console, display/input/terminal,

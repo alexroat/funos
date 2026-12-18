@@ -2,9 +2,10 @@
 
 **Current objective (2026-12-18): POSIX base (ADR-0075).** The user requested a
 POSIX layer, filesystem/VFS, C toolchain to rebuild POSIX applications, and base
-utilities, with an architecture simpler than Linux. POSIX is not yet
-implemented or claimed; H618 physical validation is deferred until the user
-tests the prepared images.
+utilities, with an architecture simpler than Linux. FUNOFS v2 (hierarchical
+filesystem + path shell) is implemented (ADR-0076); POSIX file descriptors,
+libc, C toolchain and POSIX processes are **not** implemented or claimed yet.
+H618 physical validation is deferred until the user tests the prepared images.
 
 As of 2026-12-18. This is the authoritative list of what has been built and
 verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
@@ -509,7 +510,7 @@ gate is closed green by ADR-0046.
   Terminal/Files/System launchers plus hide/show title buttons. Files/System
   send `ls`/`help` to the shell. `desktop-mouse-smoke` drives the pointer via
   QMP, clicks Files and verifies `funos> ls`/`mouse` with four screenshot
-  pixels. Full CI: 54.1 s incremental, 0 warnings, 144 smokes. See ADR-0074.
+  pixels. Full CI: 63.7 s incremental, 0 warnings, 144 smokes. See ADR-0074.
 - Limits/next: single window; no drag, maximize, multi-window compositor or
   task switcher; Files/System launch shell commands, not applications; QEMU
   arm64 only. H618 mouse/display drivers are not implemented.
@@ -543,7 +544,7 @@ gate is closed green by ADR-0046.
   second 64 MiB image with `INITRD.BIN`. The no-GPU/input init fallback to
   serial console/shell is already covered by QEMU; H618 hardware remains
   unvalidated. See ADR-0073.
-- Final CI: exit 0 in 54.1 s (incremental; the full rebuild after the shared
+- Final CI: exit 0 in 63.7 s (incremental; the full rebuild after the shared
   kernel/H618 changes was 175.1 s), 0 warnings, 105 host tests, 144 smoke OK
   results, `h618-check` ok. See ADR-0070 and ADR-0071.
 - Limits: no physical H618 boot or flash, no UART validation, no storage/HDMI/
@@ -1401,7 +1402,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 54.1 s (incremental; full rebuild after shared kernel/H618 changes was 175.1 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 63.7 s (incremental; full rebuild after shared kernel/H618 changes was 175.1 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1668,5 +1669,6 @@ boundary
 - 2026-12-18: H618 early-boot scaffold: board-h618 platform, UART/GIC/SMC PSCI/EL2 drop, DTB fallback, raw image, 1/2/4 GiB DTBs, U-Boot boot script and `h618-check`. `make ci` passed in 175.1 s (full) with 105 host tests, 0 warnings, 143 smokes and H618 artifact check. No physical H618 boot. See ADR-0070.
 - 2026-12-18: H618 firmware build: optional script builds mainline U-Boot 2027.01-rc4/SPL and ATF v2.16.0 with host clang/lld, producing a 931,409-byte U-Boot+SPL+BL31 image and boot.scr. Verified build, not flashed. `make ci` passed in 54.5 s incremental with 0 warnings, 143 smokes and h618-check. See ADR-0071.
 - 2026-12-18: H618 SD image: 64 MiB raw image with MBR, U-Boot at 8 KiB and FAT16 partition containing FUNOS.BIN, three DTBs and BOOT.SCR. Build/mount-checked on macOS; not written to a real SD or booted. See ADR-0072. `make ci` passed in 54.5 s with 0 warnings, 143 smokes and h618-check.
+- 2026-12-18: FUNOFS v2 hierarchical filesystem: 64-inode persistent FS with directories, cwd, paths; shell `mkdir/cd/pwd`; extended FS smoke with reboot persistence. `make ci` passed in 63.7 s with 0 warnings, 105 host tests and 144 smokes. See ADR-0076.
 - 2026-12-18: M4e.2 desktop pointer/launchers: opt-in virtio mouse, second input service, save-under pointer, clickable icons/window hide, `desktop-mouse-smoke`, 144 smokes. See ADR-0074.
-- 2026-12-18: H618 serial-initrd variant: init-smoke kernel, 256 KiB initrd, serial DTBs with funos.initrd bootargs and a second 64 MiB SD image. Built/mount-checked on macOS; not booted. See ADR-0073. `make ci` passed in 54.1 s with 0 warnings, 143 smokes, h618-check and h618-serial-check.
+- 2026-12-18: H618 serial-initrd variant: init-smoke kernel, 256 KiB initrd, serial DTBs with funos.initrd bootargs and a second 64 MiB SD image. Built/mount-checked on macOS; not booted. See ADR-0073. `make ci` passed in 63.7 s with 0 warnings, 143 smokes, h618-check and h618-serial-check.

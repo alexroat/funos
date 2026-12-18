@@ -5,10 +5,26 @@
   },
   {
     "expect": "funos-terminal: out world",
-    "keys": "ls\n"
+    "keys": "cat docs/note\n"
   },
   {
-    "expect": "funos-terminal: out hello",
+    "expect": "funos-terminal: out hello2",
+    "keys": "cd docs\n"
+  },
+  {
+    "expect": "funos-terminal: out cd ok",
+    "keys": "pwd\n"
+  },
+  {
+    "expect": "funos-terminal: out /docs",
+    "keys": "cat note\n"
+  },
+  {
+    "expect": "funos-terminal: out hello2",
+    "keys": "cd ..\n"
+  },
+  {
+    "expect": "funos-terminal: out cd ok",
     "keys": "echo reboot\n"
   }
 ]

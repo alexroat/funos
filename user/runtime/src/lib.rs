@@ -90,6 +90,14 @@ pub const MSG_FS_DATA: u32 = 24;
 pub const MSG_FS_DONE: u32 = 25;
 pub const MSG_FS_SAVE: u32 = 26;
 pub const MSG_FS_REMOVE: u32 = 27;
+pub const MSG_FS_MKDIR: u32 = 28;
+pub const MSG_FS_LIST_PATH: u32 = 29;
+pub const MSG_FS_READ_PATH: u32 = 30;
+pub const MSG_FS_SAVE_PATH: u32 = 31;
+pub const MSG_FS_REMOVE_PATH: u32 = 32;
+pub const MSG_FS_CHDIR: u32 = 33;
+pub const MSG_FS_GETCWD: u32 = 34;
+pub const FS_PATH_OFFSET: usize = 2048;
 
 pub type SysResult<T> = Result<T, i64>;
 

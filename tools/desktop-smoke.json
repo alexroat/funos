@@ -4,7 +4,7 @@
     "keys": "help\n"
   },
   {
-    "expect": "funos-terminal: out commands: help, echo <text>, ls, cat <name>, save <name> <text>, rm <name>, run <image>, exec <image>, exit",
+    "expect": "funos-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, exit",
     "keys": "save hello world\n"
   },
   {

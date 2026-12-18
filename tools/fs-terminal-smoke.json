@@ -13,6 +13,38 @@
   },
   {
     "expect": "funos-terminal: out hello",
+    "keys": "mkdir docs\n"
+  },
+  {
+    "expect": "funos-terminal: out mkdir ok",
+    "keys": "cd docs\n"
+  },
+  {
+    "expect": "funos-terminal: out cd ok",
+    "keys": "save note hello2\n"
+  },
+  {
+    "expect": "funos-terminal: out saved",
+    "keys": "cat note\n"
+  },
+  {
+    "expect": "funos-terminal: out hello2",
+    "keys": "pwd\n"
+  },
+  {
+    "expect": "funos-terminal: out /docs",
+    "keys": "cd ..\n"
+  },
+  {
+    "expect": "funos-terminal: out cd ok",
+    "keys": "cat docs/note\n"
+  },
+  {
+    "expect": "funos-terminal: out hello2",
+    "keys": "ls docs\n"
+  },
+  {
+    "expect": "funos-terminal: out note",
     "keys": "echo done\n"
   }
 ]

@@ -39,7 +39,7 @@ const ORIGIN_Y: u32 = 60;
 const ORIGIN_X: u32 = 0;
 #[cfg(not(feature = "desktop"))]
 const ORIGIN_Y: u32 = 0;
-const LINE_BYTES: usize = 128;
+const LINE_BYTES: usize = 256;
 const HISTORY_ROWS: usize = ROWS * 8;
 
 // The terminal process is single-threaded and has a small fixed user stack, so
