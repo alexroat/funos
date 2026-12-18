@@ -36,6 +36,8 @@ pub const SYSCALL_DMA_MAP: u32 = 0x24;
 pub const SYSCALL_DMA_PHYS: u32 = 0x25;
 /// DMA create flag: allocate/map the buffer in the surface window.
 pub const DMA_FLAG_SURFACE: u32 = 1;
+pub const SYSCALL_DEVICE_IRQ_WAIT: u32 = 0x26;
+pub const SYSCALL_DEVICE_IRQ_ACK: u32 = 0x27;
 pub const SYSCALL_NOTIFICATION_CREATE: u32 = 0x20;
 pub const SYSCALL_NOTIFICATION_SIGNAL: u32 = 0x21;
 pub const SYSCALL_NOTIFICATION_WAIT: u32 = 0x22;
@@ -73,6 +75,8 @@ mod tests {
             SYSCALL_DMA_CREATE,
             SYSCALL_DMA_MAP,
             SYSCALL_DMA_PHYS,
+            SYSCALL_DEVICE_IRQ_WAIT,
+            SYSCALL_DEVICE_IRQ_ACK,
             SYSCALL_NOTIFICATION_CREATE,
             SYSCALL_NOTIFICATION_SIGNAL,
             SYSCALL_NOTIFICATION_WAIT,

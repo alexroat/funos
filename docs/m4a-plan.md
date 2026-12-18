@@ -1,7 +1,7 @@
 # M4a plan - user-space visual stack
 
-Status: **in progress**. M4a.1, M4a.2, M4a.3a, and M4a.3b1 are complete
-(2026-12-18); M4a.3b2 is next. The reference target
+Status: **in progress**. M4a.1, M4a.2, M4a.3a, M4a.3b1, and M4a.3b2 are
+complete (2026-12-18); M4a.4 is next. The reference target
 is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
 M4a stays open until the acceptance in ADR-0008 is met on the reference target
 and the x86_64 port is built and boot-validated. No M4b storage work starts
@@ -94,23 +94,34 @@ before M4a is accepted.
   self-tests verify frame and mapping lifecycles. See ADR-0051.
 - Evidence: `make ci` exit 0 in 58 s (incremental), 0 warnings, 105 host tests.
 
-### M4a.3b2 - per-device IRQ delivery (next)
+### M4a.3b2 - per-device IRQ delivery (complete 2026-12-18)
 
-- Add per-device IRQ delivery: the driver waits on a Device IRQ notification,
-  the kernel masks/unmasks only that GIC SPI, and the driver clears the device.
-  The kernel never acknowledges the device on the driver's behalf.
-- Define the surface object format, damage/commit protocol, and display/terminal
-  surface APIs used by M4a.4/M4a.6.
-- QEMU virt places multiple virtio-mmio devices in one 4 KiB page. MMIO grants
-  are page-granular, so first-party display/input drivers may share that page;
-  the shell never receives it. This remains an accepted M4a limitation and is
-  revisited with an IOMMU later.
+- Device claim reserves the device's GIC SPI in a dedicated `DEVICE_IRQS` route
+  table; final Device release disables and clears it. Device `WAIT` gates
+  `SYS_DEVICE_IRQ_WAIT`/`SYS_DEVICE_IRQ_ACK` (0x26/0x27).
+- Blocking wait registers the waiter, targets the waiting CPU, enables the SPI,
+  and sleeps; the GIC handler masks only that SPI, records pending, and wakes
+  the waiter without taking process/capability/object locks. The driver clears
+  the device and calls ACK; the kernel never acknowledges the device.
+- GICv2 SPI enable/disable/clear-pending, Group 0, priority 0x80, and target
+  programming. QEMU's uniprocessor `ITARGETSR` is RAZ/WI; the SMP task self-test
+  verifies the target mask. The self-test initializes the GIC early, exercises
+  the real handler pending path, and reads back enable/target; `sched::start`
+  reinitializes the GIC before threads run.
+- The init device manager verifies the user non-blocking wait/ack path. Live
+  device-generated IRQ delivery and blocking wake are the first validation item
+  of M4a.4. Evidence: `make ci` exit 0 in 149 s, 0 warnings, 105 host tests.
+  See ADR-0052.
 
-### M4a.4 - VirtIO MMIO transport and display service
+### M4a.4 - VirtIO MMIO transport and display service (next)
 
 - Implement the modern VirtIO MMIO transport from the OASIS specification:
   feature negotiation, queue setup, descriptor chains, available/used rings,
   interrupt acknowledge, device configuration, and reset/recovery basics.
+  Validate the first live GIC SPI delivery/wake with a virtio-gpu control
+  request.
+- Define the surface object format, damage/commit protocol, and display/terminal
+  surface APIs used by the display and terminal services.
 - Implement the `virtio-gpu` 2D subset in user space: display info, 2D resource
   creation, backing attachment, scanout, transfer-to-host, flush, and error
   handling. No 3D, virgl, cursor queue, or acceleration.
@@ -119,6 +130,10 @@ before M4a is accepted.
   `screendump`.
 - Add the QEMU runner options for `virtio-gpu-device`/keyboard devices and a QMP
   client for `screendump`/`send-key`; use `-display none` in CI.
+- QEMU virt places multiple virtio-mmio devices in one 4 KiB page. MMIO grants
+  are page-granular, so first-party display/input drivers may share that page;
+  the shell never receives it. This remains an accepted M4a limitation and is
+  revisited with an IOMMU later.
 
 ### M4a.5 - virtio-input and input service
 
@@ -157,8 +172,8 @@ before M4a is accepted.
 - Exact capability-transfer wire ABI and error semantics: resolved by ADR-0048
   (M4a.2).
 - Device capability rights resolved by ADR-0050 (M4a.3a); DMA/surface mapping
-  resolved by ADR-0051 (M4a.3b1); IRQ mask/unmask protocol remains open for
-  M4a.3b2.
+  resolved by ADR-0051 (M4a.3b1); per-device IRQ delivery resolved by ADR-0052
+  (M4a.3b2). Surface format/damage/commit remains open for M4a.4/M4a.6.
 - Surface object format, size limits, mapping base, and damage/commit protocol
   (M4a.3/M4a.4 ADRs).
 - Font license/provenance and glyph coverage (M4a.6 provenance entry).

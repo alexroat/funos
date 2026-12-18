@@ -27,6 +27,8 @@ pub const SYSCALL_DMA_CREATE: u64 = 0x23;
 pub const SYSCALL_DMA_MAP: u64 = 0x24;
 pub const SYSCALL_DMA_PHYS: u64 = 0x25;
 pub const DMA_FLAG_SURFACE: u32 = 1;
+pub const SYSCALL_DEVICE_IRQ_WAIT: u64 = 0x26;
+pub const SYSCALL_DEVICE_IRQ_ACK: u64 = 0x27;
 pub const SYSCALL_NOTIFICATION_CREATE: u64 = 0x20;
 pub const SYSCALL_NOTIFICATION_SIGNAL: u64 = 0x21;
 pub const SYSCALL_NOTIFICATION_WAIT: u64 = 0x22;
@@ -392,6 +394,33 @@ pub fn device_claim(directory: u32, index: u32) -> SysResult<u32> {
 pub fn device_map(handle: u32) -> SysResult<u64> {
     let value = unsafe { syscall3(SYSCALL_DEVICE_MAP, handle as u64, 0, 0) };
     decode(value)
+}
+
+pub fn device_irq_wait(handle: u32, block: bool) -> SysResult<()> {
+    let value = unsafe {
+        syscall3(
+            SYSCALL_DEVICE_IRQ_WAIT,
+            handle as u64,
+            if block { FLAG_BLOCK } else { 0 },
+            0,
+        )
+    };
+    decode(value).map(|_| ())
+}
+
+pub fn device_irq_wait_blocking(handle: u32) -> SysResult<()> {
+    loop {
+        match device_irq_wait(handle, true) {
+            Ok(()) => return Ok(()),
+            Err(ERROR_WOULD_BLOCK) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+pub fn device_irq_ack(handle: u32) -> SysResult<()> {
+    let value = unsafe { syscall3(SYSCALL_DEVICE_IRQ_ACK, handle as u64, 0, 0) };
+    decode(value).map(|_| ())
 }
 
 pub fn dma_create(pages: u32, surface: bool) -> SysResult<u32> {

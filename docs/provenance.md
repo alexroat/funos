@@ -34,9 +34,13 @@ QEMU remains the test environment and is not a code donor.
 
 QEMU 9.2.1 `hw/arm/virt.c` was consulted to confirm the QEMU `virt` platform's
 32 virtio-mmio transports and SPI numbering used by the device-tree discovery
-test. No QEMU source code was copied; the FDT parser is implemented from the
-Devicetree specification and the DTB layout. QEMU remains the test environment,
-not a code donor. Future VirtIO drivers are implemented from the OASIS VirtIO
+test. QEMU 9.2.1 `hw/intc/arm_gic.c` was consulted to confirm GICv2 SPI
+enable/priority/target register semantics and the uniprocessor `ITARGETSR`
+RAZ/WI behavior used by the device-IRQ self-test; the implementation is
+written from the GICv2 architecture specification and GICv2 register map. No
+QEMU source code was copied; the FDT parser is implemented from the Devicetree
+specification and the DTB layout. QEMU remains the test environment, not a code
+donor. Future VirtIO drivers are implemented from the OASIS VirtIO
 specification. The M4a.3a device probe reads the virtio-mmio `DeviceID`
 register at offset `0x008` and identifies GPU (16) and input (18) from that
 specification; no QEMU device-model code was copied. The bitmap-font source and

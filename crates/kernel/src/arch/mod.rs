@@ -132,6 +132,11 @@ pub use arm64::serial_try_read_byte;
 #[cfg(target_arch = "aarch64")]
 pub use arm64::start_secondary_cpus;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::timer::{
+    clear_device_spi_pending, device_spi_enabled, device_spi_target, disable_device_spi,
+    enable_device_spi, init_cpu_interface, init_distributor,
+};
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::vm_teardown_self_test;
 #[cfg(target_arch = "aarch64")]
 pub use arm64::{

@@ -170,6 +170,13 @@ pub fn timer_interrupt(frame: usize) -> usize {
             crate::sched::on_timer(frame)
         }
         timer::RESCHEDULE_SGI => crate::smp::handle_ipi(frame),
+        _ if intid >= 32 => {
+            #[cfg(feature = "task-smoke")]
+            {
+                crate::device_irq::handle_spi(intid);
+            }
+            frame
+        }
         _ => frame,
     }
 }

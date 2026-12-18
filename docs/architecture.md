@@ -236,7 +236,8 @@ multi-initiator TLB stress (ADR-0045). ADR-0046 closes the reopened gate GREEN.
 M4a is in progress: M4a.1 retains QEMU's real arm64 DTB and records the 32
 virtio-mmio transports in `BootInfo` (ADR-0047); M4a.2 adds endpoint capability
 transport (ADR-0048); M4a.3a adds device capabilities and arm64 MMIO mapping
-(ADR-0050).
+(ADR-0050); M4a.3b1 adds DMA/surface buffers (ADR-0051); M4a.3b2 adds
+capability-gated per-device GIC SPI delivery (ADR-0052).
 
 ## Multicore model
 
@@ -378,9 +379,13 @@ ELF direct boot does not add it to `/chosen`. M4a.2 adds endpoint capability
 transport. M4a.3a adds a DeviceDirectory and Device capability, an arm64
 Device-nGnRnE MMIO window, and an init device manager that probes VirtIO GPU
 and input. M4a.3b1 adds physically contiguous DMA and surface buffers with
-fixed 64-page DMA and 512-page surface windows. The next step is per-device IRQ
-delivery, followed by the user-space display/input/terminal stack. No kernel
-video or keyboard driver is added.
+fixed 64-page DMA and 512-page surface windows. M4a.3b2 adds capability-gated
+per-device IRQ waits: a claimed Device's `WAIT` right lets a user thread sleep
+until its GIC SPI fires; the IRQ handler masks only that SPI and wakes the
+thread without taking process/object locks, and the kernel never acknowledges
+the device. The next step is the VirtIO MMIO transport and display service,
+followed by the user-space input/terminal/shell stack. No kernel video or
+keyboard driver is added.
 
 ## Storage, network, and display direction
 
@@ -539,3 +544,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0049: boot stack headroom for M4a object state.
 - ADR-0050: M4a.3a device directory, device capabilities and MMIO mapping.
 - ADR-0051: M4a.3b1 DMA and surface buffers.
+- ADR-0052: M4a.3b2 per-device IRQ delivery and GICv2 SPI routing.

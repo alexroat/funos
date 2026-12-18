@@ -377,6 +377,8 @@ fn cleanup_object_locked(state: &mut ObjectState, info: ObjectInfo) -> Option<us
             None
         }
         ObjectKind::Device if payload < MAX_DEVICES => {
+            #[cfg(target_arch = "aarch64")]
+            crate::device_irq::release(payload);
             state.device_claims &= !(1u32 << payload);
             None
         }
@@ -1144,6 +1146,12 @@ pub fn device_claim(process: usize, handle: Handle, index: usize) -> SysResult<H
     if state.device_claims & bit != 0 {
         return Err(Error::AlreadyExists);
     }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if !crate::device_irq::claim(index, state.devices[index].irq) {
+            return Err(Error::InvalidArgument);
+        }
+    }
     state.device_claims |= bit;
     let result = caps.create(
         &mut state.objects,
@@ -1154,6 +1162,8 @@ pub fn device_claim(process: usize, handle: Handle, index: usize) -> SysResult<H
     );
     if result.is_err() {
         state.device_claims &= !bit;
+        #[cfg(target_arch = "aarch64")]
+        crate::device_irq::release(index);
     }
     result
 }
@@ -1188,6 +1198,62 @@ pub fn device_map(process: usize, handle: Handle) -> SysResult<u64> {
         }
         let offset = device.mmio_base & (USER_PAGE_SIZE - 1);
         Ok(USER_DEVICE_BASE_64 + (index as u64) * USER_PAGE_SIZE + offset)
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let _ = (process, handle);
+        Err(Error::NotSupported)
+    }
+}
+
+pub fn device_irq_wait(process: usize, handle: Handle, block: bool) -> SysResult<Blockable<()>> {
+    #[cfg(target_arch = "aarch64")]
+    {
+        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let objects = OBJECTS.lock();
+        let state = objects.as_ref().ok_or(Error::Internal)?;
+        let capability = caps.lookup(handle, Rights::WAIT)?;
+        let info = state.objects.lookup(capability.object())?;
+        if info.kind() != ObjectKind::Device {
+            return Err(Error::InvalidHandle);
+        }
+        let index = info.object();
+        if index >= state.device_count || index >= MAX_DEVICES {
+            return Err(Error::InvalidArgument);
+        }
+        let cpu = crate::percpu::current_index().ok_or(Error::Internal)?;
+        let waiter = if block {
+            Some(crate::sched::current_thread().ok_or(Error::Internal)?)
+        } else {
+            None
+        };
+        crate::device_irq::wait(index, cpu, waiter)
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let _ = (process, handle, block);
+        Err(Error::NotSupported)
+    }
+}
+
+pub fn device_irq_ack(process: usize, handle: Handle) -> SysResult<()> {
+    #[cfg(target_arch = "aarch64")]
+    {
+        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let objects = OBJECTS.lock();
+        let state = objects.as_ref().ok_or(Error::Internal)?;
+        let capability = caps.lookup(handle, Rights::WAIT)?;
+        let info = state.objects.lookup(capability.object())?;
+        if info.kind() != ObjectKind::Device {
+            return Err(Error::InvalidHandle);
+        }
+        let index = info.object();
+        if index >= state.device_count || index >= MAX_DEVICES {
+            return Err(Error::InvalidArgument);
+        }
+        crate::device_irq::ack(index)
     }
     #[cfg(not(target_arch = "aarch64"))]
     {

@@ -11,7 +11,7 @@ use funos_abi::{Arch, CpuStartMethod};
 pub(crate) mod mmu;
 #[cfg(feature = "sched-smoke")]
 pub mod sched;
-mod timer;
+pub(crate) mod timer;
 #[cfg(feature = "user-smoke")]
 mod user;
 

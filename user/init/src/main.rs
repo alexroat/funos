@@ -33,6 +33,7 @@ static DEVICE_PROBE_FAILED: &[u8] = b"funos-init: device probe failed\n";
 static DMA_BUFFER_OK: &[u8] = b"funos-init: dma buffer mapping ok\n";
 static SURFACE_OK: &[u8] = b"funos-init: surface mapping ok\n";
 static BUFFER_FAILED: &[u8] = b"funos-init: dma/surface mapping failed\n";
+static DEVICE_IRQ_OK: &[u8] = b"funos-init: device irq path ok\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -101,6 +102,7 @@ fn probe_devices() -> bool {
     let mut gpu = 0u32;
     let mut input = 0u32;
     let mut probed = false;
+    let mut irq_tested = false;
     let mut index = 0u32;
     while index < count {
         let handle = match rt::device_claim(directory, index) {
@@ -132,6 +134,25 @@ fn probe_devices() -> bool {
             }
             probed = true;
         }
+        if !irq_tested {
+            // Exercise the user wait/ack path without arming a real interrupt:
+            // no event is pending yet, so a non-blocking wait must return
+            // WouldBlock, and ack must clear the still-disabled SPI state.
+            if !matches!(
+                rt::device_irq_wait(handle, false),
+                Err(rt::ERROR_WOULD_BLOCK)
+            ) {
+                let _ = rt::cap_revoke(handle);
+                let _ = rt::write(DEVICE_PROBE_FAILED);
+                return false;
+            }
+            if rt::device_irq_ack(handle).is_err() {
+                let _ = rt::cap_revoke(handle);
+                let _ = rt::write(DEVICE_PROBE_FAILED);
+                return false;
+            }
+            irq_tested = true;
+        }
         // SAFETY: device_map mapped the device's MMIO page and returned its
         // base. VirtIO MMIO DeviceID is the 32-bit register at offset 8.
         let id = unsafe { core::ptr::read_volatile((address + 8) as *const u32) };
@@ -150,6 +171,9 @@ fn probe_devices() -> bool {
     // manager; the other Device handles were released after probing.
     let _ = rt::cap_revoke(probe_endpoint);
     let _ = (gpu, input);
+    if irq_tested {
+        let _ = rt::write(DEVICE_IRQ_OK);
+    }
     let _ = rt::write(DEVICE_PROBE_DONE);
     true
 }

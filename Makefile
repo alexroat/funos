@@ -541,6 +541,7 @@ ap-init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-init: shared memory ok" \
 	        --expect "funos-init: capability transfer ok" \
 	        --expect "funos-init: device probe done" \
+	        --expect "funos-init: device irq path ok" \
 	        --expect "funos-init: dma buffer mapping ok" \
 	        --expect "funos-init: surface mapping ok" --expect "funos> "
 
@@ -651,6 +652,7 @@ m4a-probe-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-init: device probe done" \
 	        --expect "funos-init: gpu device found" \
 	        --expect "funos-init: input device found" \
+	        --expect "funos-init: device irq path ok" \
 	        --expect "funos-init: dma buffer mapping ok" \
 	        --expect "funos-init: surface mapping ok"
 
@@ -675,6 +677,7 @@ init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos: capability-transfer self-test ok" \
 	        --expect "funos: device self-test ok" \
 	        --expect "funos: dma self-test ok" \
+	        --expect "funos: device irq self-test ok" \
 	        --expect "funos: process self-test ok" \
 	        --expect "funos: shared-memory self-test ok" --expect "funos: init starting" \
 	        --expect "funos-init: hello" --expect "funos-init: shared memory ok" \
@@ -682,6 +685,7 @@ init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-init: notification wait ok" \
 	        --expect "funos-init: capability transfer ok" \
 	        --expect "funos-init: device probe done" \
+	        --expect "funos-init: device irq path ok" \
 	        --expect "funos-init: dma buffer mapping ok" \
 	        --expect "funos-init: surface mapping ok" \
 	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \

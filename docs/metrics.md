@@ -799,6 +799,22 @@ Observed markers (QEMU/TCG, one vCPU):
   arm64 mapping only; contiguous allocation can fail; no IRQ/IOMMU yet. See
   ADR-0051.
 
+## M4a.3b2 device IRQ evidence (2026-12-18)
+
+- `make ci`: exit 0 in 149 s, 0 warnings, 105 host tests (26 ABI + 79
+  kernel-core), all four kernel builds, 124 smoke OK results, 22 aarch64
+  kernel `funos: device irq self-test ok` markers, and 5 user
+  `funos-init: device irq path ok` markers.
+- Kernel self-test: software injection through the real `handle_spi` path,
+  pending wait/ack, and GIC SPI enable/target register readback. The target
+  check is skipped on QEMU's uniprocessor GICv2 because its `ITARGETSR`
+  registers are RAZ/WI; SMP task smokes verify the programmed target.
+- Init on arm64 exercises a non-blocking user wait returning `WouldBlock` and
+  a successful ACK on the first claimed transport.
+- The first live device-generated GIC SPI and blocking wake are validated by
+  the first VirtIO control request in M4a.4. This increment does not claim live
+  device IRQ delivery yet.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

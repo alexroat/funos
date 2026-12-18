@@ -13,6 +13,16 @@ const GICD_SGIR: u64 = 0x0f00;
 const GICD_ISENABLER0: u64 = 0x0100;
 const GICD_IGROUPR0: u64 = 0x0080;
 const GICD_IPRIORITYR: u64 = 0x0400;
+#[cfg(feature = "task-smoke")]
+const GICD_ISENABLER: u64 = 0x0100;
+#[cfg(feature = "task-smoke")]
+const GICD_ICENABLER: u64 = 0x0180;
+#[cfg(feature = "task-smoke")]
+const GICD_ICPENDR: u64 = 0x0280;
+#[cfg(feature = "task-smoke")]
+const GICD_IGROUPR: u64 = 0x0080;
+#[cfg(feature = "task-smoke")]
+const GICD_ITARGETSR: u64 = 0x0800;
 const GICC_CTLR: u64 = 0x0000;
 const GICC_PMR: u64 = 0x0004;
 const GICC_IAR: u64 = 0x000c;
@@ -34,6 +44,81 @@ fn write32(address: u64, value: u32) {
 fn write8(address: u64, value: u8) {
     // SAFETY: GIC priority registers are byte-addressable in the mapped page.
     unsafe { (address as *mut u8).write_volatile(value) }
+}
+
+#[cfg(feature = "task-smoke")]
+fn spi_register(intid: u32) -> Option<(u64, u32)> {
+    if intid < 32 || intid >= 1020 {
+        return None;
+    }
+    Some(((intid / 32) as u64, 1u32 << (intid % 32)))
+}
+
+#[cfg(feature = "task-smoke")]
+fn gic_dsb() {
+    // SAFETY: ordering GIC distributor writes before returning to the caller.
+    unsafe {
+        asm!("dsb sy", options(nostack, preserves_flags));
+    }
+}
+
+/// Configure and enable one GICv2 SPI for a user-space driver. The SPI is
+/// Group 0, priority 0x80, default level trigger, and targeted at `cpu`.
+#[cfg(feature = "task-smoke")]
+pub fn enable_device_spi(intid: u32, cpu: usize) {
+    let (reg, bit) = match spi_register(intid) {
+        Some(value) => value,
+        None => return,
+    };
+    if cpu >= 8 {
+        return;
+    }
+    let group = GICD_BASE + GICD_IGROUPR + reg * 4;
+    write32(group, read32(group) & !bit);
+    write8(GICD_BASE + GICD_IPRIORITYR + intid as u64, 0x80);
+    let target_reg = GICD_BASE + GICD_ITARGETSR + (intid as u64 & !3);
+    let shift = (intid % 4) * 8;
+    let target = read32(target_reg) & !(0xffu32 << shift);
+    write32(target_reg, target | ((1u32 << cpu) << shift));
+    write32(GICD_BASE + GICD_ICPENDR + reg * 4, bit);
+    write32(GICD_BASE + GICD_ISENABLER + reg * 4, bit);
+    gic_dsb();
+}
+
+/// Disable one GICv2 SPI so it cannot retrigger while the driver services it.
+#[cfg(feature = "task-smoke")]
+pub fn disable_device_spi(intid: u32) {
+    let (reg, bit) = match spi_register(intid) {
+        Some(value) => value,
+        None => return,
+    };
+    write32(GICD_BASE + GICD_ICENABLER + reg * 4, bit);
+    gic_dsb();
+}
+
+/// Clear a GICv2 SPI's pending state.
+#[cfg(feature = "task-smoke")]
+pub fn clear_device_spi_pending(intid: u32) {
+    let (reg, bit) = match spi_register(intid) {
+        Some(value) => value,
+        None => return,
+    };
+    write32(GICD_BASE + GICD_ICPENDR + reg * 4, bit);
+    gic_dsb();
+}
+
+#[cfg(feature = "task-smoke")]
+pub fn device_spi_enabled(intid: u32) -> Option<bool> {
+    let (reg, bit) = spi_register(intid)?;
+    Some(read32(GICD_BASE + GICD_ISENABLER + reg * 4) & bit != 0)
+}
+
+#[cfg(feature = "task-smoke")]
+pub fn device_spi_target(intid: u32) -> Option<u8> {
+    spi_register(intid)?;
+    let target_reg = GICD_BASE + GICD_ITARGETSR + (intid as u64 & !3);
+    let shift = (intid % 4) * 8;
+    Some(((read32(target_reg) >> shift) & 0xff) as u8)
 }
 
 /// Enable Group 0 forwarding in the global distributor and configure the

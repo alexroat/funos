@@ -32,15 +32,18 @@ GREEN by ADR-0046**. The scheduler split (M3.5h), process/capability/object
 split (M3.5i), and multi-initiator TLB hardening (M3.5j) are complete. M4a is
 in progress; M4a.1 (boot handoff and virtio-mmio discovery), M4a.2 (endpoint
 capability transport), M4a.3a (device directory, device capabilities, MMIO),
-and M4a.3b1 (DMA/surface buffers) are complete; M4a.3b2 (IRQ delivery) is next.
+M4a.3b1 (DMA/surface buffers), and M4a.3b2 (per-device GIC IRQ delivery) are
+complete; M4a.4 (VirtIO MMIO transport and display service) is next.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
 guard/pointer faults, local TLB shootdown, stress) remain complete on all four
 targets. The reference target is arm64 QEMU virt (ADR-0014); validation order
 is arm64 -> x86_64 -> arm32 -> x86_32, while all four targets keep booting in
-CI. There is still no general interrupt framework, device-driver framework,
-filesystem, networking, framebuffer, or POSIX layer. The reopened M3.5 gate
+CI. There is now per-device GIC SPI delivery for claimed Device capabilities on
+arm64 (M4a.3b2), but still no general MSI/PCI interrupt framework,
+device-driver framework, filesystem, networking, framebuffer, or POSIX layer.
+The reopened M3.5 gate
 is closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
@@ -207,6 +210,26 @@ is closed green by ADR-0046.
 - Verification: `make ci` exit 0 in 58 s (incremental), 0 warnings, 105 host
   tests (26 ABI + 79 kernel-core), all four builds, init/shell/exec/AP-init, and
   `m4a-probe-smoke` with GPU/input markers. See ADR-0051.
+
+## M4a.3b2: per-device IRQ delivery (complete 2026-12-18)
+
+- Device claim reserves the device's GIC SPI in a dedicated `DEVICE_IRQS` route
+  table; final Device release disables and clears it. Device capability `WAIT`
+  gates `SYS_DEVICE_IRQ_WAIT`/`SYS_DEVICE_IRQ_ACK`.
+- Blocking wait registers the thread, targets the waiting CPU, enables the SPI,
+  and sleeps; the IRQ handler masks only that SPI, sets pending, and wakes the
+  waiter without touching process/object locks. The driver clears its device
+  and calls ACK; the kernel never acknowledges the device.
+- GICv2 SPI enable/disable/clear-pending, Group 0, priority 0x80, and target
+  programming are implemented. QEMU uniprocessor `ITARGETSR` is RAZ/WI; the SMP
+  task self-tests verify the target mask. The self-test covers the real
+  `handle_spi` pending path, wait/ack, and GIC enable readback.
+- The init device manager verifies the user non-blocking wait/ack path on its
+  first claimed transport. Live device-generated IRQ delivery and blocking wake
+  are validated with the first VirtIO control request in M4a.4.
+- Verification: `make ci` exit 0 in 149 s, 0 warnings, 105 host tests, 124
+  smoke OK results, 22 aarch64 `device irq self-test ok` markers, and 5
+  user `device irq path ok` markers. See ADR-0052.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -1058,7 +1081,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 58 s (incremental final run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device and DMA self-tests/probe, with-device `m4a-probe-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 149 s; fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1186,9 +1209,9 @@ M3.3b1, M3.3b2a, M3.3b2b, M3.3b3/M3.4a, M3.2c3a, and M3.2c3b are complete.
 The M3 objective list is complete. Deferred hardening: process-owned address
 spaces, service restart, non-arm64 user loaders/console services, timeouts/
 reply ordering, and a non-polling serial input path. M3.5 is closed GREEN by
-ADR-0046. M4a is in progress: M4a.1, M4a.2, M4a.3a, and M4a.3b1 (DMA/surface
-buffers) are complete; M4a.3b2 (IRQ delivery) is next. See
-`docs/m4a-plan.md`.
+ADR-0046. M4a is in progress: M4a.1, M4a.2, M4a.3a, M4a.3b1 (DMA/surface
+buffers), and M4a.3b2 (per-device GIC IRQ delivery) are complete; M4a.4 (VirtIO
+MMIO transport and display service) is next. See `docs/m4a-plan.md`.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture. arm64 M4a device mappings are explicit Device-nGnRnE; the
@@ -1296,3 +1319,4 @@ boundary
 - 2026-12-18: M4a.2 endpoint capability transport: one capability per queued message, send/recv-capability syscalls, normal-receive refusal, transfer whitelist, queued-cap teardown, kernel/user self-tests, and 128 KiB boot stacks after the x86_64 stack overflow finding. `make ci` passed in 143 s with 103 host tests and 0 warnings.
 - 2026-12-18: M4a.3a device directory/device capabilities/MMIO: DeviceDirectory bootstrap cap, exclusive Device claims, arm64 device window with Device-nGnRnE mappings, user-copy guard, init device-manager probe finding VirtIO GPU/input, and `m4a-probe-smoke`. `make ci` passed in 149 s with 104 host tests and 0 warnings.
 - 2026-12-18: M4a.3b1 DMA/surface buffers: DmaBuffer objects, 128 MiB DMA and 256 MiB surface windows, 64/512-page limits, physical address with MANAGE, mapping counts, init 300-page surface test, and kernel/user self-tests. `make ci` passed in 58 s with 105 host tests and 0 warnings.
+- 2026-12-18: M4a.3b2 per-device IRQ delivery: Device-tied GIC SPI routes, blocking wait/ack syscalls, SPI mask/unmask/target, IRQ-context routing without object locks, kernel pending/GIC self-test, and init user wait/ack path. `make ci` passed in 149 s with 105 host tests and 0 warnings; live device IRQ delivery is deferred to the first VirtIO request in M4a.4.

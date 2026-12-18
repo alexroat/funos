@@ -13,11 +13,11 @@ use crate::process::Blockable;
 use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, DMA_FLAG_SURFACE, SYSCALL_CAP_DUP,
     SYSCALL_CAP_REVOKE, SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM, SYSCALL_DEVICE_COUNT,
-    SYSCALL_DEVICE_MAP, SYSCALL_DMA_CREATE, SYSCALL_DMA_MAP, SYSCALL_DMA_PHYS,
-    SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_RECV_CAP,
-    SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE,
-    SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE,
-    SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_WAIT,
+    SYSCALL_DEVICE_IRQ_ACK, SYSCALL_DEVICE_IRQ_WAIT, SYSCALL_DEVICE_MAP, SYSCALL_DMA_CREATE,
+    SYSCALL_DMA_MAP, SYSCALL_DMA_PHYS, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV,
+    SYSCALL_ENDPOINT_RECV_CAP, SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC,
+    SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
+    SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -184,6 +184,21 @@ fn device_map(process: usize, args: [usize; 6]) -> isize {
     }
 }
 
+fn device_irq_wait(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    let block = blocking_requested(args[1]);
+    match crate::process::device_irq_wait(process, handle, block) {
+        Ok(Blockable::Ready(())) => 0,
+        Ok(Blockable::Blocked) => SYSCALL_BLOCKED,
+        Err(error) => error.as_wire(),
+    }
+}
+
+fn device_irq_ack(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    unit_result(crate::process::device_irq_ack(process, handle))
+}
+
 fn dma_create(process: usize, args: [usize; 6]) -> isize {
     handle_result(crate::process::create_dma_buffer(process, args[0], args[1]))
 }
@@ -280,6 +295,8 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_DEVICE_COUNT => Some(device_count(process, args)),
         SYSCALL_DEVICE_CLAIM => Some(device_claim(process, args)),
         SYSCALL_DEVICE_MAP => Some(device_map(process, args)),
+        SYSCALL_DEVICE_IRQ_WAIT => Some(device_irq_wait(process, args)),
+        SYSCALL_DEVICE_IRQ_ACK => Some(device_irq_ack(process, args)),
         SYSCALL_DMA_CREATE => Some(dma_create(process, args)),
         SYSCALL_DMA_MAP => Some(dma_map(process, args)),
         SYSCALL_DMA_PHYS => Some(dma_phys(process, args)),
@@ -319,6 +336,8 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_DEVICE_COUNT
         | SYSCALL_DEVICE_CLAIM
         | SYSCALL_DEVICE_MAP
+        | SYSCALL_DEVICE_IRQ_WAIT
+        | SYSCALL_DEVICE_IRQ_ACK
         | SYSCALL_DMA_CREATE
         | SYSCALL_DMA_MAP
         | SYSCALL_DMA_PHYS
@@ -610,6 +629,30 @@ pub fn self_test() {
             Ok(handle) => handle,
             Err(_) => panic!("funos: device self-test: claim failed"),
         };
+        #[cfg(target_arch = "aarch64")]
+        {
+            if !crate::device_irq::inject_for_test(0) {
+                panic!("funos: device irq self-test: injection failed");
+            }
+            if !matches!(
+                crate::process::device_irq_wait(process, device, false),
+                Ok(Blockable::Ready(()))
+            ) {
+                panic!("funos: device irq self-test: pending wait failed");
+            }
+            if !matches!(crate::process::device_irq_ack(process, device), Ok(())) {
+                panic!("funos: device irq self-test: ack failed");
+            }
+            // The scheduler initializes the GIC after the boot self-tests.
+            // Initialize the distributor/CPU interface here so the SPI
+            // register check exercises real GIC configuration; sched::start
+            // reinitializes both before running threads.
+            crate::arch::init_distributor();
+            crate::arch::init_cpu_interface();
+            if !crate::device_irq::test_gic(0, 0) {
+                panic!("funos: device irq self-test: GIC configuration failed");
+            }
+        }
         if !matches!(
             crate::process::device_claim(process, directory, 0),
             Err(Error::AlreadyExists)
@@ -693,4 +736,6 @@ pub fn self_test() {
     crate::console::print(format_args!("funos: capability-transfer self-test ok\n"));
     crate::console::print(format_args!("funos: device self-test ok\n"));
     crate::console::print(format_args!("funos: dma self-test ok\n"));
+    #[cfg(target_arch = "aarch64")]
+    crate::console::print(format_args!("funos: device irq self-test ok\n"));
 }

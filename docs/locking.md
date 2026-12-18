@@ -19,9 +19,10 @@ rules, and the current transitional limits. It is part of the M3.5 gate's
 
 | Lock | Kind | Protects | Notes |
 | --- | --- | --- | --- |
-| `PROCESSES` | `IrqLock<Option<ProcessMetaTable>>` | Process lifecycle metadata, exit state/code, per-process Process-object id, shared-mapping slot, per-process child wait queues | Global process-domain lock. May take `CAPS[p]` and `OBJECTS`; may query the local run queue for the current thread. No scheduler path takes it. |
+| `PROCESSES` | `IrqLock<Option<ProcessMetaTable>>` | Process lifecycle metadata, exit state/code, per-process Process-object id, shared/DMA/surface mapping slots, per-process child wait queues | Global process-domain lock. May take `CAPS[p]` and `OBJECTS`; may query the local run queue for the current thread. No scheduler path takes it. |
 | `CAPS[p]` | `IrqLock<CapabilitySpace<32>>` | One process's capability space | Per-process capability-domain lock. Taken before `OBJECTS`; no path holds two `CAPS` locks at once. |
-| `OBJECTS` | `IrqLock<Option<ObjectState>>` | Object table/refcounts, endpoint and notification payloads, shared-memory records, endpoint/notification used bits, queued capability-transfer references, boot device table and exclusive device claims, DMA/surface buffer records and mapping counts | Global object-domain lock. Capability lookups, IPC, and capability transfer hold it. May call `wake_thread` (`THREADS -> RUNQUEUES`) and current-thread queries. Never followed by `PROCESSES` or `CAPS`. |
+| `OBJECTS` | `IrqLock<Option<ObjectState>>` | Object table/refcounts, endpoint and notification payloads, shared-memory records, endpoint/notification used bits, queued capability-transfer references, boot device table and exclusive device claims, DMA/surface buffer records and mapping counts, Device IRQ-route lifetime | Global object-domain lock. Capability lookups, IPC, and capability transfer hold it. May call `wake_thread` (`THREADS -> RUNQUEUES`) and current-thread queries. Never followed by `PROCESSES` or `CAPS`. |
+| `DEVICE_IRQS` | `IrqLock<[IrqEntry; 32]>` (arm64/task-smoke) | Per-device GIC INTID, active route, software pending bit, registered waiter | Device IRQ route table. Taken after `CAPS[p] -> OBJECTS` by claim/wait/ack/release paths and from IRQ context. The GIC handler takes only this lock and scheduler locks; it never takes process/capability/object locks. |
 | `THREADS` | `IrqLock<ThreadTable<64>>` | Thread metadata: state, priority, kind, context, stack, entry/arg, address-space/process binding, owner CPU | Narrower global thread-table lock. May be followed only by a per-CPU run-queue lock. |
 | `RUNQUEUES[cpu]` | `IrqLock<RunQueue>` | Per-CPU ready queues, round-robin cursors, current thread, idle thread, ticks, need-resched | Per-CPU lock. Taken only after `THREADS` when both are required. Never followed by `THREADS`, `PROCESSES`, `CAPS`, or `OBJECTS`. |
 | `CONSOLE_LOCK` | `IrqLock<()>` | Serial console output | Leaf lock. Used from thread and interrupt context. |
@@ -43,6 +44,9 @@ CAPS[p] -> OBJECTS
 PROCESSES -> RUNQUEUES[cpu]                     (wait-child current-thread query)
 CAPS[p] -> OBJECTS -> THREADS -> RUNQUEUES[cpu] (endpoint/notification wake)
 OBJECTS -> THREADS -> RUNQUEUES[cpu]            (test notification signal)
+CAPS[p] -> OBJECTS -> DEVICE_IRQS               (Device IRQ claim/wait/ack)
+OBJECTS -> DEVICE_IRQS                          (Device final release)
+DEVICE_IRQS -> THREADS -> RUNQUEUES[cpu]        (IRQ handler waiter wake)
 THREADS -> RUNQUEUES[cpu]
 RUNQUEUES[cpu] alone for current/ticks queries
 FRAME_ALLOCATOR / CONSOLE_LOCK / tlb::LOCK: leaves, never ordered against PROCESSES/CAPS/OBJECTS
@@ -57,8 +61,10 @@ Rules in force:
    parent `CAPS`, retains temporary object references, releases the parent lock,
    then locks the child `CAPS` and installs.
 3. Endpoint and notification wakeups take `THREADS`, then the owner CPU's
-   `RUNQUEUES[cpu]`, while holding `CAPS[p] -> OBJECTS`. This is the only
-   process/object -> scheduler edge.
+   `RUNQUEUES[cpu]`, while holding `CAPS[p] -> OBJECTS`. Device-IRQ release can
+   also wake a waiter after dropping `DEVICE_IRQS` while still holding
+   `OBJECTS`; the IRQ handler itself wakes from `DEVICE_IRQS -> THREADS ->
+   RUNQUEUES[cpu]`. These are the process/object -> scheduler edges.
 4. No process/capability/object path prints while its locks are held.
    Debug/evidence prints happen after the locks are released.
 5. The TLB shootdown initiator masks local interrupts for the whole request and
@@ -68,9 +74,9 @@ Rules in force:
    timer tick but before `preempt`/`activate`, while the target address space is
    still active. Target handlers are lock-free with respect to the scheduler and
    process locks.
-6. IRQ handlers run with the `IrqLock` discipline for `THREADS`,
-   `RUNQUEUES[cpu]`, and `CONSOLE_LOCK`; process/capability/object locks are
-   not taken from IRQ context.
+6. IRQ handlers run with the `IrqLock` discipline for `DEVICE_IRQS`,
+   `THREADS`, `RUNQUEUES[cpu]`, and `CONSOLE_LOCK`; process/capability/object
+   locks are not taken from IRQ context.
 7. On arm32 the IRQ handler runs in IRQ mode on a per-CPU IRQ stack
    (ADR-0035), so concurrent handlers cannot corrupt one another's stacks.
 8. `PROCESSES`, `CAPS[p]`, and `OBJECTS` are `IrqLock`-protected, so
@@ -95,8 +101,16 @@ Device capabilities (M4a.3a): `SYS_DEVICE_COUNT/CLAIM/MAP` take
 `CAPS[p] -> OBJECTS`. The boot device table and exclusive claim bits live in
 `ObjectState`. Device map allocates user page tables under `FRAME_ALLOCATOR`,
 the same leaf order as shared-memory mapping; the device window is skipped by
-teardown and excluded from normal user-copy validation. No IRQ route or new
-lock is introduced in this increment.
+teardown and excluded from normal user-copy validation.
+
+Device IRQ delivery (M4a.3b2): `SYS_DEVICE_IRQ_WAIT/ACK` take
+`CAPS[p] -> OBJECTS -> DEVICE_IRQS`; the current-thread query for a blocking
+wait completes before `DEVICE_IRQS`. Device final-release takes
+`OBJECTS -> DEVICE_IRQS` and may wake after dropping `DEVICE_IRQS`. The arm64
+GIC handler takes `DEVICE_IRQS`, masks the SPI, records pending, and wakes the
+waiter through `THREADS -> RUNQUEUES[cpu]`; it never takes `PROCESSES`,
+`CAPS[p]`, or `OBJECTS`. The syscall path enables/disables only the claimed
+device's SPI; the driver clears the device itself.
 
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
@@ -131,8 +145,9 @@ respect to it.
   `CapabilitySpace::take`, the transfer whitelist, and the
   block-only-running thread-state test.
 - Kernel self-tests: capability, IPC, process, shared-memory,
-  capability-transfer, device-directory/device-claim, DMA/surface, and VM
-  self-tests run on all four targets under `task-smoke`.
+  capability-transfer, device-directory/device-claim, DMA/surface,
+  device-IRQ (pending/ack + GIC enable/target on arm64), and VM self-tests run
+  under `task-smoke`; the GIC SPI register check is arm64-only.
 - Kernel stress: `make smp-sched-smoke`, `make smp-tlb-smoke`,
   `make smp-ipc-smoke` (all-target cross-core notification wakeup),
   `smp-exec-smoke`, `smp-user-smoke`, `smp-irq-tlb-smoke`,
@@ -141,6 +156,6 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 58 s (incremental), 0 warnings, 105 host tests, all four
-  kernel builds, and the full smoke/SMP matrix. The reopened M3.5 gate is closed
-  by ADR-0046.
+- `make ci`: exit 0 in 149 s, 0 warnings, 105 host tests, all four kernel
+  builds, and the full smoke/SMP matrix. The reopened M3.5 gate is closed by
+  ADR-0046.

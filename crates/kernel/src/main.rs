@@ -25,6 +25,8 @@
 mod arch;
 mod boot;
 mod console;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+mod device_irq;
 #[cfg(feature = "task-smoke")]
 mod initrd;
 mod memory;
