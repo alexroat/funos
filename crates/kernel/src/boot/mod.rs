@@ -6,7 +6,10 @@
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod acpi;
-#[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
+#[cfg(all(
+    any(target_arch = "arm", target_arch = "aarch64"),
+    not(all(target_arch = "arm", feature = "board-h3"))
+))]
 mod fdt;
 #[cfg(target_arch = "x86")]
 mod multiboot1;
@@ -15,7 +18,10 @@ mod multiboot2;
 #[cfg(target_arch = "x86_64")]
 mod pvh;
 
-use funos_abi::{Arch, BootInfo};
+#[cfg(not(all(target_arch = "arm", feature = "board-h3")))]
+use funos_abi::Arch;
+#[cfg(not(all(target_arch = "arm", feature = "board-h3")))]
+use funos_abi::BootInfo;
 
 #[cfg(target_arch = "x86_64")]
 /// Parse the x86_64 handoff. Multiboot2 is selected by the magic value in EAX
@@ -69,7 +75,10 @@ pub unsafe fn parse_x86_32(magic: u32, info_addr: u64) -> BootInfo {
     BootInfo::new(Arch::X86_32, funos_abi::BootProtocol::Unknown)
 }
 
-#[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
+#[cfg(all(
+    any(target_arch = "arm", target_arch = "aarch64"),
+    not(all(target_arch = "arm", feature = "board-h3"))
+))]
 /// Parse the ARM direct-boot handoff: a device tree pointer.
 ///
 /// # Safety

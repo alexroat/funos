@@ -1,12 +1,15 @@
-//! arm32 early boot for QEMU virt.
+//! arm32 early boot for QEMU virt and the Allwinner H3 board target.
 //!
-//! QEMU direct-boots the ELF at 0x40000000 and passes the DTB pointer in r2.
-//! The MMU and caches are off. The entry stub clears BSS, establishes a stack,
-//! and calls Rust in ARM mode.
+//! QEMU direct-boots the ELF and (on virt) passes the DTB pointer in r2. The
+//! MMU and caches are off. The entry stub clears BSS, establishes a stack, and
+//! calls Rust in ARM mode. The `board-h3` feature selects the H3 platform and a
+//! synthetic BootInfo until H3 device-tree/initrd boot is implemented.
 
 use core::arch::asm;
 
-use funos_abi::{Arch, CpuStartMethod};
+#[cfg(not(feature = "board-h3"))]
+use funos_abi::Arch;
+use funos_abi::CpuStartMethod;
 
 core::arch::global_asm!(include_str!("arm32/ap.S"));
 
@@ -45,17 +48,25 @@ _start:
 #[no_mangle]
 pub extern "C" fn funos_boot(dtb: u32) -> ! {
     super::arm_serial::serial_init();
-    // Real ARM bootloaders pass the DTB pointer in r2. QEMU's ELF direct boot
-    // does not populate that register, so fall back to the QEMU virt layout
-    // where the DTB sits at the RAM base below the kernel image.
-    let dtb = if dtb == 0 {
-        crate::platform::qemu_virt::DTB_FALLBACK
-    } else {
-        dtb as u64
+    #[cfg(feature = "board-h3")]
+    let info = {
+        let _ = dtb;
+        crate::platform::allwinner_h3::boot_info()
     };
-    // SAFETY: `dtb` is either the bootloader-supplied device tree pointer or
-    // the QEMU virt fallback; the parser validates the blob header before use.
-    let info = unsafe { crate::boot::parse_arm(dtb, Arch::Arm32) };
+    #[cfg(not(feature = "board-h3"))]
+    let info = {
+        // Real ARM bootloaders pass the DTB pointer in r2. QEMU's ELF direct
+        // boot does not populate that register, so fall back to the QEMU virt
+        // layout where the DTB sits at the RAM base below the kernel image.
+        let dtb = if dtb == 0 {
+            crate::platform::board::DTB_FALLBACK
+        } else {
+            dtb as u64
+        };
+        // SAFETY: `dtb` is either the bootloader-supplied device tree pointer
+        // or the QEMU virt fallback; the parser validates the blob header.
+        unsafe { crate::boot::parse_arm(dtb, Arch::Arm32) }
+    };
     crate::kernel_main(info)
 }
 

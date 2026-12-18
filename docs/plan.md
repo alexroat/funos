@@ -1,7 +1,7 @@
 # funos plan
 
 Status: M0, M1, M2, and the M3 objective list are implemented and verified;
-M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is complete: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, M4a.3a device directory/capabilities/MMIO, M4a.3b1 DMA/surface buffers, M4a.3b2 per-device GIC IRQ delivery, M4a.4 modern VirtIO/display service, M4a.5 virtio-input/input service, M4a.6 terminal/visual shell, and M4a.7 x86_64 user boot/virtio-pci/visual port complete; M4a accepted by ADR-0057; post-acceptance remediation: x86_64 PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift, x86_64 exec-smoke complete (ADR-0058..0061)). M4b storage is next and has not started. M3 increments:
+M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is complete: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, M4a.3a device directory/capabilities/MMIO, M4a.3b1 DMA/surface buffers, M4a.3b2 per-device GIC IRQ delivery, M4a.4 modern VirtIO/display service, M4a.5 virtio-input/input service, M4a.6 terminal/visual shell, and M4a.7 x86_64 user boot/virtio-pci/visual port complete; M4a accepted by ADR-0057; post-acceptance remediation: x86_64 PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift, x86_64 exec-smoke complete (ADR-0058..0061)); board bring-up in progress on Allwinner H3/Orange Pi PC with QEMU serial boot complete (ADR-0062). M4b storage is next and has not started. M3 increments:
 (M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, M3.1b2a thread table/run-queue split, M3.1b2b generation/stack reclaim, M3.2a native IPC/capability-space models, M3.2b kernel process/capability syscalls, M3.2c1 kernel endpoint/notification operations, M3.2c2 user-pointer IPC/arm64 smoke, M3.3a static ELF init/arm64 initrd, M3.3b1 address-space teardown, M3.3b2a initrd/process/spawn/wait, M3.3b2b exec, M3.3b3/M3.4a runtime/console service/serial shell, M3.2c3a shared-memory mappings, and M3.2c3b blocking waits complete; M3 objective list complete). M2 increments A-E are complete on
 all four targets, including user-task termination, guard-page/pointer tests,
 multi-task address-space isolation, user-mode timer preemption, local TLB
@@ -228,7 +228,10 @@ are up to date.
 ## Post-MVP / deferred tracks
 
 - **Board support (ADR-0006):** after the QEMU base, bring up board-like QEMU
-  machines (`mcimx6ul-evk`, `orangepi-pc`) and then real U-Boot/DT boards. ARMv6
+  machines (`mcimx6ul-evk`, `orangepi-pc`) and then real U-Boot/DT boards.
+  H3/Orange Pi PC QEMU serial boot is now complete (ADR-0062); H3 storage,
+  display, input, network, audio, arm32 userland and physical board are next.
+  ARMv6
   is a new target; ARMv9 remains the arm64 target with feature detection.
   Android phones/tablets and TV boxes require SoC/boot-chain support and are
   exploratory.

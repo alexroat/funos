@@ -42,6 +42,13 @@ TARGETS = {
         "protocol": "device-tree",
         "smoke_extra": ["funos: dtb address=0x40000000", "funos: mmu=wx"],
     },
+    "arm32-h3": {
+        "qemu": "qemu-system-arm",
+        "machine": ["-M", "orangepi-pc", "-cpu", "cortex-a7", "-m", "1G"],
+        "arch": "arm32",
+        "protocol": "unknown",
+        "smoke_extra": ["funos: mmu=wx"],
+    },
     "arm64": {
         "qemu": "qemu-system-aarch64",
         "machine": [
@@ -122,7 +129,9 @@ def qemu_command(
 def smoke_requirements(target):
     info = TARGETS[target]
     markers = [
-        "funos: arch={} protocol={}".format(target, info["protocol"]),
+        "funos: arch={} protocol={}".format(
+            info.get("arch", target), info["protocol"]
+        ),
         "funos: boot OK",
     ] + info["smoke_extra"]
     regexes = [

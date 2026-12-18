@@ -155,6 +155,12 @@ uses the existing scheduler/address-space/process APIs; it does not introduce a
 new lock nesting (it mirrors the arm64 exec path). Display/input/terminal/shell
 endpoints remain unchanged from M4a.6.
 
+Allwinner H3 / Orange Pi PC QEMU bring-up adds no kernel lock. The board target
+is an arm32 compile-time platform selection; the serial console is polled, the
+MMU uses the existing arm32 short-descriptor path, and the synthetic BootInfo is
+single-CPU. H3 device drivers, IRQ delivery, userland and SMP bring-up will
+introduce their own locks when they are added; no such path exists yet.
+
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
 reference from the sender's capability table into the endpoint queue; receiving
@@ -199,8 +205,10 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 178 s (full rebuild), 0 warnings, 105 host tests, all
-  four kernel builds, and the full smoke/SMP matrix including QMP
+- `make ci`: exit 0 in 169.5 s (full rebuild after H3 platform changes),
+  0 warnings, 105 host tests, four baseline kernel builds plus the arm32 H3
+  target, and the full smoke/SMP matrix including QMP
   display/input/terminal/scrollback visual tests on arm64 and x86_64 post-M4a
   remediation. The reopened M3.5 gate is closed by ADR-0046. M4a is accepted by
-  ADR-0057; post-acceptance remediation is ADR-0058..0061.
+  ADR-0057; post-acceptance remediation is ADR-0058..0061; H3 QEMU serial boot
+  is ADR-0062.

@@ -28,8 +28,8 @@ const GICC_IAR: u32 = 0x000c;
 const GICC_EOIR: u32 = 0x0010;
 const SGI_IRQ: u32 = 0;
 
-const GICD_BASE: u32 = crate::platform::qemu_virt::GICD_BASE as u32;
-const GICC_BASE: u32 = crate::platform::qemu_virt::GICC_BASE as u32;
+const GICD_BASE: u32 = crate::platform::board::GICD_BASE as u32;
+const GICC_BASE: u32 = crate::platform::board::GICC_BASE as u32;
 
 #[repr(C)]
 struct TrapFrame {

@@ -14,7 +14,10 @@ completion to legacy PIC INTx (ADR-0058), splits the DeviceDirectory/claim
 manager into a separate service (ADR-0059), adds terminal scrollback/QMP Shift
 (ADR-0060), and adds x86_64 exec-smoke (ADR-0061). A general PCI/MSI/IOAPIC
 framework, a restartable device manager, and the broader driver/service work
-remain future milestones.** The
+remain future milestones. Board bring-up has started: the arm32 Allwinner H3 /
+Orange Pi PC target boots QEMU `orangepi-pc` serial (ADR-0062), but H3
+SD/storage, display, USB/input, EMAC network, audio and physical-board drivers
+are not implemented yet.** The
 target model is ADR-0006. The APIs named below are planned interfaces, not
 current crate exports. Nothing here is copied from Linux; this is a mapping
 guide for clean-room ports from public specifications, permissively licensed

@@ -937,6 +937,23 @@ Observed markers (QEMU/TCG, one vCPU):
   history, no mouse/compositor/Unicode/multi-terminal, and some SMP/AP smokes
   remain arm64-only. M4a remains accepted (ADR-0057).
 
+## Allwinner H3 / Orange Pi PC QEMU board evidence (2026-12-18)
+
+- `make ci`: exit 0 in 169.5 s (full rebuild after H3 platform changes),
+  0 warnings, 105 host tests, four baseline kernel builds plus arm32 H3, 137
+  `funos-smoke: OK` results.
+- `h3-smoke`: QEMU 9.2.1 `-M orangepi-pc -cpu cortex-a7 -m 1G`, H3 UART0
+  serial output, `funos: boot OK`, `funos: mmu=wx`, synthetic BootInfo
+  `memory_regions=2 usable_bytes=1071644672`, `cpus=1 start=unknown`,
+  `smp online=1 boot=0`. The CI run booted in about 146 ms.
+- The H3 target uses the Allwinner UART0 at 0x01c28000, GICD 0x01c81000,
+  GICC 0x01c82000 and RAM 0x40000000..0x80000000. The first 2 MiB is reserved;
+  the kernel links at 0x40200000.
+- Limits: no H3 DTB/initrd, arm32 user-mode init/shell, SD/storage/filesystem,
+  display/framebuffer, USB/input, EMAC/network, audio, H3 SMP, or physical
+  Orange Pi PC/One validation. QEMU H3 device models are present but unused by
+  funos drivers.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

@@ -28,9 +28,9 @@ const ONE_MIB: u32 = 1 << 20;
 const L1_ENTRIES: usize = 4096;
 const L2_ENTRIES: usize = 256;
 
-const UART_BASE: u32 = crate::platform::qemu_virt::UART0_BASE as u32;
+const UART_BASE: u32 = crate::platform::board::UART0_BASE as u32;
 const UART_SECTION_BASE: u32 = UART_BASE & !(ONE_MIB - 1);
-const GIC_SECTION_BASE: u32 = (crate::platform::qemu_virt::GICD_BASE as u32) & !(ONE_MIB - 1);
+const GIC_SECTION_BASE: u32 = (crate::platform::board::GICD_BASE as u32) & !(ONE_MIB - 1);
 
 // First-level descriptors.
 const DESC_SECTION: u32 = 0b10;
@@ -173,24 +173,29 @@ fn map_usable_sections(l1: u32, info: &BootInfo) -> usize {
     mapped
 }
 
-fn map_uart_section(l1: u32) {
-    let index = (UART_SECTION_BASE >> 20) as usize;
-    if read_entry(l1, index) != 0 {
-        panic!("arm32: UART section already mapped as RAM");
+fn map_device_section(l1: u32, base: u32) {
+    let index = (base >> 20) as usize;
+    let existing = read_entry(l1, index);
+    if existing == 0 {
+        write_entry(l1, index, base | device_section_flags());
+    } else if existing != (base | device_section_flags()) {
+        panic!("arm32: device section already mapped with different attributes");
     }
-    write_entry(l1, index, UART_SECTION_BASE | device_section_flags());
+}
+
+fn map_uart_section(l1: u32) {
+    map_device_section(l1, UART_SECTION_BASE);
 }
 
 fn map_gic_section(l1: u32) {
-    let gicc_base = crate::platform::qemu_virt::GICC_BASE as u32;
+    let gicc_base = crate::platform::board::GICC_BASE as u32;
     if (gicc_base & !(ONE_MIB - 1)) != GIC_SECTION_BASE {
         panic!("arm32: GIC distributor and CPU interface are not in one section");
     }
-    let index = (GIC_SECTION_BASE >> 20) as usize;
-    if read_entry(l1, index) != 0 {
-        panic!("arm32: GIC section already mapped as RAM");
-    }
-    write_entry(l1, index, GIC_SECTION_BASE | device_section_flags());
+    // On Allwinner H3 the UART and GIC are in the same 1 MiB peripheral section;
+    // map_device_section accepts the already-mapped device section, while QEMU
+    // virt's distinct UART/GIC sections are both mapped.
+    map_device_section(l1, GIC_SECTION_BASE);
 }
 
 fn map_kernel_range(l2: u32, section_base: u32, start: u64, end: u64, flags: u32) {

@@ -115,6 +115,17 @@ the existing funos arm64 SYSCALL_EXEC semantics onto the x86_64 interrupt-frame
 and address-space APIs; no external loader or libc is used. Mouse/compositor,
 Unicode, MSI/IOAPIC, and a restartable device manager remain future work.
 
+## Allwinner H3 board references
+
+The H3 board port is written from the Allwinner H3/A31 user manuals for the
+UART0 and GIC-400 register windows (UART0 0x01c2_8000, GICD 0x01c8_1000, GICC
+0x01c8_2000) and from the QEMU 9.2.1 `orangepi-pc` machine layout (RAM
+0x4000_0000..0x8000_0000, Cortex-A7, H3 UART/GIC/CCU/SD/EMAC/USB/display/audio
+models). No Allwinner SDK, U-Boot, Linux or QEMU source code is copied into the
+kernel. The 16550 UART register sequence is standard; the 1 GiB synthetic
+BootInfo and 2 MiB boot-area reservation are project scaffolding for the first
+QEMU milestone and will be replaced by H3 device-tree/initrd discovery.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

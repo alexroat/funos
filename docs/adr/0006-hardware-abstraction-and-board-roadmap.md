@@ -61,7 +61,9 @@ be simpler, capability-safe, asynchronous, and native to funos.
    `mcimx6ul-evk` (i.MX6UL, Cortex-A7, ARMv7 32-bit) and `orangepi-pc`
    (Allwinner H3, Cortex-A7, ARMv7 32-bit). These are the first board-like
    QEMU targets after boot-info work; ARM64 board emulation can use Raspberry
-   Pi or SBSA machines.
+   Pi or SBSA machines. Follow-up: ADR-0062 boots the H3/Orange Pi PC QEMU
+   machine with serial/W^X/CPU0; H3 drivers, storage, display, input, network,
+   audio, arm32 userland and physical-board support remain in progress.
 3. **Real boards:** U-Boot/DT-based boot for i.MX6 and supported Orange Pi
    boards; UART/timer/GIC/storage/network drivers are added as user-space
    components.
