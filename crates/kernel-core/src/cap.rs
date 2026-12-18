@@ -247,6 +247,55 @@ impl<const N: usize> CapabilitySpace<N> {
     pub fn reset_bootstrap_slots(&mut self) {
         self.table.reset_bootstrap_slots();
     }
+    /// Clone every live capability into a new space, preserving slot/generation/
+    /// rights/badges and retaining each referenced object. Used by fork.
+    pub fn clone_for_fork<const O: usize>(
+        &self,
+        objects: &mut ObjectTable<O>,
+    ) -> SysResult<CapabilitySpace<N>> {
+        let mut retained = [false; N];
+        let mut slot = 1usize;
+        while slot < N {
+            let entry = &self.table.entries[slot];
+            if entry.state == SlotState::Used {
+                let id = ObjectId::from_raw(entry.object as u32);
+                if let Err(error) = objects.retain(id) {
+                    let mut release = 1usize;
+                    while release < slot {
+                        if retained[release] {
+                            let prior = &self.table.entries[release];
+                            let _ = objects.release(ObjectId::from_raw(prior.object as u32));
+                        }
+                        release += 1;
+                    }
+                    return Err(error);
+                }
+                retained[slot] = true;
+            }
+            slot += 1;
+        }
+        let mut clone = CapabilitySpace::new();
+        clone.table.entries = self.table.entries;
+        Ok(clone)
+    }
+
+    /// Replace this table with a fork clone, releasing any capabilities that
+    /// were already present on the target.
+    pub fn replace_with_clone<const O: usize>(
+        &mut self,
+        replacement: CapabilitySpace<N>,
+        objects: &mut ObjectTable<O>,
+    ) {
+        let mut slot = 1usize;
+        while slot < N {
+            let entry = &self.table.entries[slot];
+            if entry.state == SlotState::Used {
+                let _ = objects.release_report(ObjectId::from_raw(entry.object as u32));
+            }
+            slot += 1;
+        }
+        self.table.entries = replacement.table.entries;
+    }
 
     pub fn is_empty(&self) -> bool {
         self.table

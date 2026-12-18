@@ -16,5 +16,7 @@ long funos_release(long handle);
 long funos_spawn_caps(const char *name, const unsigned long *caps, unsigned long count);
 long funos_setup_argv(const char *stream, unsigned long length);
 long funos_fork(void);
+long funos_process_pid(long handle);
+long funos_getpid(void);
 
 #endif

@@ -3,6 +3,7 @@
 #include <funos.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static void print_text(const char *text) {
@@ -162,19 +163,21 @@ static int run_builtin(const char *name, const char *arguments) {
     }
     if (strcmp(name, "forktest") == 0) {
         int marker = 123;
-        long child = funos_fork();
+        pid_t self = getpid();
+        pid_t child = fork();
         if (child == 0) {
             marker = 456;
             write(1, "funos-fork: child marker=456\n", 29);
             _exit(7);
         }
-        if (child < 0) {
+        if (child < 0 || self <= 0) {
             command_error("forktest");
             return 1;
         }
-        long status = funos_wait(child);
-        funos_release(child);
-        if (marker == 123 && status == 7) {
+        int status = 0;
+        pid_t waited = waitpid(child, &status, 0);
+        if (marker == 123 && waited == child && self != child &&
+            WIFEXITED(status) && WEXITSTATUS(status) == 7) {
             write(1, "funos-fork: parent marker=123 status=7\n", 39);
             return 0;
         }

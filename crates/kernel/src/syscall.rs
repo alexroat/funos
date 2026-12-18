@@ -16,9 +16,10 @@ use funos_abi::{
     SYSCALL_DEVICE_COUNT, SYSCALL_DEVICE_INFO, SYSCALL_DEVICE_IRQ_ACK, SYSCALL_DEVICE_IRQ_WAIT,
     SYSCALL_DEVICE_MAP, SYSCALL_DMA_CREATE, SYSCALL_DMA_MAP, SYSCALL_DMA_PHYS,
     SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_RECV_CAP,
-    SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE,
-    SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE,
-    SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_WAIT,
+    SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC, SYSCALL_GETPID,
+    SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
+    SYSCALL_PROCESS_PID, SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP, SYSCALL_SPAWN,
+    SYSCALL_SPAWN_CAPS, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -394,6 +395,18 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_NOTIFICATION_WAIT => Some(notification_wait(process, args)),
         SYSCALL_SPAWN => Some(spawn(process, args)),
         SYSCALL_SPAWN_CAPS => Some(spawn_caps(process, args)),
+        SYSCALL_GETPID => match crate::process::process_id(process) {
+            Some(pid) if pid <= 0x7fff_ffff => Some(pid as isize),
+            _ => Some(Error::NotFound.as_wire()),
+        },
+        SYSCALL_PROCESS_PID => {
+            let handle = Handle::from_raw(args[0] as u32);
+            Some(match crate::process::handle_process_id(process, handle) {
+                Ok(pid) if pid <= 0x7fff_ffff => pid as isize,
+                Ok(_) => Error::Overflow.as_wire(),
+                Err(error) => error.as_wire(),
+            })
+        }
         SYSCALL_WAIT => Some(wait(process, args)),
         SYSCALL_CONSOLE_READ => Some(console_read()),
         SYSCALL_EXEC => Some(Error::NotSupported.as_wire()),
@@ -429,6 +442,8 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_NOTIFICATION_WAIT
         | SYSCALL_SPAWN
         | SYSCALL_SPAWN_CAPS
+        | SYSCALL_GETPID
+        | SYSCALL_PROCESS_PID
         | SYSCALL_WAIT
         | SYSCALL_CONSOLE_READ
         | SYSCALL_EXEC

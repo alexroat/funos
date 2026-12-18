@@ -26,6 +26,9 @@ pub const SYSCALL_SPAWN_CAPS: u32 = 0x29;
 /// Clone the current user address space/context; parent gets a process handle,
 /// child returns 0. Arm64 bring-up; no POSIX PID policy in the kernel.
 pub const SYSCALL_FORK: u32 = 0x2a;
+/// Return the calling process's native id, or resolve a process handle to one.
+pub const SYSCALL_GETPID: u32 = 0x2b;
+pub const SYSCALL_PROCESS_PID: u32 = 0x2c;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -70,6 +73,8 @@ mod tests {
             SYSCALL_SPAWN,
             SYSCALL_SPAWN_CAPS,
             SYSCALL_FORK,
+            SYSCALL_GETPID,
+            SYSCALL_PROCESS_PID,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

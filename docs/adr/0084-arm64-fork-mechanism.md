@@ -1,6 +1,9 @@
 # ADR-0084: arm64 fork mechanism and capability inheritance
 
 - Status: Implemented native mechanism (2026-12-18); not a POSIX process server
+- Note: ADR-0086 adds native PIDs and full capability-table inheritance and
+  layers POSIX `fork`/`waitpid`/`getpid` wrappers over this mechanism. It still
+  does not make this a POSIX process server.
 - Date: 2026-12-18
 - Related: ADR-0011, ADR-0013, ADR-0075, ADR-0080, ADR-0083
 

@@ -5,6 +5,7 @@
 #include <stddef.h>
 typedef long ssize_t;
 typedef long off_t;
+typedef int pid_t;
 
 #define STDIN_FILENO 0
 #define STDOUT_FILENO 1
@@ -13,6 +14,8 @@ typedef long off_t;
 ssize_t read(int fd, void *buffer, size_t count);
 ssize_t write(int fd, const void *buffer, size_t count);
 int close(int fd);
+pid_t fork(void);
+pid_t getpid(void);
 int chdir(const char *path);
 char *getcwd(char *buffer, size_t size);
 int unlink(const char *path);

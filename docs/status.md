@@ -8,11 +8,12 @@ open/read/write/close descriptors, a first source-level C toolchain
 personality/VFS service mediating fds and console input, and per-process
 cwd/chdir plus mkdir/unlink/rmdir, a minimal C POSIX shell with builtins
 and directory listing, native `spawn_caps` with a fifth argv capability and
-C `main(argc, argv)`, and an arm64 native fork mechanism with bootstrap-capability
-inheritance and a multicall utility image `u` with external shell dispatch are
-implemented (ADR-0076 through ADR-0085); a multi-process POSIX personality,
-POSIX PIDs/exec/signals, full libc and a POSIX.1 shell are **not** implemented
-or claimed yet.
+C `main(argc, argv)`, an arm64 native fork mechanism, a multicall utility image
+`u` with external shell dispatch, native process IDs, full capability-table
+inheritance, and C `fork`/`getpid`/`waitpid` with 1:1 native-PID mapping are
+implemented (ADR-0076 through ADR-0086); a multi-client POSIX process server,
+exec with argv, signals, per-process fd/cwd/stdio, CoW fork, full libc and a
+POSIX.1 shell are **not** implemented or claimed yet.
 H618 physical validation is deferred until the user tests the prepared images.
 
 As of 2026-12-18. This is the authoritative list of what has been built and
@@ -1410,7 +1411,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 69.43 s (incremental; full rebuild after the fork kernel change was 210.27 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 67.23 s (incremental; full rebuild after the PID/capability kernel change was 205.14 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1677,6 +1678,7 @@ boundary
 - 2026-12-18: H618 early-boot scaffold: board-h618 platform, UART/GIC/SMC PSCI/EL2 drop, DTB fallback, raw image, 1/2/4 GiB DTBs, U-Boot boot script and `h618-check`. `make ci` passed in 175.1 s (full) with 105 host tests, 0 warnings, 143 smokes and H618 artifact check. No physical H618 boot. See ADR-0070.
 - 2026-12-18: H618 firmware build: optional script builds mainline U-Boot 2027.01-rc4/SPL and ATF v2.16.0 with host clang/lld, producing a 931,409-byte U-Boot+SPL+BL31 image and boot.scr. Verified build, not flashed. `make ci` passed in 54.5 s incremental with 0 warnings, 143 smokes and h618-check. See ADR-0071.
 - 2026-12-18: H618 SD image: 64 MiB raw image with MBR, U-Boot at 8 KiB and FAT16 partition containing FUNOS.BIN, three DTBs and BOOT.SCR. Build/mount-checked on macOS; not written to a real SD or booted. See ADR-0072. `make ci` passed in 54.5 s with 0 warnings, 143 smokes and h618-check.
+- 2026-12-18: native PIDs/full capability inheritance: native pid syscalls, full cap-table clone on fork, C fork/getpid/waitpid with 1:1 PID mapping; full rebuild CI 205.14 s, incremental 67.23 s, 149 smokes, 0 warnings. See ADR-0086.
 - 2026-12-18: multicall utilities: `u` image (echo/pwd/ls/cat/mkdir/rmdir/rm/echoargs/true/false), C shell external command dispatch with argv; initrd 248,592 bytes. `make ci` passed in 69.43 s, 149 smokes, 0 warnings. See ADR-0085.
 - 2026-12-18: arm64 native fork: address-space clone, trap-frame clone, bootstrap-cap inheritance, C funos_fork and shell forktest; full CI 210.27 s, incremental 73.01 s, 149 smokes, 0 warnings. See ADR-0084.
 - 2026-12-18: spawn_caps/argv: fifth bootstrap cap and argv endpoint, C runtime main(argc,argv), shell run <image> [args...], echoargs, compact/stripped C ELFs. Full rebuild CI 209.48 s, 149 smokes, 0 warnings. See ADR-0083.

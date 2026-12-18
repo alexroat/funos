@@ -19,7 +19,8 @@
 //! never calls back into process/capability/object locks.
 
 #[cfg(feature = "smp-ipc-smoke")]
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::AtomicUsize;
+use core::sync::atomic::{AtomicU32, Ordering};
 use funos_abi::{
     Badge, BootInfo, DeviceDescription, DeviceInfo, Error, Handle, Message, Rights, SysResult,
     DMA_FLAG_SURFACE, MAX_DEVICES, USER_DMA_PAGES_MAX, USER_SURFACE_PAGES_MAX,
@@ -190,6 +191,7 @@ fn maybe_release_dma_record(record: &mut DmaBufferRecord) {
 
 struct ProcessMeta {
     active: bool,
+    pid: u32,
     state: ProcessState,
     exit_code: u32,
     process_object: Option<ObjectId>,
@@ -203,6 +205,7 @@ impl ProcessMeta {
     const fn new() -> ProcessMeta {
         ProcessMeta {
             active: false,
+            pid: 0,
             state: ProcessState::Running,
             exit_code: 0,
             process_object: None,
@@ -293,6 +296,7 @@ impl ObjectState {
 }
 
 static PROCESSES: IrqLock<Option<ProcessMetaTable>> = IrqLock::new(None);
+static NEXT_PID: AtomicU32 = AtomicU32::new(1);
 static CAPS: [IrqLock<CapabilitySpace<CAPS_PER_PROCESS>>; MAX_PROCESSES] = [
     IrqLock::new(CapabilitySpace::new()),
     IrqLock::new(CapabilitySpace::new()),
@@ -393,6 +397,44 @@ fn cleanup_object_locked(state: &mut ObjectState, info: ObjectInfo) -> Option<us
     }
 }
 
+pub fn process_id(process: usize) -> Option<u32> {
+    let processes = PROCESSES.lock();
+    let table = processes.as_ref()?;
+    let meta = table.slots.get(process)?;
+    if meta.active {
+        Some(meta.pid)
+    } else {
+        None
+    }
+}
+
+pub fn current_process_id() -> Option<u32> {
+    let process = crate::sched::current_process()?;
+    process_id(process)
+}
+
+/// Resolve a process capability handle to the native process id. The kernel
+/// does not attach POSIX semantics to this id; a user-space personality may
+/// choose an identity mapping.
+pub fn handle_process_id(process: usize, handle: Handle) -> SysResult<u32> {
+    let child = {
+        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let mut objects = OBJECTS.lock();
+        let state = objects.as_mut().ok_or(Error::Internal)?;
+        let capability = caps.lookup(handle, Rights::EMPTY)?;
+        let info = state.objects.lookup(capability.object())?;
+        if info.kind() != ObjectKind::Process {
+            return Err(Error::InvalidArgument);
+        }
+        info.object()
+    };
+    if child >= MAX_PROCESSES {
+        return Err(Error::Internal);
+    }
+    process_id(child).ok_or(Error::NotFound)
+}
+
 pub fn create_process() -> Option<usize> {
     let mut processes = PROCESSES.lock();
     let table = processes.as_mut()?;
@@ -401,6 +443,10 @@ pub fn create_process() -> Option<usize> {
         if !table.slots[index].active {
             let meta = &mut table.slots[index];
             meta.active = true;
+            meta.pid = NEXT_PID.fetch_add(1, Ordering::Relaxed);
+            if meta.pid == 0 {
+                meta.pid = NEXT_PID.fetch_add(1, Ordering::Relaxed);
+            }
             meta.state = ProcessState::Running;
             meta.exit_code = 0;
             meta.process_object = None;
@@ -1660,21 +1706,20 @@ pub fn load_named_image(name: &[u8]) -> SysResult<(usize, u64)> {
 }
 
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
-fn inherit_fork_bootstrap_caps(parent: usize, child: usize) -> SysResult<()> {
-    let mut handles = [None; 8];
-    {
+fn clone_fork_capabilities(parent: usize, child: usize) -> SysResult<()> {
+    let clone = {
         let caps_lock = CAPS.get(parent).ok_or(Error::NotFound)?;
         let caps = caps_lock.lock();
-        let mut slot = 1u32;
-        while slot <= 8 {
-            let handle = Handle::from_raw(0x8000 | slot);
-            if caps.lookup(handle, Rights::EMPTY).is_ok() {
-                handles[(slot - 1) as usize] = Some(handle);
-            }
-            slot += 1;
-        }
-    }
-    install_initial_caps(parent, child, handles)
+        let mut objects = OBJECTS.lock();
+        let state = objects.as_mut().ok_or(Error::Internal)?;
+        caps.clone_for_fork(&mut state.objects)?
+    };
+    let caps_lock = CAPS.get(child).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    caps.replace_with_clone(clone, &mut state.objects);
+    Ok(())
 }
 
 /// Fork a user process on arm64: clone its address space, inherit the fixed
@@ -1684,7 +1729,7 @@ fn inherit_fork_bootstrap_caps(parent: usize, child: usize) -> SysResult<()> {
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub fn fork_child(parent: usize, address_space: usize, frame: usize) -> SysResult<Handle> {
     let child = create_process().ok_or(Error::OutOfMemory)?;
-    if let Err(error) = inherit_fork_bootstrap_caps(parent, child) {
+    if let Err(error) = clone_fork_capabilities(parent, child) {
         destroy_process(child);
         crate::arch::destroy_user_address_space(address_space);
         return Err(error);

@@ -17,6 +17,7 @@
 #include <funos.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 struct message {
@@ -430,6 +431,103 @@ long funos_release(long handle) {
 
 long funos_fork(void) {
     return syscall3(0x2a, 0, 0, 0);
+}
+
+long funos_process_pid(long handle) {
+    return syscall3(0x2c, (unsigned long)handle, 0, 0);
+}
+
+long funos_getpid(void) {
+    return syscall3(0x2b, 0, 0, 0);
+}
+
+#define MAX_CHILDREN 16
+struct child_slot {
+    int used;
+    pid_t pid;
+    long handle;
+};
+static struct child_slot child_slots[MAX_CHILDREN];
+
+static void clear_children(void) {
+    for (int i = 0; i < MAX_CHILDREN; i++) {
+        child_slots[i].used = 0;
+        child_slots[i].pid = 0;
+        child_slots[i].handle = 0;
+    }
+}
+
+static int record_child(pid_t pid, long handle) {
+    for (int i = 0; i < MAX_CHILDREN; i++) {
+        if (!child_slots[i].used) {
+            child_slots[i].used = 1;
+            child_slots[i].pid = pid;
+            child_slots[i].handle = handle;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static long wait_child(long handle, int blocking) {
+    for (;;) {
+        long result = syscall3(0x16, (unsigned long)handle, (unsigned long)blocking, 0);
+        if (result == -8 && blocking) {
+            continue;
+        }
+        return result;
+    }
+}
+
+pid_t fork(void) {
+    long result = funos_fork();
+    if (result == 0) {
+        clear_children();
+        return 0;
+    }
+    if (result < 0) {
+        return -1;
+    }
+    long pid = funos_process_pid(result);
+    if (pid <= 0 || record_child((pid_t)pid, result) != 0) {
+        funos_release(result);
+        return -1;
+    }
+    return (pid_t)pid;
+}
+
+pid_t getpid(void) {
+    long pid = funos_getpid();
+    return pid > 0 ? (pid_t)pid : -1;
+}
+
+pid_t waitpid(pid_t pid, int *status, int options) {
+    int slot = -1;
+    for (int i = 0; i < MAX_CHILDREN; i++) {
+        if (child_slots[i].used && (pid == -1 || child_slots[i].pid == pid)) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return -1;
+    }
+    int blocking = (options & WNOHANG) == 0;
+    long code = wait_child(child_slots[slot].handle, blocking);
+    if (code == -8) {
+        return 0;
+    }
+    if (code < 0) {
+        return -1;
+    }
+    pid_t result = child_slots[slot].pid;
+    long handle = child_slots[slot].handle;
+    child_slots[slot].used = 0;
+    funos_release(handle);
+    if (status != 0) {
+        *status = (int)((code & 0xff) << 8);
+    }
+    return result;
 }
 
 static unsigned char argument_storage[384];

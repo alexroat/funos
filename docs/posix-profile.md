@@ -56,9 +56,11 @@ multicall utility image `u` (`echo`, `pwd`, `ls`, `cat`, `mkdir`, `rmdir`, `rm`,
 as external processes with argv. A fifth
 bootstrap capability now carries argv for C images launched by the C shell
 (`run <image> [args...]`), with `main(argc, argv)` and an `echoargs` example
-(ADR-0083). An arm64 native fork mechanism with bootstrap-capability
-inheritance and a C `funos_fork()` wrapper exists (ADR-0084); it returns a
-native process handle, not a PID, and shares the active POSIX service state.
+(ADR-0083). An arm64 fork mechanism now has native process IDs and full capability-table
+inheritance; libc exposes `fork()`, `getpid()` and `waitpid()` with a 1:1
+POSIX-PID/native-PID mapping and a local child table (ADR-0084, ADR-0086). This
+is not yet a multi-client process server; fork is full-copy and the POSIX
+service fd/cwd state remains shared.
 Standalone utilities beyond that, pipes/redirection/scripts, multi-process
 fd/cwd/stdio ownership, POSIX fork/exec/wait/signals, stat/fstat, permissions,
 the wider libc and the declared conformance subset remain to be built. The working status matrix is

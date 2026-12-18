@@ -648,3 +648,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0083: `spawn_caps`, fifth bootstrap capability and C argv.
 - ADR-0084: arm64 fork mechanism and bootstrap-capability inheritance.
 - ADR-0085: multicall base utilities and external shell commands.
+- ADR-0086: native PIDs, full capability inheritance, POSIX fork/waitpid/getpid.
