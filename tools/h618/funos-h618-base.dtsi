@@ -65,7 +65,4 @@
 		status = "okay";
 	};
 
-	chosen {
-		bootargs = "console=ttyS0,115200";
-	};
 };

@@ -260,7 +260,9 @@ build-checked but not physically booted (ADR-0070). Mainline U-Boot 2027.01-rc4,
 SPL and ATF v2.16.0 are built by an optional host-clang firmware script into
 `out/h618/firmware`; they are not flashed (ADR-0071). A Python-generated
 64 MiB SD image places U-Boot at 8 KiB and a FAT16 payload at 1 MiB
-(ADR-0072). M4b.2 is complete on arm64 virt: init hands
+(ADR-0072). A serial-initrd variant boots the init-smoke kernel with a 256 KiB
+initrd and falls back to the serial console/shell when no GPU/input is present
+(ADR-0073). M4b.2 is complete on arm64 virt: init hands
 the block Device to a block service, the block service serves sector I/O over
 separate request/reply endpoints, and a separate filesystem service mounts a
 persistent FUNOFS v1 format; the graphical terminal shell gets output, input,
@@ -626,3 +628,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0070: H618 early-boot platform, DTB and U-Boot handoff.
 - ADR-0071: H618 U-Boot/SPL/ATF firmware build with host clang.
 - ADR-0072: H618 SD image and FAT16 layout.
+- ADR-0073: H618 serial-initrd boot variant.

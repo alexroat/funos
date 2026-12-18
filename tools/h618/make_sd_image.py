@@ -166,6 +166,7 @@ def main():
     parser.add_argument("--kernel", required=True)
     parser.add_argument("--dtb-dir", required=True)
     parser.add_argument("--bootscr", required=True)
+    parser.add_argument("--initrd", default=None)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
@@ -177,6 +178,8 @@ def main():
         (b"FUNOS4G DTB", (Path(args.dtb_dir) / "funos-h618-4g.dtb").read_bytes()),
         (b"BOOT    SCR", Path(args.bootscr).read_bytes()),
     ]
+    if args.initrd is not None:
+        files.append((b"INITRD  BIN", Path(args.initrd).read_bytes()))
     if len(uboot) > PART_START * SECTOR - 8192:
         raise SystemExit("U-Boot overlaps the FAT partition")
     bytes_total = IMAGE_MIB * 1024 * 1024

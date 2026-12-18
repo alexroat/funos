@@ -1049,7 +1049,7 @@ Observed markers (QEMU/TCG, one vCPU):
   minimal 1g/2g/4g DTBs (four CPUs, SMC, correct memory) and the U-Boot `go`
   script. The board's existing U-Boot/SPL/ATF is used; mainline firmware build
   and flashing are still pending.
-- Final `make ci`: exit 0 in 54.5 s (incremental; full rebuild after shared
+- Final `make ci`: exit 0 in 48.6 s (incremental; full rebuild after shared
   kernel/H618 changes was 175.1 s), 0 warnings, 105 host tests, 143 smoke OK
   results, H618 artifact check ok.
 - Limits: no H618 physical boot, no storage/HDMI/USB/Ethernet/audio drivers,
