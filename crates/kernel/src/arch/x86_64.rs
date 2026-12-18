@@ -13,6 +13,7 @@ use crate::boot;
 
 mod apic;
 pub(crate) mod mmu;
+mod pci;
 
 core::arch::global_asm!(include_str!("x86_64/ap.S"));
 #[cfg(feature = "sched-smoke")]
@@ -210,7 +211,8 @@ pub extern "C" fn funos_boot(magic: u32, info: u32) -> ! {
     super::x86_serial::serial_init();
     // SAFETY: the Multiboot2/PVH boot contract guarantees `info` points to the
     // boot structure described by `magic` (or by the PVH start magic).
-    let boot_info = unsafe { boot::parse_x86_64(magic, info as u64) };
+    let mut boot_info = unsafe { boot::parse_x86_64(magic, info as u64) };
+    pci::discover(&mut boot_info);
     crate::kernel_main(boot_info)
 }
 
@@ -400,6 +402,16 @@ pub fn run_task_stress_smoke() {
 #[cfg(feature = "task-smoke")]
 pub fn vm_teardown_self_test() -> bool {
     user::vm_teardown_self_test()
+}
+
+#[cfg(feature = "task-smoke")]
+pub fn load_user_image(bytes: &[u8]) -> Option<(usize, u64)> {
+    user::load_user_image(bytes)
+}
+
+#[cfg(feature = "init-smoke")]
+pub fn run_init_smoke() -> ! {
+    user::run_init_smoke();
 }
 
 #[cfg(feature = "task-smoke")]

@@ -233,7 +233,7 @@ multi-initiator TLB hardening. M3.5h has split the global scheduler lock into
 `KERNEL` lock and introduced `PROCESSES`, per-process `CAPS`, and `OBJECTS`
 locks (ADR-0044). M3.5j fixed the GICv2 IAR source-CPUID handling and added
 multi-initiator TLB stress (ADR-0045). ADR-0046 closes the reopened gate GREEN.
-M4a is in progress: M4a.1 retains QEMU's real arm64 DTB and records the 32
+M4a is complete and accepted (ADR-0057): M4a.1 retains QEMU's real arm64 DTB and records the 32
 virtio-mmio transports in `BootInfo` (ADR-0047); M4a.2 adds endpoint capability
 transport (ADR-0048); M4a.3a adds device capabilities and arm64 MMIO mapping
 (ADR-0050); M4a.3b1 adds DMA/surface buffers (ADR-0051); M4a.3b2 adds
@@ -243,7 +243,10 @@ M4a.5 adds a virtio-input keyboard service with raw event delivery (ADR-0054).
 M4a.6 adds a terminal service and visual shell: display shares a surface
 capability and a private damage endpoint, terminal owns glyph rendering and
 key-to-text mapping, and the shell only receives send-only terminal handles
-(ADR-0055).
+(ADR-0055). M4a.7 adds the x86_64 user boot path, PCI discovery, a modern
+virtio-pci transport and the same visual services on x86_64; completion is
+polled because no general PCI/MSI framework exists yet (ADR-0056). M4a is
+accepted by ADR-0057.
 
 ## Multicore model
 
@@ -558,3 +561,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0053: M4a.4 modern virtio-mmio transport, virtio-gpu 2D and display service.
 - ADR-0054: M4a.5 virtio-input keyboard service and QMP key injection.
 - ADR-0055: M4a.6 terminal service, surface/damage handoff and visual shell.
+- ADR-0056: M4a.7 x86_64 user boot and virtio-pci visual port.
+- ADR-0057: M4a acceptance review (accepted; M4b not started).

@@ -170,6 +170,7 @@ impl BootModule {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceKind {
     VirtioMmio,
+    VirtioPci,
     Unknown,
 }
 
@@ -177,7 +178,16 @@ impl DeviceKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             DeviceKind::VirtioMmio => "virtio_mmio",
+            DeviceKind::VirtioPci => "virtio_pci",
             DeviceKind::Unknown => "unknown",
+        }
+    }
+
+    pub const fn as_u32(self) -> u32 {
+        match self {
+            DeviceKind::VirtioMmio => 1,
+            DeviceKind::VirtioPci => 2,
+            DeviceKind::Unknown => 0,
         }
     }
 }
@@ -187,9 +197,26 @@ impl DeviceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceInfo {
     pub kind: DeviceKind,
+    /// For virtio-pci this is the allocated modern BAR base; user space maps
+    /// `mmio_len` bytes at the per-device window slot.
     pub mmio_base: u64,
     pub mmio_len: u64,
     pub irq: u32,
+    /// VirtIO device id (16 GPU, 18 input). Arm virtio-mmio discovery leaves
+    /// this zero because the user device manager reads the MMIO register; the
+    /// x86_64 PCI scan fills it from the PCI device id.
+    pub device_id: u32,
+    pub pci_bus: u8,
+    pub pci_device: u8,
+    pub pci_function: u8,
+    pub pci_bar: u8,
+    /// Modern virtio-pci capability offsets within the mapped BAR and the
+    /// notify multiplier from the notify capability.
+    pub common_offset: u32,
+    pub isr_offset: u32,
+    pub device_offset: u32,
+    pub notify_offset: u32,
+    pub notify_multiplier: u32,
 }
 
 impl DeviceInfo {
@@ -198,6 +225,16 @@ impl DeviceInfo {
         mmio_base: 0,
         mmio_len: 0,
         irq: 0,
+        device_id: 0,
+        pci_bus: 0,
+        pci_device: 0,
+        pci_function: 0,
+        pci_bar: 0,
+        common_offset: 0,
+        isr_offset: 0,
+        device_offset: 0,
+        notify_offset: 0,
+        notify_multiplier: 0,
     };
 
     pub const fn new(kind: DeviceKind, mmio_base: u64, mmio_len: u64, irq: u32) -> DeviceInfo {
@@ -206,9 +243,66 @@ impl DeviceInfo {
             mmio_base,
             mmio_len,
             irq,
+            device_id: 0,
+            pci_bus: 0,
+            pci_device: 0,
+            pci_function: 0,
+            pci_bar: 0,
+            common_offset: 0,
+            isr_offset: 0,
+            device_offset: 0,
+            notify_offset: 0,
+            notify_multiplier: 0,
+        }
+    }
+
+    pub fn description(&self) -> DeviceDescription {
+        DeviceDescription {
+            kind: self.kind.as_u32(),
+            device_id: self.device_id,
+            mmio_base: self.mmio_base,
+            mmio_len: self.mmio_len,
+            irq: self.irq,
+            pci_bus: self.pci_bus,
+            pci_device: self.pci_device,
+            pci_function: self.pci_function,
+            pci_bar: self.pci_bar,
+            common_offset: self.common_offset,
+            isr_offset: self.isr_offset,
+            device_offset: self.device_offset,
+            notify_offset: self.notify_offset,
+            notify_multiplier: self.notify_multiplier,
+            reserved: 0,
         }
     }
 }
+
+/// Stable C-layout description returned to a user-space device owner through
+/// the DeviceInfo syscall. Kernel-internal DeviceInfo uses a Rust enum and is
+/// not directly copied across the ABI.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceDescription {
+    pub kind: u32,
+    pub device_id: u32,
+    pub mmio_base: u64,
+    pub mmio_len: u64,
+    pub irq: u32,
+    pub pci_bus: u8,
+    pub pci_device: u8,
+    pub pci_function: u8,
+    pub pci_bar: u8,
+    pub common_offset: u32,
+    pub isr_offset: u32,
+    pub device_offset: u32,
+    pub notify_offset: u32,
+    pub notify_multiplier: u32,
+    pub reserved: u32,
+}
+
+pub const DEVICE_KIND_UNKNOWN: u32 = 0;
+pub const DEVICE_KIND_VIRTIO_MMIO: u32 = 1;
+pub const DEVICE_KIND_VIRTIO_PCI: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DtbInfo {

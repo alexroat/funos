@@ -220,10 +220,30 @@ fn kernel_main(info: BootInfo) -> ! {
     #[cfg(all(
         feature = "init-smoke",
         not(feature = "panic-smoke"),
-        not(target_arch = "aarch64")
+        target_arch = "x86_64"
     ))]
     {
-        console::print(format_args!("funos: init-smoke is arm64-only\n"));
+        match info.modules().first() {
+            Some(module) => {
+                if !crate::initrd::init(module.start, module.len) {
+                    panic!("init-smoke: invalid initrd archive");
+                }
+                crate::arch::run_init_smoke()
+            }
+            None => {
+                console::print(format_args!("funos: initrd module missing\n"));
+                panic!("init-smoke requires an initrd boot module");
+            }
+        }
+    }
+
+    #[cfg(all(
+        feature = "init-smoke",
+        not(feature = "panic-smoke"),
+        not(any(target_arch = "aarch64", target_arch = "x86_64"))
+    ))]
+    {
+        console::print(format_args!("funos: init-smoke is arm64/x86_64-only\n"));
         arch::halt_forever()
     }
 

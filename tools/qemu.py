@@ -83,14 +83,20 @@ def qemu_command(
     if smp and smp > 1:
         extra += ["-smp", str(smp)]
     if visual or gpu_only:
-        if target != "arm64":
-            raise ValueError("--visual/--gpu-only are currently supported for arm64 only")
-        extra += [
-            "-device",
-            "virtio-gpu-device,xres=640,yres=480",
-        ]
+        if target == "arm64":
+            gpu_device = "virtio-gpu-device,xres=640,yres=480"
+            keyboard_device = "virtio-keyboard-device"
+        elif target == "x86_64":
+            gpu_device = "virtio-gpu-pci,xres=640,yres=480"
+            keyboard_device = "virtio-keyboard-pci"
+            # The default PC VGA would otherwise be the first QMP screendump
+            # console (720x400 text mode); make the virtio-gpu scanout primary.
+            extra += ["-vga", "none"]
+        else:
+            raise ValueError("--visual/--gpu-only are supported for arm64 and x86_64 only")
+        extra += ["-device", gpu_device]
         if visual:
-            extra += ["-device", "virtio-keyboard-device"]
+            extra += ["-device", keyboard_device]
     if qmp_socket:
         extra += ["-qmp", "unix:{},server=on,wait=off".format(qmp_socket)]
     if initrd:
@@ -649,8 +655,8 @@ def main():
 
     if args.visual and args.gpu_only:
         parser.error("--visual and --gpu-only are mutually exclusive")
-    if args.gpu_only and args.target != "arm64":
-        parser.error("--gpu-only is currently supported for arm64 only")
+    if args.gpu_only and args.target not in ("arm64", "x86_64"):
+        parser.error("--gpu-only is currently supported for arm64 and x86_64 only")
 
     if args.interactive:
         if args.initrd:

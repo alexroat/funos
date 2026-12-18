@@ -113,8 +113,10 @@ service, not a kernel driver.
 
 ## Limits
 
-- arm64 modern virtio-mmio first; x86_64 virtio-pci remains M4a.7. No general
-  PCI/MSI/IOAPIC interrupt framework exists yet.
+- arm64 modern virtio-mmio first; x86_64 virtio-pci remains M4a.7 at the time
+  of this ADR. Follow-up: M4a.7 ported this same terminal/visual stack to
+  x86_64 with a polling virtio-pci transport (ADR-0056) and M4a was accepted
+  (ADR-0057). No general PCI/MSI/IOAPIC interrupt framework exists yet.
 - One full-screen 640x480 surface and one terminal; one keyboard/seat; EV_KEY
   only. No mouse, resize, multiprocess terminal sessions, or compositor.
 - The terminal renders ASCII glyphs with a cursor and screen-height scrolling.

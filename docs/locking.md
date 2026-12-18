@@ -134,6 +134,17 @@ input/terminal/shell endpoint graph uses the existing blocking send/recv and
 capability-transfer paths; the only device path remains the display's GPU
 Device and the input's keyboard Device.
 
+M4a.7 (x86_64 user boot/virtio-pci) adds no kernel lock. The PCI scan runs in
+the boot path before ObjectState/process initialization and only reads/writes
+PCI configuration space; it populates the existing BootInfo device table. The
+DeviceDescription syscall takes the existing CAPS -> OBJECTS order. x86_64
+device mappings use the existing fixed device window with an 8-page stride and
+PCD|PWT page attributes; ordinary user-copy validation rejects the device
+window. The x86_64 services poll their virtqueues; the Device IRQ wait/ack path
+is validated but there is no x86_64 interrupt source, so no IRQ-context lock
+path is added. Display/input/terminal/shell endpoints are unchanged from
+M4a.6.
+
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
 reference from the sender's capability table into the endpoint queue; receiving
@@ -178,6 +189,7 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 33 s (incremental), 0 warnings, 105 host tests, all four
+- `make ci`: exit 0 in 56 s (incremental), 0 warnings, 105 host tests, all four
   kernel builds, and the full smoke/SMP matrix including QMP display/input/
-  terminal visual tests. The reopened M3.5 gate is closed by ADR-0046.
+  terminal visual tests on arm64 and x86_64. The reopened M3.5 gate is closed
+  by ADR-0046. M4a is accepted by ADR-0057.

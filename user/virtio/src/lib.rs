@@ -60,10 +60,19 @@ pub enum Error {
 
 pub type Result<T> = core::result::Result<T, Error>;
 
-fn dsb() {
+#[cfg(target_arch = "aarch64")]
+fn fence() {
     // SAFETY: ordering normal-memory ring updates against device MMIO access.
     unsafe {
         core::arch::asm!("dsb sy", options(nostack, preserves_flags));
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn fence() {
+    // SAFETY: serialising normal-memory ring updates against device MMIO access.
+    unsafe {
+        core::arch::asm!("mfence", options(nostack, preserves_flags));
     }
 }
 
@@ -195,7 +204,7 @@ impl Mmio {
     }
 
     pub fn notify(&self, queue_index: u32) {
-        dsb();
+        fence();
         self.write32(REG_QUEUE_NOTIFY, queue_index);
     }
 
@@ -213,6 +222,273 @@ impl Mmio {
 
     pub fn config_write32(&self, offset: u64, value: u32) {
         self.write32(REG_CONFIG + offset, value);
+    }
+}
+
+const PCI_COMMON_DEVICE_FEATURE_SELECT: u64 = 0;
+const PCI_COMMON_DEVICE_FEATURE: u64 = 4;
+const PCI_COMMON_GUEST_FEATURE_SELECT: u64 = 8;
+const PCI_COMMON_GUEST_FEATURE: u64 = 12;
+const PCI_COMMON_MSIX_CONFIG: u64 = 16;
+const PCI_COMMON_DEVICE_STATUS: u64 = 20;
+const PCI_COMMON_QUEUE_SELECT: u64 = 22;
+const PCI_COMMON_QUEUE_SIZE: u64 = 24;
+const PCI_COMMON_QUEUE_MSIX_VECTOR: u64 = 26;
+const PCI_COMMON_QUEUE_ENABLE: u64 = 28;
+const PCI_COMMON_QUEUE_NOTIFY_OFF: u64 = 30;
+const PCI_COMMON_QUEUE_DESC_LO: u64 = 32;
+const PCI_COMMON_QUEUE_DESC_HI: u64 = 36;
+const PCI_COMMON_QUEUE_AVAIL_LO: u64 = 40;
+const PCI_COMMON_QUEUE_AVAIL_HI: u64 = 44;
+const PCI_COMMON_QUEUE_USED_LO: u64 = 48;
+const PCI_COMMON_QUEUE_USED_HI: u64 = 52;
+
+/// Configuration derived from the kernel DeviceDescription for a virtio-pci
+/// modern BAR. Passing this by reference keeps the transport constructor small.
+#[derive(Clone, Copy)]
+pub struct PciConfig {
+    pub base: u64,
+    pub device_id: u32,
+    pub common_offset: u64,
+    pub isr_offset: u64,
+    pub device_offset: u64,
+    pub notify_offset: u64,
+    pub notify_multiplier: u64,
+}
+
+/// Modern virtio-pci transport (BAR regions mapped by the kernel). Completion
+/// is polled by the caller because this first x86_64 slice has no PCI/MSI
+/// interrupt route.
+pub struct Pci {
+    common_base: u64,
+    isr_base: u64,
+    device_base: u64,
+    notify_base: u64,
+    notify_multiplier: u64,
+}
+
+impl Pci {
+    #[inline(never)]
+    pub fn from_config(config: &PciConfig) -> Pci {
+        Pci {
+            common_base: config.base.wrapping_add(config.common_offset),
+            isr_base: config.base.wrapping_add(config.isr_offset),
+            device_base: config.base.wrapping_add(config.device_offset),
+            notify_base: config.base.wrapping_add(config.notify_offset),
+            notify_multiplier: config.notify_multiplier,
+        }
+    }
+
+    fn read8(&self, offset: u64) -> u8 {
+        // SAFETY: the modern BAR was mapped uncached for this Device capability.
+        unsafe { ((self.common_base.wrapping_add(offset)) as *const u8).read_volatile() }
+    }
+
+    fn read16(&self, offset: u64) -> u16 {
+        // SAFETY: same mapped-BAR contract as read8.
+        unsafe { ((self.common_base.wrapping_add(offset)) as *const u16).read_volatile() }
+    }
+
+    fn read32(&self, offset: u64) -> u32 {
+        // SAFETY: same mapped-BAR contract as read8.
+        unsafe { ((self.common_base.wrapping_add(offset)) as *const u32).read_volatile() }
+    }
+
+    fn write8(&self, offset: u64, value: u8) {
+        // SAFETY: same mapped-BAR contract as read8.
+        unsafe { ((self.common_base.wrapping_add(offset)) as *mut u8).write_volatile(value) }
+    }
+
+    fn write16(&self, offset: u64, value: u16) {
+        // SAFETY: same mapped-BAR contract as read8.
+        unsafe { ((self.common_base.wrapping_add(offset)) as *mut u16).write_volatile(value) }
+    }
+
+    fn write32(&self, offset: u64, value: u32) {
+        // SAFETY: same mapped-BAR contract as read8.
+        unsafe { ((self.common_base.wrapping_add(offset)) as *mut u32).write_volatile(value) }
+    }
+
+    fn reset(&self) {
+        self.write8(PCI_COMMON_DEVICE_STATUS, 0);
+        let mut spins = 0u32;
+        while self.read8(PCI_COMMON_DEVICE_STATUS) != 0 && spins < 100_000 {
+            spins += 1;
+        }
+    }
+
+    #[inline(never)]
+    fn initialize(&self) -> Result<()> {
+        self.reset();
+        self.write8(
+            PCI_COMMON_DEVICE_STATUS,
+            (STATUS_ACKNOWLEDGE | STATUS_DRIVER) as u8,
+        );
+        self.write32(PCI_COMMON_DEVICE_FEATURE_SELECT, 1);
+        if self.read32(PCI_COMMON_DEVICE_FEATURE) & VIRTIO_F_VERSION_1_HIGH_BIT == 0 {
+            return Err(Error::Features);
+        }
+        self.write32(PCI_COMMON_GUEST_FEATURE_SELECT, 0);
+        self.write32(PCI_COMMON_GUEST_FEATURE, 0);
+        self.write32(PCI_COMMON_GUEST_FEATURE_SELECT, 1);
+        self.write32(PCI_COMMON_GUEST_FEATURE, VIRTIO_F_VERSION_1_HIGH_BIT);
+        let status = self.read8(PCI_COMMON_DEVICE_STATUS) | STATUS_FEATURES_OK as u8;
+        self.write8(PCI_COMMON_DEVICE_STATUS, status);
+        if self.read8(PCI_COMMON_DEVICE_STATUS) & STATUS_FEATURES_OK as u8 == 0 {
+            return Err(Error::Features);
+        }
+        self.write16(PCI_COMMON_MSIX_CONFIG, 0xffff);
+        Ok(())
+    }
+
+    fn setup_queue(
+        &self,
+        index: u32,
+        qnum: u16,
+        desc_pa: u64,
+        avail_pa: u64,
+        used_pa: u64,
+    ) -> Result<()> {
+        if qnum == 0 || !qnum.is_power_of_two() {
+            return Err(Error::Queue);
+        }
+        self.write16(PCI_COMMON_QUEUE_SELECT, index as u16);
+        if self.read16(PCI_COMMON_QUEUE_SIZE) < qnum {
+            return Err(Error::Queue);
+        }
+        self.write16(PCI_COMMON_QUEUE_SIZE, qnum);
+        self.write16(PCI_COMMON_QUEUE_MSIX_VECTOR, 0xffff);
+        self.write32(PCI_COMMON_QUEUE_DESC_LO, desc_pa as u32);
+        self.write32(PCI_COMMON_QUEUE_DESC_HI, (desc_pa >> 32) as u32);
+        self.write32(PCI_COMMON_QUEUE_AVAIL_LO, avail_pa as u32);
+        self.write32(PCI_COMMON_QUEUE_AVAIL_HI, (avail_pa >> 32) as u32);
+        self.write32(PCI_COMMON_QUEUE_USED_LO, used_pa as u32);
+        self.write32(PCI_COMMON_QUEUE_USED_HI, (used_pa >> 32) as u32);
+        self.write16(PCI_COMMON_QUEUE_ENABLE, 1);
+        Ok(())
+    }
+
+    fn driver_ok(&self) {
+        let status = self.read8(PCI_COMMON_DEVICE_STATUS) | STATUS_DRIVER_OK as u8;
+        self.write8(PCI_COMMON_DEVICE_STATUS, status);
+    }
+
+    fn notify(&self, queue_index: u32) {
+        self.write16(PCI_COMMON_QUEUE_SELECT, queue_index as u16);
+        let notify_off = self.read16(PCI_COMMON_QUEUE_NOTIFY_OFF) as u64;
+        fence();
+        let address = self
+            .notify_base
+            .wrapping_add(notify_off.wrapping_mul(self.notify_multiplier));
+        // SAFETY: notify capability address is inside the mapped BAR; the
+        // common-config write helper must not add its base here.
+        unsafe {
+            (address as *mut u16).write_volatile(queue_index as u16);
+        }
+    }
+
+    fn interrupt_status(&self) -> u32 {
+        // SAFETY: ISR capability address is inside the mapped BAR.
+        unsafe { (self.isr_base as *const u32).read_volatile() }
+    }
+
+    fn interrupt_ack(&self, value: u32) {
+        // SAFETY: ISR capability address is inside the mapped BAR.
+        unsafe { (self.isr_base as *mut u32).write_volatile(value) }
+    }
+
+    fn config_read32(&self, offset: u64) -> u32 {
+        // SAFETY: device capability address is inside the mapped BAR.
+        unsafe { (self.device_base.wrapping_add(offset) as *const u32).read_volatile() }
+    }
+
+    fn config_write32(&self, offset: u64, value: u32) {
+        // SAFETY: device capability address is inside the mapped BAR.
+        unsafe { (self.device_base.wrapping_add(offset) as *mut u32).write_volatile(value) }
+    }
+}
+
+/// Transport selected from a DeviceDescription. Both variants expose the same
+/// queue/feature/notification surface to the display and input services.
+pub enum Transport {
+    Mmio(Mmio),
+    Pci(Pci),
+}
+
+impl Transport {
+    pub fn mmio(base: u64, expected_device: u32) -> Result<Transport> {
+        let mmio = Mmio::new(base);
+        mmio.initialize(expected_device)?;
+        Ok(Transport::Mmio(mmio))
+    }
+
+    pub fn pci(config: &PciConfig, expected_device: u32) -> Result<Transport> {
+        if config.device_id != expected_device {
+            return Err(Error::BadDevice);
+        }
+        let pci = Pci::from_config(config);
+        pci.initialize()?;
+        Ok(Transport::Pci(pci))
+    }
+
+    pub fn setup_queue(
+        &self,
+        index: u32,
+        qnum: u16,
+        desc_pa: u64,
+        avail_pa: u64,
+        used_pa: u64,
+    ) -> Result<()> {
+        match self {
+            Transport::Mmio(mmio) => mmio.setup_queue(index, qnum, desc_pa, avail_pa, used_pa),
+            Transport::Pci(pci) => pci.setup_queue(index, qnum, desc_pa, avail_pa, used_pa),
+        }
+    }
+
+    pub fn driver_ok(&self) {
+        match self {
+            Transport::Mmio(mmio) => mmio.driver_ok(),
+            Transport::Pci(pci) => pci.driver_ok(),
+        }
+    }
+
+    pub fn notify(&self, queue_index: u32) {
+        match self {
+            Transport::Mmio(mmio) => mmio.notify(queue_index),
+            Transport::Pci(pci) => pci.notify(queue_index),
+        }
+    }
+
+    pub fn interrupt_status(&self) -> u32 {
+        match self {
+            Transport::Mmio(mmio) => mmio.interrupt_status(),
+            Transport::Pci(pci) => pci.interrupt_status(),
+        }
+    }
+
+    pub fn interrupt_ack(&self, value: u32) {
+        match self {
+            Transport::Mmio(mmio) => mmio.interrupt_ack(value),
+            Transport::Pci(pci) => pci.interrupt_ack(value),
+        }
+    }
+
+    pub fn config_read32(&self, offset: u64) -> u32 {
+        match self {
+            Transport::Mmio(mmio) => mmio.config_read32(offset),
+            Transport::Pci(pci) => pci.config_read32(offset),
+        }
+    }
+
+    pub fn config_write32(&self, offset: u64, value: u32) {
+        match self {
+            Transport::Mmio(mmio) => mmio.config_write32(offset, value),
+            Transport::Pci(pci) => pci.config_write32(offset, value),
+        }
+    }
+
+    pub fn is_pci(&self) -> bool {
+        matches!(self, Transport::Pci(_))
     }
 }
 
@@ -287,7 +563,7 @@ impl VirtQueue {
         Self::write16(self.avail_va + 4 + slot * 2, head);
         self.avail_idx = self.avail_idx.wrapping_add(1);
         Self::write16(self.avail_va + 2, self.avail_idx);
-        dsb();
+        fence();
         self.in_flight = true;
     }
 
@@ -328,7 +604,7 @@ impl VirtQueue {
 
     /// Consume one used-ring entry, returning `(descriptor_head, bytes_used)`.
     pub fn consume_used(&mut self) -> Option<(u32, u32)> {
-        dsb();
+        fence();
         if !self.used_pending() {
             return None;
         }
@@ -411,7 +687,7 @@ impl MultiQueue {
         Self::write16(self.avail_va + 4 + slot * 2, index);
         self.avail_idx = self.avail_idx.wrapping_add(1);
         Self::write16(self.avail_va + 2, self.avail_idx);
-        dsb();
+        fence();
         true
     }
 
@@ -421,7 +697,7 @@ impl MultiQueue {
 
     /// Consume one used single-descriptor entry, returning `(descriptor, len)`.
     pub fn consume_used(&mut self) -> Option<(u32, u32)> {
-        dsb();
+        fence();
         if !self.used_pending() {
             return None;
         }

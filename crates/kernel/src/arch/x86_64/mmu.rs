@@ -19,7 +19,15 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use funos_kernel_core::alloc::PAGE_SIZE;
 
 #[cfg(feature = "user-smoke")]
-use funos_abi::{user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64};
+use funos_abi::{
+    user_device_page_64, user_guard_page_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64,
+};
+#[cfg(feature = "task-smoke")]
+use funos_abi::{
+    USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DEVICE_STRIDE_PAGES, USER_DMA_BASE_64,
+    USER_DMA_PAGES_MAX, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX, USER_SURFACE_BASE_64,
+    USER_SURFACE_PAGES_MAX,
+};
 
 const PAGE_SIZE_U64: u64 = PAGE_SIZE as u64;
 const TWO_MIB: u64 = 2 * 1024 * 1024;
@@ -31,6 +39,10 @@ const PTE_WRITE: u64 = 1 << 1;
 const PTE_USER: u64 = 1 << 2;
 const PTE_HUGE: u64 = 1 << 7;
 const PTE_NX: u64 = 1 << 63;
+#[cfg(feature = "task-smoke")]
+const PTE_PWT: u64 = 1 << 3;
+#[cfg(feature = "task-smoke")]
+const PTE_PCD: u64 = 1 << 4;
 #[cfg(feature = "user-smoke")]
 const PTE_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
 
@@ -365,12 +377,44 @@ impl UserAddressSpace {
     /// Map one 4 KiB user page. Guard pages, non-user addresses, overlapping
     /// mappings, and non-page-aligned arguments are rejected.
     pub fn map_page(&mut self, vaddr: u64, paddr: u64, writable: bool, executable: bool) -> bool {
+        let mut flags = PTE_PRESENT | PTE_USER;
+        if writable {
+            flags |= PTE_WRITE;
+        }
+        if !executable {
+            flags |= PTE_NX;
+        }
+        self.map_page_flags(vaddr, paddr, flags)
+    }
+
+    /// Map one device MMIO page with cache-disable attributes (PCD|PWT).
+    #[cfg(feature = "task-smoke")]
+    pub fn map_device_page(&mut self, vaddr: u64, paddr: u64, writable: bool) -> bool {
+        let mut flags = PTE_PRESENT | PTE_USER | PTE_PCD | PTE_PWT | PTE_NX;
+        if writable {
+            flags |= PTE_WRITE;
+        }
+        self.map_page_flags_inner(vaddr, paddr, flags, true)
+    }
+
+    fn map_page_flags(&mut self, vaddr: u64, paddr: u64, flags: u64) -> bool {
+        self.map_page_flags_inner(vaddr, paddr, flags, false)
+    }
+
+    fn map_page_flags_inner(
+        &mut self,
+        vaddr: u64,
+        paddr: u64,
+        flags: u64,
+        allow_device_window: bool,
+    ) -> bool {
         if vaddr < USER_SPACE_BASE_64
             || vaddr >= USER_SPACE_END_64
             || vaddr % USER_PAGE_SIZE != 0
             || paddr % USER_PAGE_SIZE != 0
             || paddr >= MAX_PHYS_BYTES
             || user_guard_page_64(vaddr)
+            || (!allow_device_window && user_device_page_64(vaddr))
         {
             return false;
         }
@@ -398,14 +442,39 @@ impl UserAddressSpace {
         if leaf & PTE_PRESENT != 0 {
             return false;
         }
-        let mut flags = PTE_PRESENT | PTE_USER;
-        if writable {
-            flags |= PTE_WRITE;
-        }
-        if !executable {
-            flags |= PTE_NX;
-        }
         write_entry(table, pt_index, paddr | flags);
+        true
+    }
+
+    /// Remove one 4 KiB user page mapping.
+    #[cfg(feature = "task-smoke")]
+    pub fn unmap_page(&mut self, vaddr: u64) -> bool {
+        if vaddr < USER_SPACE_BASE_64
+            || vaddr >= USER_SPACE_END_64
+            || vaddr % USER_PAGE_SIZE != 0
+            || user_guard_page_64(vaddr)
+        {
+            return false;
+        }
+        let mut table = self.root;
+        let levels = [
+            ((vaddr >> 39) & 0x1ff) as usize,
+            ((vaddr >> 30) & 0x1ff) as usize,
+            ((vaddr >> 21) & 0x1ff) as usize,
+        ];
+        for level in levels {
+            let entry = read_entry(table, level);
+            if entry & PTE_PRESENT == 0 || entry & PTE_USER == 0 || entry & PTE_HUGE != 0 {
+                return false;
+            }
+            table = entry & PTE_ADDRESS_MASK;
+        }
+        let index = ((vaddr >> 12) & 0x1ff) as usize;
+        let leaf = read_entry(table, index);
+        if leaf & PTE_PRESENT == 0 || leaf & PTE_USER == 0 {
+            return false;
+        }
+        write_entry(table, index, 0);
         true
     }
 
@@ -430,9 +499,142 @@ fn next_user_table(table: u64, index: usize) -> Option<u64> {
     Some(entry & PTE_ADDRESS_MASK)
 }
 
+#[cfg(feature = "task-smoke")]
+fn reload_user_tlb() {
+    let root = current_root();
+    // SAFETY: reloading CR3 with the active user root invalidates cached user
+    // translations; the supervisor kernel mappings remain present.
+    unsafe { asm!("mov cr3, {0}", in(reg) root, options(nostack, preserves_flags)) };
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn map_user_shared_pages_current(frames: &[u64], writable: bool) -> bool {
+    if frames.is_empty() || frames.len() > USER_SHARED_PAGES_MAX as usize {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut aspace = UserAddressSpace { root };
+    let mut index = 0usize;
+    while index < frames.len() {
+        let vaddr = USER_SHARED_BASE_64 + (index as u64) * USER_PAGE_SIZE;
+        if !aspace.map_page(vaddr, frames[index], writable, false) {
+            reload_user_tlb();
+            return false;
+        }
+        index += 1;
+    }
+    reload_user_tlb();
+    true
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn map_user_buffer_pages_current(
+    base: u64,
+    pages: usize,
+    surface: bool,
+    writable: bool,
+) -> bool {
+    let (window, max_pages) = if surface {
+        (USER_SURFACE_BASE_64, USER_SURFACE_PAGES_MAX)
+    } else {
+        (USER_DMA_BASE_64, USER_DMA_PAGES_MAX)
+    };
+    if pages == 0 || pages > max_pages as usize || base == 0 || base % PAGE_SIZE_U64 != 0 {
+        return false;
+    }
+    let bytes = match (pages as u64).checked_mul(PAGE_SIZE_U64) {
+        Some(bytes) => bytes,
+        None => return false,
+    };
+    if base
+        .checked_add(bytes)
+        .map_or(true, |end| end > MAX_PHYS_BYTES)
+    {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let mut aspace = UserAddressSpace { root };
+    let mut index = 0usize;
+    while index < pages {
+        if aspace.page_present(window + (index as u64) * PAGE_SIZE_U64) {
+            return false;
+        }
+        index += 1;
+    }
+    let mut mapped = 0usize;
+    while mapped < pages {
+        let vaddr = window + (mapped as u64) * PAGE_SIZE_U64;
+        let paddr = base + (mapped as u64) * PAGE_SIZE_U64;
+        if !aspace.map_page(vaddr, paddr, writable, false) {
+            let mut rollback = 0usize;
+            while rollback < mapped {
+                let _ = aspace.unmap_page(window + (rollback as u64) * PAGE_SIZE_U64);
+                rollback += 1;
+            }
+            reload_user_tlb();
+            return false;
+        }
+        mapped += 1;
+    }
+    reload_user_tlb();
+    true
+}
+
+#[cfg(feature = "task-smoke")]
+pub(crate) fn map_user_device_pages_current(
+    index: usize,
+    paddr: u64,
+    pages: usize,
+    writable: bool,
+) -> bool {
+    let stride = USER_DEVICE_STRIDE_PAGES as usize;
+    let max_devices = USER_DEVICE_PAGES_MAX as usize / stride;
+    if index >= max_devices
+        || pages == 0
+        || pages > stride
+        || paddr == 0
+        || paddr % PAGE_SIZE_U64 != 0
+        || paddr >= MAX_PHYS_BYTES
+    {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let slot = USER_DEVICE_BASE_64 + (index as u64) * stride as u64 * PAGE_SIZE_U64;
+    let mut aspace = UserAddressSpace { root };
+    let mut page = 0usize;
+    while page < pages {
+        let vaddr = slot + (page as u64) * PAGE_SIZE_U64;
+        if !aspace.map_device_page(vaddr, paddr + (page as u64) * PAGE_SIZE_U64, writable) {
+            let mut rollback = 0usize;
+            while rollback < page {
+                let _ = aspace.unmap_page(slot + (rollback as u64) * PAGE_SIZE_U64);
+                rollback += 1;
+            }
+            reload_user_tlb();
+            return false;
+        }
+        page += 1;
+    }
+    reload_user_tlb();
+    true
+}
+
 #[cfg(feature = "user-smoke")]
 fn user_page_present(root: u64, vaddr: u64) -> bool {
-    if vaddr < USER_SPACE_BASE_64 || vaddr >= USER_SPACE_END_64 || user_guard_page_64(vaddr) {
+    if vaddr < USER_SPACE_BASE_64
+        || vaddr >= USER_SPACE_END_64
+        || user_guard_page_64(vaddr)
+        || user_device_page_64(vaddr)
+    {
         return false;
     }
     let mut table = root;

@@ -52,7 +52,7 @@ RUSTC_BOOTSTRAP=1 rustc \
 builtins_cfgs="--cfg feature=\"compiler-builtins\" --cfg feature=\"default\""
 builtins_cfgs="$builtins_cfgs --cfg feature=\"mem\" --cfg feature=\"unstable\""
 case "$target" in
-    x86_32-funos|x86_64-funos|arm64-funos)
+    x86_32-funos|x86_64-funos|x86_64-user-funos|arm64-funos)
         builtins_cfgs="$builtins_cfgs --cfg feature=\"mem-unaligned\""
         ;;
 esac

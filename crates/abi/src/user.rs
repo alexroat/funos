@@ -64,15 +64,18 @@ pub const USER_SURFACE_BASE_32: u64 = USER_SPACE_BASE_32 + USER_SURFACE_OFFSET;
 pub const USER_SURFACE_PAGES_MAX: u64 = 512;
 
 /// Fixed user virtual offset of the M4a device-window mapping area (768 MiB
-/// above the process window base). Device mappings occupy one page per claimed
-/// device index and are skipped by address-space teardown.
+/// above the process window base). Each claimed device index owns a fixed
+/// stride of pages; virtio-mmio uses one, virtio-pci uses up to eight for the
+/// modern BAR. Device mappings are skipped by address-space teardown.
 pub const USER_DEVICE_OFFSET: u64 = 3 << 28;
 /// Device-window base on 64-bit targets.
 pub const USER_DEVICE_BASE_64: u64 = USER_SPACE_BASE_64 + USER_DEVICE_OFFSET;
 /// Device-window base on 32-bit targets.
 pub const USER_DEVICE_BASE_32: u64 = USER_SPACE_BASE_32 + USER_DEVICE_OFFSET;
-/// Maximum device MMIO mappings in one process (one page per device index).
-pub const USER_DEVICE_PAGES_MAX: u64 = 32;
+/// Device-window pages reserved per claimed device index.
+pub const USER_DEVICE_STRIDE_PAGES: u64 = 8;
+/// Maximum device MMIO mappings in one process (32 device slots x 8 pages).
+pub const USER_DEVICE_PAGES_MAX: u64 = 256;
 
 /// Top of the usable 64-bit user stack. This is the start of the top guard
 /// page; mapped stack pages lie immediately below it.

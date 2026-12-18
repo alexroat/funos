@@ -53,10 +53,19 @@ fn fail() -> ! {
     rt::exit(1)
 }
 
+#[cfg(target_arch = "aarch64")]
 fn dsb() {
     // SAFETY: orders surface stores before the damage endpoint syscall.
     unsafe {
         core::arch::asm!("dsb sy", options(nostack, preserves_flags));
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn dsb() {
+    // SAFETY: orders surface stores before the damage endpoint syscall.
+    unsafe {
+        core::arch::asm!("mfence", options(nostack, preserves_flags));
     }
 }
 

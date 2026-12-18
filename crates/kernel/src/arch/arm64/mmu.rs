@@ -25,9 +25,9 @@ use funos_abi::{
 };
 #[cfg(feature = "task-smoke")]
 use funos_abi::{
-    user_shared_page_64, USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DMA_BASE_64,
-    USER_DMA_PAGES_MAX, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX, USER_SURFACE_BASE_64,
-    USER_SURFACE_PAGES_MAX,
+    user_shared_page_64, USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DEVICE_STRIDE_PAGES,
+    USER_DMA_BASE_64, USER_DMA_PAGES_MAX, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX,
+    USER_SURFACE_BASE_64, USER_SURFACE_PAGES_MAX,
 };
 
 const PAGE_SIZE_U64: u64 = 4096;
@@ -671,12 +671,21 @@ fn map_page_in_root(root: u64, vaddr: u64, paddr: u64, writable: bool, executabl
     map_user_page_raw(root, vaddr, paddr, flags)
 }
 
-/// Map one device MMIO page into the current user address space at the fixed
-/// per-device slot. The page uses Device-nGnRnE attributes, is user-accessible,
-/// and is never treated as normal user memory by syscall copy validation.
+/// Map a device MMIO range into the current user address space at the fixed
+/// per-device slot. All pages use Device-nGnRnE attributes, are user-accessible,
+/// and are never treated as normal user memory by syscall copy validation.
 #[cfg(feature = "task-smoke")]
-pub(crate) fn map_user_device_page_current(index: usize, paddr: u64, writable: bool) -> bool {
-    if index >= USER_DEVICE_PAGES_MAX as usize
+pub(crate) fn map_user_device_pages_current(
+    index: usize,
+    paddr: u64,
+    pages: usize,
+    writable: bool,
+) -> bool {
+    let stride = USER_DEVICE_STRIDE_PAGES as usize;
+    let max_devices = USER_DEVICE_PAGES_MAX as usize / stride;
+    if index >= max_devices
+        || pages == 0
+        || pages > stride
         || paddr == 0
         || paddr % PAGE_SIZE_U64 != 0
         || paddr >= MAX_PHYS_BYTES
@@ -687,21 +696,25 @@ pub(crate) fn map_user_device_page_current(index: usize, paddr: u64, writable: b
     if root == 0 {
         return false;
     }
-    let vaddr = USER_DEVICE_BASE_64 + (index as u64) * PAGE_SIZE_U64;
-    if !user_device_page_64(vaddr) {
-        return false;
-    }
+    let slot = USER_DEVICE_BASE_64 + (index as u64) * stride as u64 * PAGE_SIZE_U64;
     let mut flags = DESC_PAGE | AF | PXN | UXN;
     if writable {
         flags |= AP_USER_RW;
     } else {
         flags |= AP_USER_RO;
     }
-    if !map_user_page_raw(root, vaddr, paddr, flags) {
-        return false;
+    let mut page = 0usize;
+    while page < pages {
+        let vaddr = slot + (page as u64) * PAGE_SIZE_U64;
+        if !user_device_page_64(vaddr)
+            || !map_user_page_raw(root, vaddr, paddr + (page as u64) * PAGE_SIZE_U64, flags)
+        {
+            return false;
+        }
+        page += 1;
     }
-    // SAFETY: a mapping was added to the active user address space; flush the
-    // local TLB so the device page is visible immediately.
+    // SAFETY: mappings were added to the active user address space; flush the
+    // local TLB so the device pages are visible immediately.
     unsafe {
         asm!(
             "dsb ish",

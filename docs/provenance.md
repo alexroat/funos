@@ -85,6 +85,23 @@ produced by QEMU's standard key map. The M4a.6 terminal smoke uses the QMP
 terminal/shell transcript plus screendump. The bitmap font is the public-domain
 derived font recorded above.
 
+## x86_64 port references
+
+The x86_64 user target and runtime syscall entry are project code written from
+the System V AMD64 ABI and the installed Rust 1.62 toolchain. The PCI scan and
+virtio-pci transport are implemented from the PCI Local Bus specification
+(mechanism #1 configuration space) and the OASIS VirtIO 1.1/1.2 PCI transport
+(common/ISR/device/notify capabilities and queue programming). QEMU 9.2.1
+`hw/virtio/virtio-pci.c` and `include/standard-headers/linux/virtio_pci.h`
+were consulted to confirm that QEMU's modern BAR4 contains common at 0x0, ISR
+at 0x1000, device config at 0x2000 and notify at 0x3000 with a notify
+multiplier of 4, and that the separate BAR1 is MSI-X. QEMU/SeaBIOS assigns the
+BARs; the kernel reads them rather than assigning them. No QEMU, SeaBIOS,
+Linux, or other device-model code is copied. The x86_64 QMP visual test uses
+`-vga none` so the virtio-gpu scanout is the QMP screendump console. The
+x86_64 completion path is a funos polling transport; no MSI-X/IOAPIC code is
+imported.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

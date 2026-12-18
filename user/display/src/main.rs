@@ -10,17 +10,19 @@
 #![no_main]
 
 use funos_runtime as rt;
-use funos_virtio::{Buffer as VirtioBuffer, Mmio, VirtQueue};
+use funos_virtio::{Buffer as VirtioBuffer, PciConfig, Transport, VirtQueue};
 
 static START: &[u8] = b"funos-display: start\n";
 static MAPPED: &[u8] = b"funos-display: device mapped\n";
 static MMIO_OK: &[u8] = b"funos-display: virtio mmio ok\n";
+static PCI_OK: &[u8] = b"funos-display: virtio pci ok\n";
 static MAGIC_FAILED: &[u8] = b"funos-display: bad magic\n";
 static VERSION_FAILED: &[u8] = b"funos-display: bad mmio version\n";
 static DEVICE_FAILED: &[u8] = b"funos-display: bad device id\n";
 static FEATURES_FAILED: &[u8] = b"funos-display: feature negotiation failed\n";
 static QUEUE_OK: &[u8] = b"funos-display: queue ok\n";
 static IRQ_OK: &[u8] = b"funos-display: irq ok\n";
+static POLL_OK: &[u8] = b"funos-display: poll ok\n";
 static DISPLAY_INFO_PREFIX: &[u8] = b"funos-display: display info ";
 static RESOURCE_OK: &[u8] = b"funos-display: resource ok\n";
 static BACKING_OK: &[u8] = b"funos-display: backing ok\n";
@@ -113,11 +115,30 @@ fn header(address: u64, command: u32) {
     write_u32(address, 0, command);
 }
 
-/// Submit a request/response chain, wait for its real GIC interrupt, clear the
-/// device interrupt status, acknowledge the kernel SPI, and check the response
-/// type. The first completion prints the live-IRQ marker.
+/// Wait for a used-ring entry. Arm virtio-mmio uses the device IRQ; the
+/// x86_64 virtio-pci polling slice spins on the used index because no PCI/MSI
+/// interrupt route exists yet.
+fn wait_completion(transport: &Transport, queue: &VirtQueue, gpu: u32) -> bool {
+    if transport.is_pci() {
+        let mut spins = 0u64;
+        while !queue.used_pending() {
+            spins += 1;
+            if spins > 100_000_000 {
+                return false;
+            }
+            core::hint::spin_loop();
+        }
+        true
+    } else {
+        rt::device_irq_wait_blocking(gpu).is_ok()
+    }
+}
+
+/// Submit a request/response chain, wait for completion, clear the device
+/// interrupt status, acknowledge the kernel source, and check the response
+/// type. The first completion prints the transport-specific marker.
 fn send_command(
-    mmio: &Mmio,
+    transport: &Transport,
     queue: &mut VirtQueue,
     gpu: u32,
     request_va: u64,
@@ -126,7 +147,7 @@ fn send_command(
     response_pa: u64,
     request_len: u32,
     expected_response: u32,
-    irq_seen: &mut bool,
+    completion_seen: &mut bool,
 ) -> bool {
     zero_buffer(response_va, RESPONSE_MAX);
     let request = VirtioBuffer {
@@ -142,17 +163,17 @@ fn send_command(
     if !queue.submit_two(request, response) {
         return false;
     }
-    mmio.notify(0);
-    if rt::device_irq_wait_blocking(gpu).is_err() {
+    transport.notify(0);
+    if !wait_completion(transport, queue, gpu) {
         return false;
     }
-    if !*irq_seen {
-        *irq_seen = true;
-        send_bytes(IRQ_OK);
+    if !*completion_seen {
+        *completion_seen = true;
+        send_bytes(if transport.is_pci() { POLL_OK } else { IRQ_OK });
     }
-    let status = mmio.interrupt_status();
+    let status = transport.interrupt_status();
     if status != 0 {
-        mmio.interrupt_ack(status);
+        transport.interrupt_ack(status);
     }
     if rt::device_irq_ack(gpu).is_err() {
         return false;
@@ -210,14 +231,14 @@ fn fill_test_pattern(address: u64, width: u32, height: u32) {
 }
 
 fn commit_rect(
-    mmio: &Mmio,
+    transport: &Transport,
     queue: &mut VirtQueue,
     gpu: u32,
     request_va: u64,
     response_va: u64,
     request_pa: u64,
     response_pa: u64,
-    irq_seen: &mut bool,
+    completion_seen: &mut bool,
     surface_width: u32,
     x: u32,
     y: u32,
@@ -237,7 +258,7 @@ fn commit_rect(
     write_u32(request_va, 48, RESOURCE_ID);
     write_u32(request_va, 52, 0);
     if !send_command(
-        mmio,
+        transport,
         queue,
         gpu,
         request_va,
@@ -246,7 +267,7 @@ fn commit_rect(
         response_pa,
         56,
         RESP_OK_NODATA,
-        irq_seen,
+        completion_seen,
     ) {
         return false;
     }
@@ -258,7 +279,7 @@ fn commit_rect(
     write_u32(request_va, 40, RESOURCE_ID);
     write_u32(request_va, 44, 0);
     send_command(
-        mmio,
+        transport,
         queue,
         gpu,
         request_va,
@@ -267,7 +288,7 @@ fn commit_rect(
         response_pa,
         48,
         RESP_OK_NODATA,
-        irq_seen,
+        completion_seen,
     )
 }
 
@@ -281,9 +302,28 @@ pub extern "C" fn _start() -> ! {
         Err(_) => fail(),
     };
     send_bytes(MAPPED);
-    let mmio = Mmio::new(mmio_address);
-    match mmio.initialize(GPU_DEVICE_ID) {
-        Ok(()) => {}
+    let description = match rt::device_info(gpu) {
+        Ok(description) => description,
+        Err(_) => fail(),
+    };
+    let transport = if description.kind == rt::DEVICE_KIND_VIRTIO_PCI {
+        {
+            let config = PciConfig {
+                base: mmio_address,
+                device_id: description.device_id,
+                common_offset: description.common_offset as u64,
+                isr_offset: description.isr_offset as u64,
+                device_offset: description.device_offset as u64,
+                notify_offset: description.notify_offset as u64,
+                notify_multiplier: description.notify_multiplier as u64,
+            };
+            Transport::pci(&config, GPU_DEVICE_ID)
+        }
+    } else {
+        Transport::mmio(mmio_address, GPU_DEVICE_ID)
+    };
+    let transport = match transport {
+        Ok(transport) => transport,
         Err(funos_virtio::Error::BadMagic) => {
             send_bytes(MAGIC_FAILED);
             fail();
@@ -300,8 +340,8 @@ pub extern "C" fn _start() -> ! {
             send_bytes(FEATURES_FAILED);
             fail();
         }
-    }
-    send_bytes(MMIO_OK);
+    };
+    send_bytes(if transport.is_pci() { PCI_OK } else { MMIO_OK });
 
     let queue_handle = match rt::dma_create(QUEUE_PAGES, false) {
         Ok(handle) => handle,
@@ -315,7 +355,7 @@ pub extern "C" fn _start() -> ! {
         Ok(address) if address != 0 && address % 4096 == 0 => address,
         _ => fail(),
     };
-    if mmio
+    if transport
         .setup_queue(
             0,
             QUEUE_NUM,
@@ -327,7 +367,7 @@ pub extern "C" fn _start() -> ! {
     {
         fail();
     }
-    mmio.driver_ok();
+    transport.driver_ok();
     let mut queue = VirtQueue::new(
         QUEUE_NUM,
         queue_va + DESC_OFFSET,
@@ -340,10 +380,10 @@ pub extern "C" fn _start() -> ! {
     let response_pa = queue_pa + RESPONSE_OFFSET;
     send_bytes(QUEUE_OK);
 
-    let mut irq_seen = false;
+    let mut completion_seen = false;
     header(request_va, CMD_GET_DISPLAY_INFO);
     if !send_command(
-        &mmio,
+        &transport,
         &mut queue,
         gpu,
         request_va,
@@ -352,7 +392,7 @@ pub extern "C" fn _start() -> ! {
         response_pa,
         24,
         RESP_OK_DISPLAY_INFO,
-        &mut irq_seen,
+        &mut completion_seen,
     ) {
         fail();
     }
@@ -397,7 +437,7 @@ pub extern "C" fn _start() -> ! {
     write_u32(request_va, 32, width);
     write_u32(request_va, 36, height);
     if !send_command(
-        &mmio,
+        &transport,
         &mut queue,
         gpu,
         request_va,
@@ -406,7 +446,7 @@ pub extern "C" fn _start() -> ! {
         response_pa,
         40,
         RESP_OK_NODATA,
-        &mut irq_seen,
+        &mut completion_seen,
     ) {
         fail();
     }
@@ -419,7 +459,7 @@ pub extern "C" fn _start() -> ! {
     write_u32(request_va, 40, bytes as u32);
     write_u32(request_va, 44, 0);
     if !send_command(
-        &mmio,
+        &transport,
         &mut queue,
         gpu,
         request_va,
@@ -428,7 +468,7 @@ pub extern "C" fn _start() -> ! {
         response_pa,
         48,
         RESP_OK_NODATA,
-        &mut irq_seen,
+        &mut completion_seen,
     ) {
         fail();
     }
@@ -442,7 +482,7 @@ pub extern "C" fn _start() -> ! {
     write_u32(request_va, 40, SCANOUT_ID);
     write_u32(request_va, 44, RESOURCE_ID);
     if !send_command(
-        &mmio,
+        &transport,
         &mut queue,
         gpu,
         request_va,
@@ -451,7 +491,7 @@ pub extern "C" fn _start() -> ! {
         response_pa,
         48,
         RESP_OK_NODATA,
-        &mut irq_seen,
+        &mut completion_seen,
     ) {
         fail();
     }
@@ -466,7 +506,7 @@ pub extern "C" fn _start() -> ! {
     write_u32(request_va, 48, RESOURCE_ID);
     write_u32(request_va, 52, 0);
     if !send_command(
-        &mmio,
+        &transport,
         &mut queue,
         gpu,
         request_va,
@@ -475,7 +515,7 @@ pub extern "C" fn _start() -> ! {
         response_pa,
         56,
         RESP_OK_NODATA,
-        &mut irq_seen,
+        &mut completion_seen,
     ) {
         fail();
     }
@@ -489,7 +529,7 @@ pub extern "C" fn _start() -> ! {
     write_u32(request_va, 40, RESOURCE_ID);
     write_u32(request_va, 44, 0);
     if !send_command(
-        &mmio,
+        &transport,
         &mut queue,
         gpu,
         request_va,
@@ -498,7 +538,7 @@ pub extern "C" fn _start() -> ! {
         response_pa,
         48,
         RESP_OK_NODATA,
-        &mut irq_seen,
+        &mut completion_seen,
     ) {
         fail();
     }
@@ -562,14 +602,14 @@ pub extern "C" fn _start() -> ! {
             requested_height
         };
         if !commit_rect(
-            &mmio,
+            &transport,
             &mut queue,
             gpu,
             request_va,
             response_va,
             request_pa,
             response_pa,
-            &mut irq_seen,
+            &mut completion_seen,
             width,
             x,
             y,

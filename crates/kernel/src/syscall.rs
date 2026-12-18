@@ -11,13 +11,14 @@
 
 use crate::process::Blockable;
 use funos_abi::{
-    Badge, Error, Handle, Message, Rights, SysResult, DMA_FLAG_SURFACE, SYSCALL_CAP_DUP,
-    SYSCALL_CAP_REVOKE, SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM, SYSCALL_DEVICE_COUNT,
-    SYSCALL_DEVICE_IRQ_ACK, SYSCALL_DEVICE_IRQ_WAIT, SYSCALL_DEVICE_MAP, SYSCALL_DMA_CREATE,
-    SYSCALL_DMA_MAP, SYSCALL_DMA_PHYS, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV,
-    SYSCALL_ENDPOINT_RECV_CAP, SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC,
-    SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
-    SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_WAIT,
+    Badge, DeviceDescription, Error, Handle, Message, Rights, SysResult, DMA_FLAG_SURFACE,
+    SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE, SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM,
+    SYSCALL_DEVICE_COUNT, SYSCALL_DEVICE_INFO, SYSCALL_DEVICE_IRQ_ACK, SYSCALL_DEVICE_IRQ_WAIT,
+    SYSCALL_DEVICE_MAP, SYSCALL_DMA_CREATE, SYSCALL_DMA_MAP, SYSCALL_DMA_PHYS,
+    SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_RECV_CAP,
+    SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE,
+    SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE,
+    SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -171,6 +172,31 @@ fn device_count(process: usize, args: [usize; 6]) -> isize {
     }
 }
 
+fn device_info(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    let pointer = args[1] as u64;
+    if !crate::arch::validate_user_write_current(pointer, core::mem::size_of::<DeviceDescription>())
+    {
+        return Error::InvalidAddress.as_wire();
+    }
+    let description = match crate::process::device_info(process, handle) {
+        Ok(description) => description,
+        Err(error) => return error.as_wire(),
+    };
+    // SAFETY: DeviceDescription has an explicit trailing reserved word, so every
+    // byte is initialized; the destination was validated above.
+    let bytes = unsafe {
+        core::slice::from_raw_parts(
+            &description as *const DeviceDescription as *const u8,
+            core::mem::size_of::<DeviceDescription>(),
+        )
+    };
+    if !crate::arch::copy_to_user_current(pointer, bytes) {
+        return Error::InvalidAddress.as_wire();
+    }
+    0
+}
+
 fn device_claim(process: usize, args: [usize; 6]) -> isize {
     let directory = Handle::from_raw(args[0] as u32);
     handle_result(crate::process::device_claim(process, directory, args[1]))
@@ -293,6 +319,7 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_ENDPOINT_SEND_CAP => Some(endpoint_send_cap(process, args)),
         SYSCALL_ENDPOINT_RECV_CAP => Some(endpoint_recv_cap(process, args)),
         SYSCALL_DEVICE_COUNT => Some(device_count(process, args)),
+        SYSCALL_DEVICE_INFO => Some(device_info(process, args)),
         SYSCALL_DEVICE_CLAIM => Some(device_claim(process, args)),
         SYSCALL_DEVICE_MAP => Some(device_map(process, args)),
         SYSCALL_DEVICE_IRQ_WAIT => Some(device_irq_wait(process, args)),
@@ -334,6 +361,7 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_ENDPOINT_SEND_CAP
         | SYSCALL_ENDPOINT_RECV_CAP
         | SYSCALL_DEVICE_COUNT
+        | SYSCALL_DEVICE_INFO
         | SYSCALL_DEVICE_CLAIM
         | SYSCALL_DEVICE_MAP
         | SYSCALL_DEVICE_IRQ_WAIT

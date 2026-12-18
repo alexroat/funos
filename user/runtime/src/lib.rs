@@ -1,7 +1,8 @@
 //! Minimal native user runtime for funos M3 user images.
 //!
-//! It wraps the arm64 native syscall ABI, the fixed 64-byte message format, and
-//! the M3 bootstrap capability slots. This is not a POSIX or libc layer.
+//! It wraps the native syscall ABI (arm64 `svc #0`, x86_64 `int 0x80`), the
+//! fixed 64-byte message format, and the M3 bootstrap capability slots. This is
+//! not a POSIX or libc layer.
 
 #![no_std]
 
@@ -27,8 +28,12 @@ pub const SYSCALL_DMA_CREATE: u64 = 0x23;
 pub const SYSCALL_DMA_MAP: u64 = 0x24;
 pub const SYSCALL_DMA_PHYS: u64 = 0x25;
 pub const DMA_FLAG_SURFACE: u32 = 1;
+pub const DEVICE_KIND_UNKNOWN: u32 = 0;
+pub const DEVICE_KIND_VIRTIO_MMIO: u32 = 1;
+pub const DEVICE_KIND_VIRTIO_PCI: u32 = 2;
 pub const SYSCALL_DEVICE_IRQ_WAIT: u64 = 0x26;
 pub const SYSCALL_DEVICE_IRQ_ACK: u64 = 0x27;
+pub const SYSCALL_DEVICE_INFO: u64 = 0x28;
 pub const SYSCALL_NOTIFICATION_CREATE: u64 = 0x20;
 pub const SYSCALL_NOTIFICATION_SIGNAL: u64 = 0x21;
 pub const SYSCALL_NOTIFICATION_WAIT: u64 = 0x22;
@@ -216,6 +221,7 @@ pub fn input_event(message: &Message) -> Option<(u16, u16, u32)> {
     }
 }
 
+#[cfg(target_arch = "aarch64")]
 #[inline(always)]
 unsafe fn syscall3(number: u64, arg0: u64, arg1: u64, arg2: u64) -> u64 {
     let result: u64;
@@ -230,6 +236,7 @@ unsafe fn syscall3(number: u64, arg0: u64, arg1: u64, arg2: u64) -> u64 {
     result
 }
 
+#[cfg(target_arch = "aarch64")]
 #[inline(always)]
 unsafe fn syscall4(number: u64, arg0: u64, arg1: u64, arg2: u64, arg3: u64) -> u64 {
     let result: u64;
@@ -240,6 +247,41 @@ unsafe fn syscall4(number: u64, arg0: u64, arg1: u64, arg2: u64, arg3: u64) -> u
         in("x1") arg1,
         in("x2") arg2,
         in("x3") arg3,
+        options(nostack),
+    );
+    result
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn syscall3(number: u64, arg0: u64, arg1: u64, arg2: u64) -> u64 {
+    let result: u64;
+    core::arch::asm!(
+        "int 0x80",
+        inlateout("rax") number => result,
+        in("rdi") arg0,
+        in("rsi") arg1,
+        in("rdx") arg2,
+        out("rcx") _,
+        out("r11") _,
+        options(nostack),
+    );
+    result
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn syscall4(number: u64, arg0: u64, arg1: u64, arg2: u64, arg3: u64) -> u64 {
+    let result: u64;
+    core::arch::asm!(
+        "int 0x80",
+        inlateout("rax") number => result,
+        in("rdi") arg0,
+        in("rsi") arg1,
+        in("rdx") arg2,
+        in("r10") arg3,
+        out("rcx") _,
+        out("r11") _,
         options(nostack),
     );
     result
@@ -428,6 +470,61 @@ pub fn endpoint_recv_cap_blocking(handle: u32) -> SysResult<ReceivedCap> {
             Err(error) => return Err(error),
         }
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DeviceDescription {
+    pub kind: u32,
+    pub device_id: u32,
+    pub mmio_base: u64,
+    pub mmio_len: u64,
+    pub irq: u32,
+    pub pci_bus: u8,
+    pub pci_device: u8,
+    pub pci_function: u8,
+    pub pci_bar: u8,
+    pub common_offset: u32,
+    pub isr_offset: u32,
+    pub device_offset: u32,
+    pub notify_offset: u32,
+    pub notify_multiplier: u32,
+    pub reserved: u32,
+}
+
+impl DeviceDescription {
+    pub const fn empty() -> DeviceDescription {
+        DeviceDescription {
+            kind: DEVICE_KIND_UNKNOWN,
+            device_id: 0,
+            mmio_base: 0,
+            mmio_len: 0,
+            irq: 0,
+            pci_bus: 0,
+            pci_device: 0,
+            pci_function: 0,
+            pci_bar: 0,
+            common_offset: 0,
+            isr_offset: 0,
+            device_offset: 0,
+            notify_offset: 0,
+            notify_multiplier: 0,
+            reserved: 0,
+        }
+    }
+}
+
+pub fn device_info(handle: u32) -> SysResult<DeviceDescription> {
+    let mut info = DeviceDescription::empty();
+    let value = unsafe {
+        syscall3(
+            SYSCALL_DEVICE_INFO,
+            handle as u64,
+            &mut info as *mut DeviceDescription as u64,
+            0,
+        )
+    };
+    decode(value).map(|_| info)
 }
 
 pub fn device_count(directory: u32) -> SysResult<u32> {

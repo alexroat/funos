@@ -34,9 +34,10 @@ in progress; M4a.1 (boot handoff and virtio-mmio discovery), M4a.2 (endpoint
 capability transport), M4a.3a (device directory, device capabilities, MMIO),
 M4a.3b1 (DMA/surface buffers), M4a.3b2 (per-device GIC IRQ delivery),
 M4a.4 (modern VirtIO MMIO transport, virtio-gpu 2D and display service),
-M4a.5 (virtio-input and input service), and M4a.6 (terminal service, embedded
-bitmap font and visual shell) are complete; M4a.7 (x86_64 virtio-pci port) is
-next.
+M4a.5 (virtio-input and input service), M4a.6 (terminal service, embedded
+bitmap font and visual shell), and M4a.7 (x86_64 user boot, virtio-pci and
+visual stack) are complete; M4a is accepted (ADR-0057). M4b storage is next
+and has not started.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -46,9 +47,11 @@ is arm64 -> x86_64 -> arm32 -> x86_32, while all four targets keep booting in
 CI. There is now per-device GIC SPI delivery for claimed Device capabilities on
 arm64 (M4a.3b2), a user-space virtio-gpu 2D display service with QMP-verified
 640x480 scanout (M4a.4), a virtio-input keyboard service receiving QMP-injected
-keys (M4a.5), and a terminal service with a native visual shell (M4a.6), but
-still no general MSI/PCI interrupt framework, kernel framebuffer, device-driver
-framework, filesystem, networking, or POSIX layer. The reopened M3.5 gate is
+keys (M4a.5), a terminal service with a native visual shell (M4a.6), and the
+same visual stack on x86_64 through virtio-pci with polling completion
+(M4a.7), but still no general MSI/PCI interrupt framework, kernel framebuffer,
+device-driver framework, filesystem, networking, or POSIX layer. M4a is
+accepted by ADR-0057; M4b storage has not started. The reopened M3.5 gate is
 closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
@@ -320,10 +323,52 @@ closed green by ADR-0046.
   each damage rectangle. The display now uses the rectangle's guest offset.
 - Verification: `make ci` exit 0 in 33 s (incremental final run), 0 warnings,
   105 host tests, all four kernel builds, 127 smoke OK results. See ADR-0055.
-- Limits: arm64 modern virtio-mmio; no multi-screen scrollback history
-  navigation, mouse, resize, or compositor; x86_64 virtio-pci remains M4a.7.
-  M4a arm64 visual acceptance is met; M4a stays open for the x86_64 port and
-  acceptance review.
+- Limits: arm64 modern virtio-mmio at this point; no multi-screen scrollback
+  history navigation, mouse, resize, or compositor. The x86_64 port and
+  acceptance review followed in M4a.7 (ADR-0056, ADR-0057); M4a is complete.
+
+## M4a.7: x86_64 user boot and virtio-pci visual port (complete 2026-12-18)
+
+- Added a dedicated x86_64 user target/linker (`targets/x86_64-user-funos.json`,
+  `targets/x86_64-user.ld`), x86_64 builds of init/child/console/shell/shared/
+  notifier/display/input/terminal, and an x86_64 initrd. The runtime uses
+  `int 0x80` with rax/rdi/rsi/rdx/r10/r8/r9 on x86_64 and the existing
+  `svc #0` arm64 ABI.
+- Ported the ELF loader/init-smoke path, shared/DMA mapping, console/shell boot,
+  and an initrd `init` process to x86_64. QEMU `pc` boots the x86_64
+  kernel + initrd headlessly.
+- Extended the Device ABI with `VirtioPci`, PCI metadata, and the stable
+  `DeviceDescription` (`SYSCALL_DEVICE_INFO`). The device window uses an 8-page
+  stride (32 slots, 256 pages) so the 16 KiB modern BAR fits; device pages use
+  PCD|PWT and are rejected as ordinary syscall buffers.
+- Added a kernel PCI scan for QEMU/SeaBIOS-assigned virtio-gpu-pci
+  (1af4:1050) and virtio-keyboard-pci (1af4:1052) modern BAR4 functions. The
+  kernel parses common/ISR/device/notify capabilities and the notify
+  multiplier, enables memory/bus mastering, and appends DeviceInfo entries.
+  BAR assignment remains firmware-owned.
+- Added `funos_virtio::Pci` and a transport enum. Display and input services
+  select Mmio/Pci from DeviceDescription and use the same surface, damage,
+  terminal, shell, and raw-event capability contracts. x86_64 completion is
+  polled; `device_irq_wait` is a non-blocking WouldBlock / blocking
+  NotSupported stub and ack validates the Device capability. Markers are
+  `virtio pci ok`, `poll ok`, and `funos-init: device polling path ok`.
+- QEMU x86_64 visual mode attaches virtio-gpu-pci/virtio-keyboard-pci and
+  passes `-vga none` so QMP screendump captures the 640x480 virtio-gpu scanout.
+  `--gpu-only` keeps the static test pattern.
+- Verified x86_64 with `init-smoke-x86_64`, `shell-smoke-x86_64`,
+  `m4a-probe-smoke-x86_64`, `m4a-display-smoke-x86_64`,
+  `m4a-input-smoke-x86_64`, and `m4a-terminal-smoke-x86_64`. The terminal QMP
+  test types `help` and `echo hi`, checks the transcript and three prompts, and
+  verifies a 640x480 screendump; the display test checks four quadrant pixels.
+- Evidence: `make ci` exit 0 in 56 s (incremental final run), 0 warnings, 105
+  host tests, all four kernel builds, 133 smoke OK results. See ADR-0056 and
+  ADR-0057.
+- Limits: x86_64 completion is polled; no general PCI/MSI/IOAPIC interrupt
+  framework, hotplug, IOMMU, legacy I/O BAR, MSI-X, or kernel BAR assignment.
+  One 640x480 surface/terminal, ASCII glyphs, no mouse/resize/compositor, and
+  no multi-screen scrollback history remain. Init is the device manager
+  (ADR-0050); a separate restartable manager is future work. x86_64 has no
+  exec-smoke; some SMP/AP smokes remain arm64-only.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -1175,7 +1220,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 33 s (incremental); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with key sequences, transcript and 640x480 2-pixel screendump, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 56 s (incremental); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with key sequences, transcript and 640x480 2-pixel screendump, x86_64 `init-smoke`/`shell-smoke` and the x86_64 M4a probe/display/input/terminal QMP targets, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1303,15 +1348,17 @@ M3.3b1, M3.3b2a, M3.3b2b, M3.3b3/M3.4a, M3.2c3a, and M3.2c3b are complete.
 The M3 objective list is complete. Deferred hardening: process-owned address
 spaces, service restart, non-arm64 user loaders/console services, timeouts/
 reply ordering, and a non-polling serial input path. M3.5 is closed GREEN by
-ADR-0046. M4a is in progress: M4a.1, M4a.2, M4a.3a, M4a.3b1 (DMA/surface buffers),
-M4a.3b2 (per-device GIC IRQ delivery), M4a.4 (modern VirtIO MMIO transport,
-virtio-gpu 2D and display service), M4a.5 (virtio-input and input service), and
-M4a.6 (terminal service, bitmap font and visual shell) are complete; M4a.7
-(x86_64 virtio-pci port) is next. See `docs/m4a-plan.md`.
+ADR-0046. M4a is complete and accepted (ADR-0057): M4a.1, M4a.2, M4a.3a, M4a.3b1
+(DMA/surface buffers), M4a.3b2 (per-device GIC IRQ delivery), M4a.4 (modern
+VirtIO MMIO transport, virtio-gpu 2D and display service), M4a.5 (virtio-input
+and input service), M4a.6 (terminal service, bitmap font and visual shell), and
+M4a.7 (x86_64 user boot, virtio-pci and visual stack) are complete. M4b storage
+is next and has not started. See `docs/m4a-plan.md`.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture. arm64 M4a device mappings are explicit Device-nGnRnE; the
-x86_64 MMIO direct-map aliases must be tightened in the x86_64 port. The first
+x86_64 device MMIO user mappings are PCD|PWT, while the supervisor direct-map
+aliases remain a future hardening item. The first
 M3 vertical slice and M4a use
 arm64 QEMU virt as the reference target (ADR-0014); x86_64 is second, arm32
 third, x86_32 last. All four targets remain bootable and tested, and feature
@@ -1419,3 +1466,4 @@ boundary
 - 2026-12-18: M4a.4 VirtIO MMIO/display: reusable modern virtio-mmio transport, init GPU cap handoff to a separate display service, 640x480 B8G8R8A8 virtio-gpu 2D resource/scanout/transfer/flush, live Device IRQ validation, QMP screendump with 4-pixel verification, and `m4a-display-smoke`. `make ci` passed in 31 s (incremental) with 105 host tests, 0 warnings, and 125 smoke OK results.
 - 2026-12-18: M4a.5 virtio-input/input service: 8-buffer `MultiQueue`, keyboard Device cap handoff to a separate input service, live keyboard IRQ, raw EV_KEY markers and `MSG_INPUT_EVENT` endpoint, QMP runner script actions and `send-key`, and `m4a-input-smoke`. `make ci` passed in 31 s (incremental) with 105 host tests, 0 warnings, and 126 smoke OK results.
 - 2026-12-18: M4a.6 terminal service/visual shell: surface cap + private damage endpoint handoff, 8x16 public-domain-derived font, terminal service, send-only shell output cap, QMP key sequences and deterministic transcript, and `m4a-terminal-smoke` with QMP screendump. Fixed the partial-transfer guest offset bug. `make ci` passed in 33 s (incremental) with 105 host tests, 0 warnings, and 127 smoke OK results.
+- 2026-12-18: M4a.7 x86_64 user boot/virtio-pci: dedicated x86_64 user target/linker/initrd, `int 0x80` runtime ABI, ELF loader/init-smoke, PCI scan and DeviceDescription, 8-page device window/uncached BAR mapping, polling virtio-pci transport, x86_64 init/shell/M4a QMP targets. `make ci` passed in 56 s (incremental) with 105 host tests, 0 warnings, and 133 smoke OK results. M4a accepted by ADR-0057.

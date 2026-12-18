@@ -21,14 +21,15 @@
 #[cfg(feature = "smp-ipc-smoke")]
 use core::sync::atomic::{AtomicUsize, Ordering};
 use funos_abi::{
-    Badge, BootInfo, DeviceInfo, Error, Handle, Message, Rights, SysResult, DMA_FLAG_SURFACE,
-    MAX_DEVICES, USER_DMA_PAGES_MAX, USER_SURFACE_PAGES_MAX,
+    Badge, BootInfo, DeviceDescription, DeviceInfo, Error, Handle, Message, Rights, SysResult,
+    DMA_FLAG_SURFACE, MAX_DEVICES, USER_DMA_PAGES_MAX, USER_SURFACE_PAGES_MAX,
 };
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 use funos_abi::{
-    USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DMA_BASE_64, USER_PAGE_SIZE,
-    USER_SURFACE_BASE_64,
+    USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DEVICE_STRIDE_PAGES, USER_PAGE_SIZE,
 };
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+use funos_abi::{USER_DMA_BASE_64, USER_SURFACE_BASE_64};
 use funos_kernel_core::cap::CapabilitySpace;
 use funos_kernel_core::ipc::{CapTransfer, Endpoint, Notification, ReceivedMessage, SharedMemory};
 use funos_kernel_core::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
@@ -1129,6 +1130,23 @@ pub fn device_count(process: usize, handle: Handle) -> SysResult<usize> {
     Ok(state.device_count)
 }
 
+pub fn device_info(process: usize, handle: Handle) -> SysResult<DeviceDescription> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let objects = OBJECTS.lock();
+    let state = objects.as_ref().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::READ)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::Device {
+        return Err(Error::InvalidHandle);
+    }
+    let index = info.object();
+    if index >= state.device_count || index >= MAX_DEVICES {
+        return Err(Error::InvalidArgument);
+    }
+    Ok(state.devices[index].description())
+}
+
 pub fn device_claim(process: usize, handle: Handle, index: usize) -> SysResult<Handle> {
     let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
     let mut caps = caps_lock.lock();
@@ -1169,7 +1187,7 @@ pub fn device_claim(process: usize, handle: Handle, index: usize) -> SysResult<H
 }
 
 pub fn device_map(process: usize, handle: Handle) -> SysResult<u64> {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     {
         let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
         let caps = caps_lock.lock();
@@ -1184,7 +1202,8 @@ pub fn device_map(process: usize, handle: Handle) -> SysResult<u64> {
         if index >= state.device_count || index >= MAX_DEVICES {
             return Err(Error::InvalidArgument);
         }
-        if index >= USER_DEVICE_PAGES_MAX as usize {
+        let stride = USER_DEVICE_STRIDE_PAGES as usize;
+        if index >= (USER_DEVICE_PAGES_MAX as usize) / stride {
             return Err(Error::NoSlots);
         }
         let device = state.devices[index];
@@ -1192,14 +1211,18 @@ pub fn device_map(process: usize, handle: Handle) -> SysResult<u64> {
             return Err(Error::InvalidArgument);
         }
         let page = device.mmio_base & !(USER_PAGE_SIZE - 1);
+        let pages = ((device.mmio_len + USER_PAGE_SIZE - 1) / USER_PAGE_SIZE) as usize;
+        if pages == 0 || pages > stride {
+            return Err(Error::InvalidArgument);
+        }
         let writable = capability.rights().contains(Rights::WRITE);
-        if !crate::arch::map_user_device_page_current(index, page, writable) {
+        if !crate::arch::map_user_device_pages_current(index, page, pages, writable) {
             return Err(Error::OutOfMemory);
         }
         let offset = device.mmio_base & (USER_PAGE_SIZE - 1);
-        Ok(USER_DEVICE_BASE_64 + (index as u64) * USER_PAGE_SIZE + offset)
+        Ok(USER_DEVICE_BASE_64 + (index as u64) * (stride as u64) * USER_PAGE_SIZE + offset)
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
         let _ = (process, handle);
         Err(Error::NotSupported)
@@ -1230,7 +1253,31 @@ pub fn device_irq_wait(process: usize, handle: Handle, block: bool) -> SysResult
         };
         crate::device_irq::wait(index, cpu, waiter)
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(target_arch = "x86_64")]
+    {
+        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let objects = OBJECTS.lock();
+        let state = objects.as_ref().ok_or(Error::Internal)?;
+        let capability = caps.lookup(handle, Rights::WAIT)?;
+        let info = state.objects.lookup(capability.object())?;
+        if info.kind() != ObjectKind::Device {
+            return Err(Error::InvalidHandle);
+        }
+        let index = info.object();
+        if index >= state.device_count || index >= MAX_DEVICES {
+            return Err(Error::InvalidArgument);
+        }
+        // The x86_64 M4a.7 slice uses the virtio-pci polling transport and has
+        // no PCI/MSI interrupt route yet. A blocking wait would never be woken;
+        // reject it instead of parking the caller forever.
+        if block {
+            Err(Error::NotSupported)
+        } else {
+            Err(Error::WouldBlock)
+        }
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
         let _ = (process, handle, block);
         Err(Error::NotSupported)
@@ -1255,7 +1302,24 @@ pub fn device_irq_ack(process: usize, handle: Handle) -> SysResult<()> {
         }
         crate::device_irq::ack(index)
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(target_arch = "x86_64")]
+    {
+        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+        let caps = caps_lock.lock();
+        let objects = OBJECTS.lock();
+        let state = objects.as_ref().ok_or(Error::Internal)?;
+        let capability = caps.lookup(handle, Rights::WAIT)?;
+        let info = state.objects.lookup(capability.object())?;
+        if info.kind() != ObjectKind::Device {
+            return Err(Error::InvalidHandle);
+        }
+        let index = info.object();
+        if index >= state.device_count || index >= MAX_DEVICES {
+            return Err(Error::InvalidArgument);
+        }
+        Ok(())
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
         let _ = (process, handle);
         Err(Error::NotSupported)
@@ -1333,7 +1397,7 @@ pub fn dma_physical(process: usize, handle: Handle) -> SysResult<u64> {
 }
 
 pub fn map_dma_buffer(process: usize, handle: Handle) -> SysResult<u64> {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     {
         let mut processes = PROCESSES.lock();
         let table = processes.as_mut().ok_or(Error::Internal)?;
@@ -1388,7 +1452,7 @@ pub fn map_dma_buffer(process: usize, handle: Handle) -> SysResult<u64> {
             Ok(USER_DMA_BASE_64)
         }
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
         let _ = (process, handle);
         Err(Error::NotSupported)

@@ -7,8 +7,10 @@ arm64 MMIO mapping in the init device-manager stage, and M4a.3b1 adds
 physically contiguous DMA/surface buffers, M4a.3b2 adds per-device GIC SPI
 wait/ack for claimed Device capabilities (arm64), M4a.4 adds a user-space
 modern virtio-mmio transport and a virtio-gpu 2D display service, M4a.5
-adds a virtio-input keyboard service, and M4a.6 adds a terminal service with a
-visual shell; x86_64 virtio-pci remains M4a.7.** The
+adds a virtio-input keyboard service, M4a.6 adds a terminal service with a
+visual shell, and M4a.7 adds the x86_64 user boot path and virtio-pci visual
+port. M4a is accepted (ADR-0057); x86_64 PCI completion is polled and a general
+PCI/MSI interrupt framework remains future work.** The
 target model is ADR-0006. The APIs named below are planned interfaces, not
 current crate exports. Nothing here is copied from Linux; this is a mapping
 guide for clean-room ports from public specifications, permissively licensed

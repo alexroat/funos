@@ -10,14 +10,16 @@
 #![no_main]
 
 use funos_runtime as rt;
-use funos_virtio::{Buffer as VirtioBuffer, Mmio, MultiQueue};
+use funos_virtio::{Buffer as VirtioBuffer, MultiQueue, PciConfig, Transport};
 
 static START: &[u8] = b"funos-input: start\n";
 static MAPPED: &[u8] = b"funos-input: device mapped\n";
 static MMIO_OK: &[u8] = b"funos-input: virtio mmio ok\n";
+static PCI_OK: &[u8] = b"funos-input: virtio pci ok\n";
 static QUEUE_OK: &[u8] = b"funos-input: queue ok\n";
 static READY: &[u8] = b"funos-input: ready\n";
 static IRQ_OK: &[u8] = b"funos-input: irq ok\n";
+static POLL_OK: &[u8] = b"funos-input: poll ok\n";
 static KEY_PREFIX: &[u8] = b"funos-input: key type=";
 static CODE_PREFIX: &[u8] = b" code=";
 static VALUE_PREFIX: &[u8] = b" value=";
@@ -93,11 +95,31 @@ pub extern "C" fn _start() -> ! {
         Err(_) => fail(),
     };
     send_bytes(MAPPED);
-    let mmio = Mmio::new(mmio_address);
-    if mmio.initialize(INPUT_DEVICE_ID).is_err() {
-        fail();
-    }
-    send_bytes(MMIO_OK);
+    let description = match rt::device_info(input) {
+        Ok(description) => description,
+        Err(_) => fail(),
+    };
+    let transport = if description.kind == rt::DEVICE_KIND_VIRTIO_PCI {
+        {
+            let config = PciConfig {
+                base: mmio_address,
+                device_id: description.device_id,
+                common_offset: description.common_offset as u64,
+                isr_offset: description.isr_offset as u64,
+                device_offset: description.device_offset as u64,
+                notify_offset: description.notify_offset as u64,
+                notify_multiplier: description.notify_multiplier as u64,
+            };
+            Transport::pci(&config, INPUT_DEVICE_ID)
+        }
+    } else {
+        Transport::mmio(mmio_address, INPUT_DEVICE_ID)
+    };
+    let transport = match transport {
+        Ok(transport) => transport,
+        Err(_) => fail(),
+    };
+    send_bytes(if transport.is_pci() { PCI_OK } else { MMIO_OK });
 
     let queue_handle = match rt::dma_create(QUEUE_PAGES, false) {
         Ok(handle) => handle,
@@ -111,7 +133,7 @@ pub extern "C" fn _start() -> ! {
         Ok(address) if address != 0 && address % 4096 == 0 => address,
         _ => fail(),
     };
-    if mmio
+    if transport
         .setup_queue(
             0,
             QUEUE_NUM,
@@ -123,7 +145,7 @@ pub extern "C" fn _start() -> ! {
     {
         fail();
     }
-    mmio.driver_ok();
+    transport.driver_ok();
     let mut queue = MultiQueue::new(
         QUEUE_NUM,
         queue_va + DESC_OFFSET,
@@ -144,22 +166,26 @@ pub extern "C" fn _start() -> ! {
         }
         index += 1;
     }
-    mmio.notify(0);
+    transport.notify(0);
     send_bytes(QUEUE_OK);
     send_bytes(READY);
 
-    let mut irq_seen = false;
+    let mut completion_seen = false;
     loop {
-        if rt::device_irq_wait_blocking(input).is_err() {
+        if transport.is_pci() {
+            while !queue.used_pending() {
+                core::hint::spin_loop();
+            }
+        } else if rt::device_irq_wait_blocking(input).is_err() {
             fail();
         }
-        if !irq_seen {
-            irq_seen = true;
-            send_bytes(IRQ_OK);
+        if !completion_seen {
+            completion_seen = true;
+            send_bytes(if transport.is_pci() { POLL_OK } else { IRQ_OK });
         }
-        let status = mmio.interrupt_status();
+        let status = transport.interrupt_status();
         if status != 0 {
-            mmio.interrupt_ack(status);
+            transport.interrupt_ack(status);
         }
         if rt::device_irq_ack(input).is_err() {
             fail();
@@ -203,7 +229,7 @@ pub extern "C" fn _start() -> ! {
             reposted = true;
         }
         if reposted {
-            mmio.notify(0);
+            transport.notify(0);
         }
     }
 }

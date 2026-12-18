@@ -34,6 +34,7 @@ static DMA_BUFFER_OK: &[u8] = b"funos-init: dma buffer mapping ok\n";
 static SURFACE_OK: &[u8] = b"funos-init: surface mapping ok\n";
 static BUFFER_FAILED: &[u8] = b"funos-init: dma/surface mapping failed\n";
 static DEVICE_IRQ_OK: &[u8] = b"funos-init: device irq path ok\n";
+static DEVICE_POLL_OK: &[u8] = b"funos-init: device polling path ok\n";
 static DISPLAY_NAME: &[u8] = b"display";
 static DISPLAY_STARTED: &[u8] = b"funos-init: display started\n";
 static INPUT_NAME: &[u8] = b"input";
@@ -114,6 +115,7 @@ fn probe_devices() -> Option<Devices> {
     let mut input = 0u32;
     let mut probed = false;
     let mut irq_tested = false;
+    let mut pci_seen = false;
     let mut index = 0u32;
     while index < count {
         let handle = match rt::device_claim(directory, index) {
@@ -131,6 +133,17 @@ fn probe_devices() -> Option<Devices> {
                 return None;
             }
         };
+        let description = match rt::device_info(handle) {
+            Ok(description) => description,
+            Err(_) => {
+                let _ = rt::cap_revoke(handle);
+                let _ = rt::write(DEVICE_PROBE_FAILED);
+                return None;
+            }
+        };
+        if description.kind == rt::DEVICE_KIND_VIRTIO_PCI {
+            pci_seen = true;
+        }
         if !probed {
             // A device MMIO page must not be accepted as an ordinary user
             // syscall buffer. The kernel's normal-memory page check must reject
@@ -164,9 +177,16 @@ fn probe_devices() -> Option<Devices> {
             }
             irq_tested = true;
         }
-        // SAFETY: device_map mapped the device's MMIO page and returned its
-        // base. VirtIO MMIO DeviceID is the 32-bit register at offset 8.
-        let id = unsafe { core::ptr::read_volatile((address + 8) as *const u32) };
+        // VirtIO MMIO exposes DeviceID at register offset 8. A virtio-pci
+        // device has no such register in its common configuration; the PCI
+        // scan supplies the device id in the DeviceDescription.
+        let id = if description.kind == rt::DEVICE_KIND_VIRTIO_PCI {
+            description.device_id
+        } else {
+            // SAFETY: device_map mapped the device's MMIO page and returned
+            // its base.
+            unsafe { core::ptr::read_volatile((address + 8) as *const u32) }
+        };
         if id == 16 {
             gpu = handle;
             let _ = rt::write(DEVICE_GPU_FOUND);
@@ -182,7 +202,11 @@ fn probe_devices() -> Option<Devices> {
     // the display service and retains the input capability for M4a.5.
     let _ = rt::cap_revoke(probe_endpoint);
     if irq_tested {
-        let _ = rt::write(DEVICE_IRQ_OK);
+        let _ = rt::write(if pci_seen {
+            DEVICE_POLL_OK
+        } else {
+            DEVICE_IRQ_OK
+        });
     }
     let _ = rt::write(DEVICE_PROBE_DONE);
     Some(Devices { gpu, input })

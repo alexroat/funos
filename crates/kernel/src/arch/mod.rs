@@ -76,7 +76,7 @@ pub(crate) use arm64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::map_user_buffer_pages_current;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
-pub(crate) use arm64::mmu::map_user_device_page_current;
+pub(crate) use arm64::mmu::map_user_device_pages_current;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::map_user_shared_pages_current;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
@@ -199,7 +199,15 @@ pub use x86_32::{
     serial_init, serial_putc,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub use x86_64::load_user_image;
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::destroy_user_address_space;
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::map_user_buffer_pages_current;
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::map_user_device_pages_current;
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::map_user_shared_pages_current;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::tlb_current_root;
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
@@ -210,6 +218,8 @@ pub(crate) use x86_64::mmu::unmap_user_page;
 pub(crate) use x86_64::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
+#[cfg(all(feature = "init-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_init_smoke;
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_sched_smoke;
 #[cfg(all(feature = "smp-ipc-smoke", target_arch = "x86_64"))]
@@ -254,12 +264,18 @@ pub use x86_64::{
     serial_init, serial_putc,
 };
 
-#[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
+#[cfg(all(
+    feature = "task-smoke",
+    not(any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 pub fn load_user_image(_bytes: &[u8]) -> Option<(usize, u64)> {
     None
 }
 
-#[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
+#[cfg(all(
+    feature = "task-smoke",
+    not(any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 pub(crate) fn map_user_shared_pages_current(_frames: &[u64], _writable: bool) -> bool {
     false
 }

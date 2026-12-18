@@ -885,6 +885,32 @@ Observed markers (QEMU/TCG, one vCPU):
   no multi-screen scrollback navigation, mouse, resize, compositor, or Unicode;
   QMP `keys` does not synthesize Shift/uppercase. See ADR-0055.
 
+## M4a.7 x86_64 visual-stack evidence (2026-12-18)
+
+- `make ci`: exit 0 in 56 s (incremental final run), 0 warnings, 105 host tests
+  (26 ABI + 79 kernel-core), all four kernel builds, 133 `funos-smoke: OK`
+  results.
+- x86_64 `m4a-terminal-smoke-x86_64`: QMP keys type `help` then `echo hi`;
+  terminal transcript lines, three `funos-terminal: prompt` markers, and a
+  640x480 screendump with two pixel checks. The x86_64 framebuffer image is
+  pixel-identical to the arm64 terminal image.
+- x86_64 `m4a-display-smoke-x86_64`: GPU-only `virtio-gpu-pci` display service,
+  QMP 640x480 screendump with four quadrant pixel checks, 2-pixel terminal
+  checks on the other path; no VGA fallback (runner passes `-vga none`).
+- x86_64 `m4a-input-smoke-x86_64`: input service polling, QMP `send-key` qcode
+  `a`, raw KEY_A code 30 down/up, and `funos-input: poll ok`.
+- x86_64 `init-smoke-x86_64` and `shell-smoke-x86_64`: initrd init, shared/
+  notification/capability-transfer/DMA/surface/device probe, serial console
+  and native shell.
+- x86_64 device discovery: 2 virtio-pci functions, BAR4 at 0xfe000000/0xfe004000
+  (QEMU firmware assignment), 8-page device-window stride, 16 KiB BAR map,
+  PCD|PWT device pages, DeviceDescription syscall. Completion is polled; the
+  device IRQ syscall has no x86_64 interrupt source.
+- Limits: x86_64 polling/no PCI/MSI/IOAPIC, one 640x480 surface/terminal,
+  ASCII, no mouse/resize/compositor, no multi-screen scrollback, init remains
+  the device manager, x86_64 exec-smoke absent; some SMP/AP smokes arm64-only.
+  M4a is accepted by ADR-0057. See ADR-0056.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

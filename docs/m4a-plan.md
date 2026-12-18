@@ -1,11 +1,10 @@
 # M4a plan - user-space visual stack
 
-Status: **in progress**. M4a.1, M4a.2, M4a.3a, M4a.3b1, M4a.3b2, M4a.4, M4a.5, and
-M4a.6 are complete (2026-12-18); M4a.7 is next. The reference target
-is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
-M4a stays open until the acceptance in ADR-0008 is met on the reference target
-and the x86_64 port is built and boot-validated. No M4b storage work starts
-before M4a is accepted.
+Status: **complete and accepted** (2026-12-18, ADR-0057). M4a.1 through M4a.7
+are complete: arm64 QEMU virt with real device-tree discovery, the full visual
+stack, and the x86_64 virtio-pci port. The reference target is arm64 QEMU virt
+(ADR-0014). The acceptance in ADR-0008 is met on arm64 and the visual stack is
+boot-validated on x86_64. M4a is accepted; M4b storage has not started.
 
 ## Fixed constraints
 
@@ -200,8 +199,49 @@ before M4a is accepted.
   127 smoke OK results. See ADR-0055.
 - M4a arm64 acceptance is met: the full-screen terminal shows a prompt, typed
   input reaches the shell, commands run, and CI verifies it headlessly without
-  the shell receiving raw framebuffer or keyboard access. M4a stays open for
-  the x86_64 port and the M4a acceptance review.
+  the shell receiving raw framebuffer or keyboard access. The x86_64 port and
+  acceptance followed in M4a.7 (ADR-0056, ADR-0057).
+
+### M4a.7 - x86_64 port and M4a review (complete 2026-12-18)
+
+- Added `targets/x86_64-user-funos.json` and `targets/x86_64-user.ld`, x86_64
+  builds of init/child/console/shell/shared/notifier/display/input/terminal,
+  an x86_64 initrd, the `int 0x80` runtime ABI, the ELF loader/init-smoke path,
+  shared/DMA mapping, and an initrd `init` process. Init, console, shell, probe,
+  display, input, and terminal boot under QEMU `pc`.
+- Extended DeviceInfo with VirtioPci/PCI metadata and added the
+  `SYSCALL_DEVICE_INFO` DeviceDescription. The kernel scans QEMU/SeaBIOS-assigned
+  virtio-gpu-pci (1af4:1050) and virtio-keyboard-pci (1af4:1052) modern BAR4
+  capabilities, exposes common/ISR/device/notify offsets and the notify
+  multiplier, and maps the 16 KiB BAR with an 8-page device-window stride.
+  Device pages use PCD|PWT and are rejected as ordinary syscall buffers.
+- Added `funos_virtio::Pci` and a transport enum; display/input services choose
+  Mmio/Pci from DeviceDescription and keep the surface, damage, terminal, shell,
+  and input-event contracts. x86_64 completion is polled (no PCI/MSI/IOAPIC
+  route yet); the device IRQ syscall is a WouldBlock/NotSupported stub and ack
+  validates the Device capability.
+- QEMU x86_64 visual mode uses virtio-gpu-pci/virtio-keyboard-pci and
+  `-vga none` so QMP screendump captures the 640x480 virtio-gpu scanout.
+- Added x86_64 init-smoke, shell-smoke, and M4a probe/display/input/terminal
+  smokes to CI. The terminal QMP test types `help` and `echo hi` and verifies
+  transcript, three prompt markers, and a 640x480 screendump; the display test
+  verifies four quadrant pixels.
+- Evidence: `make ci` exit 0 in 56 s (incremental final run), 0 warnings, 105
+  host tests, all four kernel builds, 133 smoke OK results. See ADR-0056 and
+  ADR-0057.
+- Limits: x86_64 polling; no general PCI/MSI/IOAPIC framework, hotplug, IOMMU,
+  legacy I/O BAR, MSI-X, or kernel BAR assignment; one 640x480 surface/terminal;
+  ASCII glyphs; no mouse/resize/compositor; no multi-screen scrollback history;
+  init is the device manager; x86_64 has no exec-smoke and some SMP/AP smokes
+  remain arm64-only.
+
+### M4a acceptance review (complete 2026-12-18)
+
+- ADR-0057 accepts M4a after checking the ADR-0008 visual-stack requirements,
+  the arm64 reference-target evidence, the x86_64 port, all-four-target CI,
+  QMP screendump/key-injection transcripts on both architectures, and the
+  documented limitations. M4b storage work may start; it was not started in
+  this round.
 
 ## Open points resolved before the relevant increment
 
@@ -221,3 +261,7 @@ before M4a is accepted.
 - QMP screendump strategy resolved in M4a.4: built-in PPM pixel checks, no OCR,
   no host image library. The deterministic terminal transcript is resolved in
   M4a.6 via `funos-terminal: out` and `funos-terminal: prompt` markers.
+- x86_64 user boot, PCI discovery, DeviceDescription, virtio-pci transport,
+  polling completion, and the x86_64 visual stack resolved by ADR-0056 (M4a.7).
+- M4a acceptance review resolved by ADR-0057; M4a is accepted and M4b storage
+  is not started.
