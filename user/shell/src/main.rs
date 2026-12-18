@@ -164,6 +164,41 @@ fn fs_path_message(fs_request: u32, tag: u32, shared: u64, path: &[u8], data_len
     send_fs(fs_request, &message)
 }
 
+fn fs_open(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8], flags: u32) -> Option<u32> {
+    if !put_path(shared, path) {
+        return None;
+    }
+    let mut message = rt::Message::new(rt::MSG_FS_OPEN);
+    message.words[0] = path.len() as u32;
+    message.words[1] = flags;
+    if !send_fs(fs_request, &message) {
+        return None;
+    }
+    match recv_fs(fs_reply) {
+        Some(reply) if reply.tag == rt::MSG_FS_FD && reply.words[0] == 0 => Some(reply.words[1]),
+        _ => None,
+    }
+}
+
+fn fs_close(fs_request: u32, fs_reply: u32, fd: u32) -> bool {
+    let mut message = rt::Message::new(rt::MSG_FS_CLOSE);
+    message.words[0] = fd;
+    if !send_fs(fs_request, &message) {
+        return false;
+    }
+    wait_fs_done(fs_reply)
+}
+
+fn fs_write_fd(fs_request: u32, fs_reply: u32, fd: u32, length: usize) -> bool {
+    let mut message = rt::Message::new(rt::MSG_FS_WRITE_FD);
+    message.words[0] = fd;
+    message.words[1] = length as u32;
+    if !send_fs(fs_request, &message) {
+        return false;
+    }
+    wait_fs_done(fs_reply)
+}
+
 fn fs_list_path(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8]) -> bool {
     if !fs_path_message(fs_request, rt::MSG_FS_LIST_PATH, shared, path, 0) {
         return false;
@@ -185,57 +220,97 @@ fn fs_list_path(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8]) -> boo
 }
 
 fn fs_cat_path(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8]) -> bool {
-    if !fs_path_message(fs_request, rt::MSG_FS_READ_PATH, shared, path, 0) {
-        return false;
-    }
-    loop {
-        match recv_fs(fs_reply) {
-            Some(reply) if reply.tag == rt::MSG_FS_DATA => {
-                let length = if reply.words[0] as usize > 512 {
-                    512
-                } else {
-                    reply.words[0] as usize
-                };
-                let mut chunk = [0u8; 52];
-                let mut offset = 0usize;
-                while offset < length {
-                    let mut count = length - offset;
-                    if count > chunk.len() {
-                        count = chunk.len();
+    let fd = match fs_open(fs_request, fs_reply, shared, path, rt::O_RDONLY) {
+        Some(fd) => fd,
+        None => return false,
+    };
+    let mut eof = false;
+    let mut ok = true;
+    while !eof {
+        let mut message = rt::Message::new(rt::MSG_FS_READ_FD);
+        message.words[0] = fd;
+        message.words[1] = 512;
+        if !send_fs(fs_request, &message) {
+            ok = false;
+            break;
+        }
+        let mut data_received = false;
+        loop {
+            match recv_fs(fs_reply) {
+                Some(reply) if reply.tag == rt::MSG_FS_DATA => {
+                    data_received = true;
+                    let length = if reply.words[0] as usize > 512 {
+                        512
+                    } else {
+                        reply.words[0] as usize
+                    };
+                    let mut chunk = [0u8; 52];
+                    let mut offset = 0usize;
+                    while offset < length {
+                        let mut count = length - offset;
+                        if count > chunk.len() {
+                            count = chunk.len();
+                        }
+                        let mut index = 0usize;
+                        while index < count {
+                            chunk[index] = shared_read(shared, offset + index);
+                            index += 1;
+                        }
+                        send_output(&chunk[..count]);
+                        offset += count;
                     }
-                    let mut index = 0usize;
-                    while index < count {
-                        chunk[index] = shared_read(shared, offset + index);
-                        index += 1;
+                    if length == 0 {
+                        eof = true;
                     }
-                    send_output(&chunk[..count]);
-                    offset += count;
+                }
+                Some(reply) if reply.tag == rt::MSG_FS_DONE => {
+                    if reply.words[0] != 0 {
+                        ok = false;
+                    }
+                    if !data_received {
+                        eof = true;
+                    }
+                    break;
+                }
+                _ => {
+                    ok = false;
+                    eof = true;
+                    break;
                 }
             }
-            Some(reply) if reply.tag == rt::MSG_FS_DONE => return reply.words[0] == 0,
-            _ => return false,
+        }
+        if !ok {
+            break;
         }
     }
+    let closed = fs_close(fs_request, fs_reply, fd);
+    ok && closed
 }
 
 fn fs_save_path(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8], text: &[u8]) -> bool {
     let length = text.len() + 1;
-    if length > 512 || !put_path(shared, path) {
+    if length > 512 {
         return false;
     }
+    let fd = match fs_open(
+        fs_request,
+        fs_reply,
+        shared,
+        path,
+        rt::O_WRONLY | rt::O_CREAT | rt::O_TRUNC,
+    ) {
+        Some(fd) => fd,
+        None => return false,
+    };
     let mut index = 0usize;
     while index < text.len() {
         shared_write(shared, index, text[index]);
         index += 1;
     }
     shared_write(shared, text.len(), b'\n');
-    let mut message = rt::Message::new(rt::MSG_FS_SAVE_PATH);
-    message.words[0] = path.len() as u32;
-    message.words[1] = length as u32;
-    if !send_fs(fs_request, &message) {
-        return false;
-    }
-    wait_fs_done(fs_reply)
+    let written = fs_write_fd(fs_request, fs_reply, fd, length);
+    let closed = fs_close(fs_request, fs_reply, fd);
+    written && closed
 }
 
 fn fs_remove_path(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8]) -> bool {

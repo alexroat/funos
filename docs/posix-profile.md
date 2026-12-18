@@ -43,9 +43,10 @@ list is part of the M6 profile declaration.
 ## Progress note
 
 FUNOFS v2 and a path-aware shell (`mkdir`, `cd`, `pwd`, path `ls/cat/save/rm`)
-are implemented (ADR-0076). This is a native filesystem/path layer, not the
-POSIX file-descriptor API: `open/read/write/close`, per-process fds/cwd, stat,
-permissions and the C library remain to be built.
+are implemented (ADR-0076), and the FS service has a service-local
+open/read/write/close descriptor table (ADR-0077). Per-process fds/cwd, stat,
+permissions, the POSIX personality server, libc and `funos-cc` remain to be
+built; no POSIX conformance is claimed.
 
 ## Initial bring-up subset (target; not implemented)
 

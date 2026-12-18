@@ -38,6 +38,20 @@ const MAX_NAME: usize = 16;
 const MAX_PATH: usize = 255;
 const MODE_FILE: u32 = 0o100644;
 const MODE_DIR: u32 = 0o040755;
+const MAX_FDS: usize = 32;
+const O_RDONLY: u32 = 0;
+const O_WRONLY: u32 = 1;
+const O_ACCMODE: u32 = 3;
+const O_CREAT: u32 = 0x40;
+const O_TRUNC: u32 = 0x200;
+
+#[derive(Clone, Copy)]
+struct Fd {
+    inode: u16,
+    offset: u32,
+    flags: u32,
+    used: bool,
+}
 
 static mut SUPERBLOCK: [u8; SECTOR] = [0; SECTOR];
 static mut INODES: [u8; INODE_COUNT * INODE_SIZE] = [0; INODE_COUNT * INODE_SIZE];
@@ -45,6 +59,12 @@ static mut BITMAP: [u8; SECTOR] = [0; SECTOR];
 static mut IO: [u8; SECTOR] = [0; SECTOR];
 static mut DATA: [u8; SECTOR] = [0; SECTOR];
 static mut CWD_INODE: u16 = ROOT_INODE;
+static mut FDS: [Fd; MAX_FDS] = [Fd {
+    inode: 0,
+    offset: 0,
+    flags: 0,
+    used: false,
+}; MAX_FDS];
 static mut SHARED_VA: u64 = 0;
 
 fn send_bytes(bytes: &[u8]) {
@@ -838,6 +858,22 @@ fn send_data(fs_reply: u32, length: usize) {
     message.len = 1;
     let _ = rt::endpoint_send_blocking(fs_reply, &message);
 }
+fn send_fd_reply(fs_reply: u32, fd: Option<u32>) {
+    let mut message = rt::Message::new(rt::MSG_FS_FD);
+    match fd {
+        Some(fd) => {
+            message.words[0] = 0;
+            message.words[1] = fd;
+        }
+        None => {
+            message.words[0] = 1;
+            message.words[1] = 0;
+        }
+    }
+    message.len = 2;
+    let _ = rt::endpoint_send_blocking(fs_reply, &message);
+}
+
 fn send_name(fs_reply: u32, name: &[u8]) {
     let mut message = rt::Message::new(rt::MSG_FS_NAME);
     encode_name(&mut message, name);
@@ -868,6 +904,151 @@ fn list_dir(fs_reply: u32, block_request: u32, block_reply: u32, dir: u16) -> bo
             send_name(fs_reply, &entry[..length]);
         }
         index += 1;
+    }
+    true
+}
+
+fn open_path(block_request: u32, block_reply: u32, path: &[u8], flags: u32) -> Option<u32> {
+    let (parent, name) = resolve_parent(block_request, block_reply, path)?;
+    let inode = match dir_lookup(block_request, block_reply, parent, name) {
+        Some((inode, kind)) => {
+            if kind != 1 {
+                return None;
+            }
+            inode
+        }
+        None => {
+            if (flags & O_CREAT) == 0 {
+                return None;
+            }
+            let inode = alloc_inode(block_request, block_reply)?;
+            inode_set_mode(inode, MODE_FILE);
+            inode_set_parent(inode, parent);
+            if !write_inodes(block_request, block_reply) {
+                let _ = free_inode(block_request, block_reply, inode);
+                return None;
+            }
+            if !dir_add(block_request, block_reply, parent, name, inode, 1) {
+                let _ = free_inode(block_request, block_reply, inode);
+                return None;
+            }
+            inode
+        }
+    };
+    if (flags & O_TRUNC) != 0 {
+        if (flags & O_ACCMODE) == O_RDONLY {
+            return None;
+        }
+        if !truncate_inode(block_request, block_reply, inode) {
+            return None;
+        }
+    }
+    let mut index = 0usize;
+    while index < MAX_FDS {
+        if !unsafe { FDS[index].used } {
+            unsafe {
+                FDS[index] = Fd {
+                    inode,
+                    offset: 0,
+                    flags,
+                    used: true,
+                };
+            }
+            return Some(index as u32);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn fd_close(fd_index: u32) -> bool {
+    if fd_index as usize >= MAX_FDS {
+        return false;
+    }
+    unsafe {
+        if !FDS[fd_index as usize].used {
+            return false;
+        }
+        FDS[fd_index as usize].used = false;
+    }
+    true
+}
+
+fn fd_read(
+    block_request: u32,
+    block_reply: u32,
+    fs_reply: u32,
+    fd_index: u32,
+    maximum: usize,
+) -> bool {
+    if fd_index as usize >= MAX_FDS || maximum > SECTOR {
+        return false;
+    }
+    let (inode, offset, flags) = unsafe {
+        let fd = FDS[fd_index as usize];
+        if !fd.used {
+            return false;
+        }
+        (fd.inode, fd.offset, fd.flags)
+    };
+    if (flags & O_ACCMODE) == O_WRONLY || !is_file(inode) {
+        return false;
+    }
+    let size = inode_size(inode);
+    if offset >= size {
+        send_data(fs_reply, 0);
+        send_done(fs_reply, 0);
+        return true;
+    }
+    let available = (size - offset) as usize;
+    let amount = if available > maximum {
+        maximum
+    } else {
+        available
+    };
+    if !inode_read(
+        block_request,
+        block_reply,
+        inode,
+        offset as usize,
+        &mut data_buf()[..amount],
+    ) {
+        return false;
+    }
+    copy_data_to_shared(amount);
+    send_data(fs_reply, amount);
+    send_done(fs_reply, 0);
+    unsafe {
+        FDS[fd_index as usize].offset = offset + amount as u32;
+    }
+    true
+}
+
+fn fd_write(block_request: u32, block_reply: u32, fd_index: u32, length: usize) -> bool {
+    if fd_index as usize >= MAX_FDS || length > SECTOR || !copy_data_from_shared(length) {
+        return false;
+    }
+    let (inode, offset, flags) = unsafe {
+        let fd = FDS[fd_index as usize];
+        if !fd.used {
+            return false;
+        }
+        (fd.inode, fd.offset, fd.flags)
+    };
+    if (flags & O_ACCMODE) == O_RDONLY || !is_file(inode) {
+        return false;
+    }
+    if !inode_write(
+        block_request,
+        block_reply,
+        inode,
+        offset as usize,
+        &data_buf()[..length],
+    ) {
+        return false;
+    }
+    unsafe {
+        FDS[fd_index as usize].offset = offset + length as u32;
     }
     true
 }
@@ -1026,6 +1207,52 @@ pub extern "C" fn _start() -> ! {
             }
             continue;
         }
+        if message.tag == rt::MSG_FS_OPEN {
+            let length = match copy_path_from_shared(&message, &mut path) {
+                Some(length) => length,
+                None => {
+                    send_fd_reply(fs_reply, None);
+                    continue;
+                }
+            };
+            let fd = open_path(
+                block_request,
+                block_reply,
+                &path[..length],
+                message.words[1],
+            );
+            send_fd_reply(fs_reply, fd);
+            continue;
+        }
+        if message.tag == rt::MSG_FS_CLOSE {
+            let _ = fd_close(message.words[0]);
+            send_done(fs_reply, 0);
+            continue;
+        }
+        if message.tag == rt::MSG_FS_READ_FD {
+            let ok = fd_read(
+                block_request,
+                block_reply,
+                fs_reply,
+                message.words[0],
+                message.words[1] as usize,
+            );
+            if !ok {
+                send_done(fs_reply, 1);
+            }
+            continue;
+        }
+        if message.tag == rt::MSG_FS_WRITE_FD {
+            let ok = fd_write(
+                block_request,
+                block_reply,
+                message.words[0],
+                message.words[1] as usize,
+            );
+            send_done(fs_reply, if ok { 0 } else { 1 });
+            continue;
+        }
+
         let length = match copy_path_from_shared(&message, &mut path) {
             Some(length) => length,
             None => {

@@ -98,6 +98,17 @@ pub const MSG_FS_REMOVE_PATH: u32 = 32;
 pub const MSG_FS_CHDIR: u32 = 33;
 pub const MSG_FS_GETCWD: u32 = 34;
 pub const FS_PATH_OFFSET: usize = 2048;
+pub const MSG_FS_OPEN: u32 = 35;
+pub const MSG_FS_FD: u32 = 36;
+pub const MSG_FS_CLOSE: u32 = 37;
+pub const MSG_FS_READ_FD: u32 = 38;
+pub const MSG_FS_WRITE_FD: u32 = 39;
+pub const O_RDONLY: u32 = 0;
+pub const O_WRONLY: u32 = 1;
+pub const O_RDWR: u32 = 2;
+pub const O_ACCMODE: u32 = 3;
+pub const O_CREAT: u32 = 0x40;
+pub const O_TRUNC: u32 = 0x200;
 
 pub type SysResult<T> = Result<T, i64>;
 
