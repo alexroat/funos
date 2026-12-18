@@ -636,3 +636,9 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0071: H618 U-Boot/SPL/ATF firmware build with host clang.
 - ADR-0072: H618 SD image and FAT16 layout.
 - ADR-0073: H618 serial-initrd boot variant.
+- ADR-0074: M4e.2 desktop pointer, clickable launchers and window hide/show.
+- ADR-0075: POSIX base architecture, device-model clarification and source-level toolchain plan.
+- ADR-0076: FUNOFS v2 hierarchical filesystem and path shell.
+- ADR-0077: POSIX-style file descriptors over FUNOFS v2.
+- ADR-0078: source-level C toolchain (`funos-cc`) and minimal libc.
+- ADR-0079: C file I/O over the native FS protocol (bring-up bridge).

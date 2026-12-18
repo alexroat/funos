@@ -78,12 +78,12 @@ fn wait_for_exit(handle: u32) -> u32 {
     }
 }
 
-fn run_image(name: &[u8]) {
+fn run_image(name: &[u8], fs_request: u32, fs_reply: u32, shared_cap: u32) {
     if name.is_empty() || name.len() > 16 {
         send_output(BAD_NAME);
         return;
     }
-    let handle = match rt::spawn(name, rt::BOOTSTRAP_CAP0, rt::BOOTSTRAP_CAP1, 0, 0) {
+    let handle = match rt::spawn(name, rt::BOOTSTRAP_CAP0, fs_request, fs_reply, shared_cap) {
         Ok(handle) => handle,
         Err(_) => {
             send_output(SPAWN_FAILED);
@@ -378,7 +378,7 @@ fn split_save(arguments: &[u8]) -> Option<(&[u8], &[u8])> {
     Some((name, &arguments[text_start..]))
 }
 
-fn execute(line: &[u8], fs_request: u32, fs_reply: u32, shared: u64) {
+fn execute(line: &[u8], fs_request: u32, fs_reply: u32, shared: u64, shared_cap: u32) {
     let mut start = 0usize;
     while start < line.len() && line[start] == b' ' {
         start += 1;
@@ -397,7 +397,7 @@ fn execute(line: &[u8], fs_request: u32, fs_reply: u32, shared: u64) {
         send_output(text);
         send_output(b"\n");
     } else if let Some(name) = line.strip_prefix(b"run ") {
-        run_image(name);
+        run_image(name, fs_request, fs_reply, shared_cap);
     } else if let Some(name) = line.strip_prefix(b"exec ") {
         if name.is_empty() || name.len() > 16 {
             send_output(BAD_NAME);
@@ -477,36 +477,41 @@ fn execute(line: &[u8], fs_request: u32, fs_reply: u32, shared: u64) {
     }
 }
 
-fn attach_filesystem() -> (u32, u32, u64) {
+fn attach_filesystem() -> (u32, u32, u64, u32) {
     match rt::cap_dup(rt::BOOTSTRAP_CAP2, rt::RIGHTS_SEND) {
         Ok(duplicate) => {
             let _ = rt::cap_revoke(duplicate);
         }
-        Err(_) => return (0, 0, 0),
+        Err(_) => return (0, 0, 0, 0),
     }
     match rt::cap_dup(rt::BOOTSTRAP_CAP3, rt::RIGHTS_RECV) {
         Ok(duplicate) => {
             let _ = rt::cap_revoke(duplicate);
         }
-        Err(_) => return (0, 0, 0),
+        Err(_) => return (0, 0, 0, 0),
     }
     let filesystem_request = rt::BOOTSTRAP_CAP2;
     let filesystem_reply = rt::BOOTSTRAP_CAP3;
     match rt::endpoint_recv_cap_blocking(filesystem_reply) {
         Ok(received) if received.message.tag == rt::MSG_FS_ATTACH => {
             match rt::shared_map(received.capability) {
-                Ok(address) => (filesystem_request, filesystem_reply, address),
-                Err(_) => (filesystem_request, filesystem_reply, 0),
+                Ok(address) => (
+                    filesystem_request,
+                    filesystem_reply,
+                    address,
+                    received.capability,
+                ),
+                Err(_) => (filesystem_request, filesystem_reply, 0, 0),
             }
         }
-        _ => (filesystem_request, filesystem_reply, 0),
+        _ => (filesystem_request, filesystem_reply, 0, 0),
     }
 }
 
 #[link_section = ".text._start"]
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
-    let (filesystem_request, filesystem_reply, shared) = attach_filesystem();
+    let (filesystem_request, filesystem_reply, shared, shared_cap) = attach_filesystem();
     send_output(b"funos-shell: ready\n");
     let mut line = [0u8; 127];
     let mut length = 0usize;
@@ -530,6 +535,7 @@ pub extern "C" fn _start() -> ! {
                         filesystem_request,
                         filesystem_reply,
                         shared,
+                        shared_cap,
                     );
                     length = 0;
                     break;

@@ -1,7 +1,8 @@
 # POSIX profile and conformance
 
-**Status: bring-up target defined; filesystem path layer partially implemented
-(2026-12-18). No POSIX interface is claimed.** The user made a POSIX base the current objective after
+**Status: bring-up target defined; FUNOFS v2, service-local file descriptors,
+a first C toolchain and C open/read/write/close are implemented (2026-12-18).
+No POSIX interface or conformance is claimed.** The user made a POSIX base the current objective after
 M4e.2: a hierarchical filesystem, POSIX file descriptors/process APIs, a C
 toolchain/libc that can recompile POSIX applications, and base utilities.
 The kernel stays mechanism-only; POSIX policy lives in a user-space personality
@@ -43,10 +44,13 @@ list is part of the M6 profile declaration.
 ## Progress note
 
 FUNOFS v2 and a path-aware shell (`mkdir`, `cd`, `pwd`, path `ls/cat/save/rm`)
-are implemented (ADR-0076), and the FS service has a service-local
-open/read/write/close descriptor table (ADR-0077). Per-process fds/cwd, stat,
-permissions, the POSIX personality server, libc and `funos-cc` remain to be
-built; no POSIX conformance is claimed.
+are implemented (ADR-0076), the FS service has a service-local
+open/read/write/close descriptor table (ADR-0077), and a first C toolchain
+(`funos-cc` + crt0 + minimal libc) builds a C hello (ADR-0078) and C file I/O
+through the native FS protocol (ADR-0079). Per-process fds/cwd, stdio/read(0),
+stat/permissions, the POSIX personality/process server, the wider libc, POSIX
+shell/utilities and the declared conformance matrix remain to be built; no POSIX
+conformance is claimed.
 
 ## Initial bring-up subset (target; not implemented)
 

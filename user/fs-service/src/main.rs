@@ -1159,7 +1159,11 @@ pub extern "C" fn _start() -> ! {
     unsafe {
         SHARED_VA = shared_va;
     }
-    let rights = rt::RIGHTS_MAP | rt::RIGHTS_READ | rt::RIGHTS_WRITE | rt::RIGHTS_TRANSFER;
+    let rights = rt::RIGHTS_MAP
+        | rt::RIGHTS_READ
+        | rt::RIGHTS_WRITE
+        | rt::RIGHTS_TRANSFER
+        | rt::RIGHTS_DUPLICATE;
     let block_cap = match rt::cap_dup(shared_cap, rights) {
         Ok(handle) => handle,
         Err(_) => fail(),
