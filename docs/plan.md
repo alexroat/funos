@@ -224,8 +224,9 @@ a compositor remain future work.
 
 ### POSIX base (current objective, ADR-0075)
 
-FUNOFS v2 hierarchical filesystem and path shell are implemented (ADR-0076).
-POSIX VFS/fd, C toolchain/libc, process APIs and utilities are next.
+FUNOFS v2, service-local POSIX fds and a first C toolchain (`funos-cc`, crt0,
+minimal libc) are implemented (ADR-0076/0077/0078). Per-process POSIX VFS/fd
+and process APIs, broader libc and utilities are next.
 
 ### M5 - native services and demos
 
