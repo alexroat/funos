@@ -120,8 +120,19 @@ requests validated the first live device-generated GIC SPI and blocking wake.
 M4a.5 (virtio-input/input service) is also user-space and adds no kernel lock.
 The input service uses the same Device mapping and `DEVICE_IRQS` wait/ack path
 and a multi-buffer event queue in the user-space virtio library. The input
-event endpoint is an ordinary endpoint capability; the shell does not receive
-it.
+event endpoint is an ordinary endpoint capability. M4a.6 later gives the shell
+only a send-only terminal output handle (`SEND|DUPLICATE`) to the shared
+terminal output/event endpoint, with no RECV right; the terminal is the only
+receiver.
+
+M4a.6 (terminal service/visual shell) adds no kernel lock or kernel self-test.
+The surface is shared as a DMA-buffer capability; the display sends it and a
+private damage endpoint to the terminal, and the terminal commits dirty
+rectangles back on a separate endpoint. The shell receives no Device, GPU,
+surface, display-control, or raw-event receive capability. The init/display/
+input/terminal/shell endpoint graph uses the existing blocking send/recv and
+capability-transfer paths; the only device path remains the display's GPU
+Device and the input's keyboard Device.
 
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
@@ -167,6 +178,6 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 31 s (incremental), 0 warnings, 105 host tests, all four
-  kernel builds, and the full smoke/SMP matrix. The reopened M3.5 gate is closed
-  by ADR-0046.
+- `make ci`: exit 0 in 33 s (incremental), 0 warnings, 105 host tests, all four
+  kernel builds, and the full smoke/SMP matrix including QMP display/input/
+  terminal visual tests. The reopened M3.5 gate is closed by ADR-0046.

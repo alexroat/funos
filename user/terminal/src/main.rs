@@ -1,0 +1,496 @@
+//! M4a.6 user-space terminal service and visual shell host.
+//!
+//! The terminal receives the display surface capability and a private damage
+//! endpoint from the display service, receives raw input events and shell
+//! output on one endpoint, maps evdev key codes to text, renders an 80x30 grid
+//! with embedded 8x16 glyphs, and commits dirty rectangles to the display.
+
+#![no_std]
+#![no_main]
+
+mod font8x16;
+use funos_runtime as rt;
+
+static START: &[u8] = b"funos-terminal: start\n";
+static SURFACE_PREFIX: &[u8] = b"funos-terminal: surface ";
+static READY: &[u8] = b"funos-terminal: ready\n";
+static FAILED: &[u8] = b"funos-terminal: failed\n";
+static OUT_PREFIX: &[u8] = b"funos-terminal: out ";
+static PROMPT_MARK: &[u8] = b"funos-terminal: prompt\n";
+static PROMPT: &[u8] = b"funos> ";
+
+const WIDTH: u32 = 640;
+const HEIGHT: u32 = 480;
+const COLS: usize = 80;
+const ROWS: usize = 30;
+const LINE_BYTES: usize = 128;
+
+const PIXEL_BLACK: u32 = 0xFF00_0000;
+const PIXEL_WHITE: u32 = 0xFFFF_FFFF;
+const PIXEL_CURSOR: u32 = 0xFF00_FF00;
+const BLACK_PAIR: u64 = 0xFF00_0000_FF00_0000;
+
+fn send_bytes(bytes: &[u8]) {
+    let _ = rt::write(bytes);
+}
+
+fn print_u32(mut value: u32) {
+    let mut digits = [0u8; 10];
+    let mut index = digits.len();
+    loop {
+        index -= 1;
+        digits[index] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    send_bytes(&digits[index..]);
+}
+
+fn fail() -> ! {
+    send_bytes(FAILED);
+    rt::exit(1)
+}
+
+fn dsb() {
+    // SAFETY: orders surface stores before the damage endpoint syscall.
+    unsafe {
+        core::arch::asm!("dsb sy", options(nostack, preserves_flags));
+    }
+}
+
+fn glyph_index(ch: u8) -> usize {
+    if ch >= 0x20 && ch <= 0x7e {
+        (ch - 0x20) as usize
+    } else {
+        0
+    }
+}
+
+fn key_to_ascii(code: u16, shift: bool) -> Option<u8> {
+    let letter = match code {
+        30 => b'a',
+        48 => b'b',
+        46 => b'c',
+        32 => b'd',
+        18 => b'e',
+        33 => b'f',
+        34 => b'g',
+        35 => b'h',
+        23 => b'i',
+        36 => b'j',
+        37 => b'k',
+        38 => b'l',
+        50 => b'm',
+        49 => b'n',
+        24 => b'o',
+        25 => b'p',
+        16 => b'q',
+        19 => b'r',
+        31 => b's',
+        20 => b't',
+        22 => b'u',
+        47 => b'v',
+        17 => b'w',
+        45 => b'x',
+        21 => b'y',
+        44 => b'z',
+        _ => 0,
+    };
+    if letter != 0 {
+        return Some(if shift { letter - 32 } else { letter });
+    }
+    let digit = match code {
+        2 => b'1',
+        3 => b'2',
+        4 => b'3',
+        5 => b'4',
+        6 => b'5',
+        7 => b'6',
+        8 => b'7',
+        9 => b'8',
+        10 => b'9',
+        11 => b'0',
+        _ => 0,
+    };
+    if digit != 0 {
+        return Some(digit);
+    }
+    match code {
+        57 => Some(b' '),
+        28 => Some(b'\n'),
+        14 => Some(0x7f),
+        12 => Some(b'-'),
+        13 => Some(b'='),
+        51 => Some(b','),
+        52 => Some(b'.'),
+        53 => Some(b'/'),
+        39 => Some(b';'),
+        40 => Some(b'\''),
+        _ => None,
+    }
+}
+
+struct Terminal {
+    surface: u64,
+    width: u32,
+    height: u32,
+    grid: [u8; COLS * ROWS],
+    cursor_x: usize,
+    cursor_y: usize,
+    line: [u8; LINE_BYTES],
+    line_len: usize,
+    prompt_announced: bool,
+    dirty: bool,
+    dirty_x0: u32,
+    dirty_y0: u32,
+    dirty_x1: u32,
+    dirty_y1: u32,
+    shift: bool,
+}
+
+impl Terminal {
+    fn new(surface: u64) -> Terminal {
+        Terminal {
+            surface,
+            width: WIDTH,
+            height: HEIGHT,
+            grid: [b' '; COLS * ROWS],
+            cursor_x: 0,
+            cursor_y: 0,
+            line: [0; LINE_BYTES],
+            line_len: 0,
+            prompt_announced: false,
+            dirty: false,
+            dirty_x0: 0,
+            dirty_y0: 0,
+            dirty_x1: 0,
+            dirty_y1: 0,
+            shift: false,
+        }
+    }
+
+    fn mark_rect(&mut self, x: u32, y: u32, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        let x1 = x + width;
+        let y1 = y + height;
+        if !self.dirty {
+            self.dirty = true;
+            self.dirty_x0 = x;
+            self.dirty_y0 = y;
+            self.dirty_x1 = x1;
+            self.dirty_y1 = y1;
+        } else {
+            if x < self.dirty_x0 {
+                self.dirty_x0 = x;
+            }
+            if y < self.dirty_y0 {
+                self.dirty_y0 = y;
+            }
+            if x1 > self.dirty_x1 {
+                self.dirty_x1 = x1;
+            }
+            if y1 > self.dirty_y1 {
+                self.dirty_y1 = y1;
+            }
+        }
+    }
+
+    fn mark_cell(&mut self, x: usize, y: usize) {
+        self.mark_rect((x as u32) * 8, (y as u32) * 16, 8, 16);
+    }
+
+    fn write_pixel(&self, x: u32, y: u32, color: u32) {
+        let offset = ((y as u64) * (self.width as u64) + x as u64) * 4;
+        // SAFETY: surface pixels are normal user memory owned by this terminal.
+        unsafe { ((self.surface + offset) as *mut u32).write(color) }
+    }
+
+    fn clear_surface(&mut self) {
+        let pairs = ((self.width as u64) * (self.height as u64)) / 2;
+        let mut index = 0u64;
+        while index < pairs {
+            // SAFETY: the surface mapping is a contiguous, pixel-aligned
+            // normal-memory region; two BGRA pixels fit in each 64-bit store.
+            unsafe { ((self.surface + index * 8) as *mut u64).write(BLACK_PAIR) }
+            index += 1;
+        }
+        self.mark_rect(0, 0, self.width, self.height);
+    }
+
+    fn draw_cell_plain(&mut self, x: usize, y: usize) {
+        let character = self.grid[y * COLS + x];
+        let glyph = &font8x16::FONT8X16[glyph_index(character)];
+        let base_x = (x as u32) * 8;
+        let base_y = (y as u32) * 16;
+        let mut row = 0usize;
+        while row < 16 {
+            let bits = glyph[row];
+            let mut column = 0usize;
+            while column < 8 {
+                let color = if bits & (1u8 << column) != 0 {
+                    PIXEL_WHITE
+                } else {
+                    PIXEL_BLACK
+                };
+                self.write_pixel(base_x + column as u32, base_y + row as u32, color);
+                column += 1;
+            }
+            row += 1;
+        }
+        self.mark_cell(x, y);
+    }
+
+    fn draw_cursor_bar(&mut self) {
+        let x = (self.cursor_x as u32) * 8;
+        let y = (self.cursor_y as u32) * 16 + 14;
+        let mut row = 0u32;
+        while row < 2 {
+            let mut column = 0u32;
+            while column < 8 {
+                self.write_pixel(x + column, y + row, PIXEL_CURSOR);
+                column += 1;
+            }
+            row += 1;
+        }
+        self.mark_cell(self.cursor_x, self.cursor_y);
+    }
+
+    fn erase_cursor_bar(&mut self) {
+        let x = self.cursor_x;
+        let y = self.cursor_y;
+        self.draw_cell_plain(x, y);
+    }
+
+    fn scroll(&mut self) {
+        let mut row = 1usize;
+        while row < ROWS {
+            let source = row * COLS;
+            let destination = (row - 1) * COLS;
+            let mut column = 0usize;
+            while column < COLS {
+                self.grid[destination + column] = self.grid[source + column];
+                column += 1;
+            }
+            row += 1;
+        }
+        let last = (ROWS - 1) * COLS;
+        let mut column = 0usize;
+        while column < COLS {
+            self.grid[last + column] = b' ';
+            column += 1;
+        }
+        self.cursor_y = ROWS - 1;
+        self.clear_surface();
+        let mut y = 0usize;
+        while y < ROWS {
+            let mut x = 0usize;
+            while x < COLS {
+                self.draw_cell_plain(x, y);
+                x += 1;
+            }
+            y += 1;
+        }
+    }
+
+    fn advance_cursor(&mut self) {
+        self.cursor_x += 1;
+        if self.cursor_x >= COLS {
+            self.cursor_x = 0;
+            self.cursor_y += 1;
+            if self.cursor_y >= ROWS {
+                self.scroll();
+            }
+        }
+    }
+
+    fn append_line(&mut self, byte: u8) {
+        if self.line_len < LINE_BYTES {
+            self.line[self.line_len] = byte;
+            self.line_len += 1;
+        }
+    }
+
+    fn check_prompt(&mut self) {
+        if !self.prompt_announced
+            && self.line_len == PROMPT.len()
+            && &self.line[..self.line_len] == PROMPT
+        {
+            self.prompt_announced = true;
+            send_bytes(PROMPT_MARK);
+        }
+    }
+
+    fn flush_line(&mut self) {
+        if self.line_len > 0 {
+            send_bytes(OUT_PREFIX);
+            send_bytes(&self.line[..self.line_len]);
+            send_bytes(b"\n");
+        }
+        self.line_len = 0;
+        self.prompt_announced = false;
+    }
+
+    fn output_byte(&mut self, byte: u8) {
+        match byte {
+            b'\n' => {
+                self.erase_cursor_bar();
+                self.flush_line();
+                self.cursor_x = 0;
+                self.cursor_y += 1;
+                if self.cursor_y >= ROWS {
+                    self.scroll();
+                }
+                self.draw_cursor_bar();
+            }
+            b'\r' => {
+                self.erase_cursor_bar();
+                self.cursor_x = 0;
+                self.draw_cursor_bar();
+            }
+            0x08 => {
+                self.erase_cursor_bar();
+                if self.cursor_x > 0 {
+                    self.cursor_x -= 1;
+                }
+                if self.line_len > 0 {
+                    self.line_len -= 1;
+                }
+                self.draw_cursor_bar();
+            }
+            0x20..=0x7e => {
+                self.erase_cursor_bar();
+                self.grid[self.cursor_y * COLS + self.cursor_x] = byte;
+                self.draw_cell_plain(self.cursor_x, self.cursor_y);
+                self.append_line(byte);
+                self.check_prompt();
+                self.advance_cursor();
+                self.draw_cursor_bar();
+            }
+            _ => {}
+        }
+    }
+
+    fn commit(&mut self, damage: u32) {
+        if !self.dirty {
+            return;
+        }
+        let x = self.dirty_x0;
+        let y = self.dirty_y0;
+        let width = self.dirty_x1 - x;
+        let height = self.dirty_y1 - y;
+        self.dirty = false;
+        if width == 0 || height == 0 {
+            return;
+        }
+        dsb();
+        let message = rt::display_damage_message(x, y, width, height);
+        let _ = rt::endpoint_send_blocking(damage, &message);
+    }
+
+    fn key(&mut self, code: u16, value: u32, shell_input: u32) {
+        if code == 42 || code == 54 {
+            self.shift = value != 0;
+            return;
+        }
+        if value == 0 {
+            return;
+        }
+        if let Some(byte) = key_to_ascii(code, self.shift) {
+            let _ = rt::endpoint_send_blocking(shell_input, &rt::input_message(byte));
+        }
+    }
+}
+
+#[link_section = ".text._start"]
+#[no_mangle]
+pub extern "C" fn _start() -> ! {
+    send_bytes(START);
+    let input_events = rt::BOOTSTRAP_CAP0;
+    let control = rt::BOOTSTRAP_CAP1;
+
+    let surface_message = match rt::endpoint_recv_cap_blocking(control) {
+        Ok(received) => received,
+        Err(_) => fail(),
+    };
+    let (width, height) = match rt::display_surface(&surface_message.message) {
+        Some(dimensions) => dimensions,
+        None => fail(),
+    };
+    if width != WIDTH || height != HEIGHT || surface_message.capability == 0 {
+        fail();
+    }
+    let surface_handle = surface_message.capability;
+    let surface = match rt::dma_map(surface_handle) {
+        Ok(address) => address,
+        Err(_) => fail(),
+    };
+    let damage_message = match rt::endpoint_recv_cap_blocking(control) {
+        Ok(received) => received,
+        Err(_) => fail(),
+    };
+    if damage_message.message.tag != rt::MSG_DISPLAY_DAMAGE_ENDPOINT
+        || damage_message.capability == 0
+    {
+        fail();
+    }
+    let damage = damage_message.capability;
+    send_bytes(SURFACE_PREFIX);
+    print_u32(width);
+    send_bytes(b"x");
+    print_u32(height);
+    send_bytes(b"\n");
+
+    let mut terminal = Terminal::new(surface);
+    terminal.clear_surface();
+    terminal.draw_cursor_bar();
+    terminal.commit(damage);
+
+    let shell_input = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => fail(),
+    };
+    // The shell gets a send-only terminal output handle. It can write to the
+    // terminal's output stream but cannot receive the raw key events that share
+    // this endpoint.
+    let shell_output = match rt::cap_dup(input_events, rt::RIGHTS_SEND | rt::RIGHTS_DUPLICATE) {
+        Ok(handle) => handle,
+        Err(_) => fail(),
+    };
+    let _shell = match rt::spawn(b"shell", shell_output, shell_input) {
+        Ok(handle) => handle,
+        Err(_) => fail(),
+    };
+    send_bytes(READY);
+
+    loop {
+        let message = match rt::endpoint_recv_blocking(input_events) {
+            Ok(message) => message,
+            Err(_) => fail(),
+        };
+        if message.tag == rt::MSG_OUTPUT {
+            let mut buffer = [0u8; 52];
+            let count = rt::output_bytes(&message, &mut buffer);
+            let mut index = 0usize;
+            while index < count {
+                terminal.output_byte(buffer[index]);
+                index += 1;
+            }
+            terminal.commit(damage);
+        } else if message.tag == rt::MSG_INPUT_EVENT {
+            if let Some((kind, code, value)) = rt::input_event(&message) {
+                if kind == 1 {
+                    terminal.key(code, value, shell_input);
+                }
+            }
+        }
+    }
+}
+
+#[panic_handler]
+fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
+    loop {}
+}

@@ -1,7 +1,7 @@
 # M4a plan - user-space visual stack
 
-Status: **in progress**. M4a.1, M4a.2, M4a.3a, M4a.3b1, M4a.3b2, M4a.4, and
-M4a.5 are complete (2026-12-18); M4a.6 is next. The reference target
+Status: **in progress**. M4a.1, M4a.2, M4a.3a, M4a.3b1, M4a.3b2, M4a.4, M4a.5, and
+M4a.6 are complete (2026-12-18); M4a.7 is next. The reference target
 is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
 M4a stays open until the acceptance in ADR-0008 is met on the reference target
 and the x86_64 port is built and boot-validated. No M4b storage work starts
@@ -135,9 +135,10 @@ before M4a is accepted.
   four quadrant pixels. This is the first live device-generated GIC SPI and
   blocking-wake validation. Evidence: `make ci` exit 0 in 31 s (incremental),
   0 warnings, 105 host tests, 125 smoke OK results. See ADR-0053.
-- Deferred: terminal-facing surface capability/damage protocol (M4a.6); QMP
-  send-key and input service completed in M4a.5; x86_64 virtio-pci (M4a.7);
-  device recovery beyond reset.
+- QMP send-key and input service completed in M4a.5. Terminal-facing surface
+  capability/damage protocol, terminal service, font and visual shell completed
+  in M4a.6 (ADR-0055). x86_64 virtio-pci (M4a.7) and device recovery beyond
+  reset remain.
 
 ### M4a.5 - virtio-input and input service (complete 2026-12-18)
 
@@ -157,39 +158,50 @@ before M4a is accepted.
   `m4a-input-smoke` verifies the input IRQ and key code 30 down/up.
 - Evidence: `make ci` exit 0 in 31 s (incremental), 0 warnings, 105 host tests,
   126 smoke OK results. See ADR-0054.
+- Follow-up from M4a.6: the shell now receives a send-only terminal output
+  capability (`SEND|DUPLICATE`) to the shared terminal output/event endpoint.
+  It has no RECV right and never receives the keyboard Device or the raw
+  keyboard-event receive side; the terminal is the only receiver.
 - Accepted M4a limitation: QEMU virt places multiple virtio-mmio devices in one
   4 KiB page. MMIO grants are page-granular, so first-party display/input
   services may share that page; the shell never receives it. Revisit with an
   IOMMU later.
 
-### M4a.6 - terminal service and visual shell (next)
+### M4a.6 - terminal service and visual shell (complete 2026-12-18)
 
-- Define the display/terminal surface capability handoff and damage/commit
-  protocol. The display service remains the only GPU/scanout owner; the terminal
-  service draws into a surface capability.
-- Wire the input service's event endpoint into the terminal service and map
-  Linux evdev key codes to text there (not in the input service).
-- Add an embedded 8x16 bitmap ASCII font with license/provenance recorded.
-- Add the terminal service: surface management, glyph rendering, cursor,
-  scrollback, text input/output endpoint, and keyboard-to-text mapping.
-- Add the native shell image with a terminal handle (reusing or refining the
-  M3 shell protocol). Verify typed commands run and output appears on the
-  framebuffer. QMP key injection + screendump and a deterministic test
-  transcript provide headless evidence; manual QEMU with a visible window
-  remains supported.
-- M4a arm64 acceptance is met when the full-screen terminal shows a prompt,
-  typed input reaches the shell, commands run, and CI verifies it headlessly
-  without the shell receiving raw framebuffer or keyboard access.
-
-### M4a.7 - x86_64 port and M4a review
-
-- Add virtio-pci discovery/transport for x86_64. Keep the device-driver and
-  display/input/terminal APIs unchanged; the transport is the architecture
-  difference.
-- Keep all four targets building and booting; document any arm64-only smoke
-  expectations explicitly.
-- Update status, metrics, locking/device docs, ADRs, and run an M4a acceptance
-  review before M4b starts.
+- Display owns the surface. Init gives display a `display_control` endpoint;
+  display duplicates the surface (`MAP|READ|WRITE|TRANSFER`) and creates a
+  private damage endpoint (`SEND|TRANSFER`), sending both to the terminal over
+  that one-way handoff. Damage returns on the private endpoint. The display
+  remains the only GPU/scanout owner. Partial `TRANSFER_TO_HOST_2D` uses the
+  rectangle's guest offset `(y*surface_width+x)*4`; zero was a real bug that
+  duplicated the top-left strip and was fixed with the terminal screendump.
+- Terminal service (`funos-terminal-service`) maps the 640x480 B8G8R8A8
+  surface, renders an 80x30 grid with embedded ASCII 8x16 glyphs and a cursor
+  bar, handles screen-height scrolling, maps Linux evdev key codes to text with
+  shift state, and commits dirty rectangles. Multi-screen scrollback history
+  with navigation is deferred; the acceptance uses the visible screen.
+- Input service events and shell output share one terminal-read endpoint. The
+  shell gets only a send-only terminal output capability (`SEND|DUPLICATE`) and
+  its own shell-input endpoint; it never gets GPU, keyboard, surface, display,
+  or raw-event receive capabilities. The terminal is the only receiver.
+- Bitmap font: ASCII 0x20..=0x7e derived from public-domain `font8x8` by Daniel
+  Hepper, based on public-domain IBM VGA fonts by Marcel Sondaar; 8x8 rows
+  doubled to 8x16; attribution/license recorded in provenance.
+- Init enters visual mode only when both GPU and keyboard are present and
+  starts display, input, and terminal; the terminal spawns the native shell.
+  GPU-only display smoke keeps the serial path and the static test pattern via
+  `--gpu-only`.
+- QMP runner `keys` actions type strings as sequential `send-key` commands.
+  `tools/terminal-smoke.json` types `help`, then `echo hi`;
+  `m4a-terminal-smoke` verifies the terminal/shell transcript and a 640x480
+  QMP screendump with two pixel checks.
+- Evidence: `make ci` exit 0 in 33 s (incremental), 0 warnings, 105 host tests,
+  127 smoke OK results. See ADR-0055.
+- M4a arm64 acceptance is met: the full-screen terminal shows a prompt, typed
+  input reaches the shell, commands run, and CI verifies it headlessly without
+  the shell receiving raw framebuffer or keyboard access. M4a stays open for
+  the x86_64 port and the M4a acceptance review.
 
 ## Open points resolved before the relevant increment
 
@@ -199,10 +211,13 @@ before M4a is accepted.
   resolved by ADR-0051 (M4a.3b1); per-device IRQ delivery resolved by ADR-0052
   (M4a.3b2); modern VirtIO transport, B8G8R8A8 scanout and QMP screendump
   resolved by ADR-0053 (M4a.4).
-- Display/terminal surface capability sharing and damage/commit protocol remain
-  open for M4a.6.
+- Display/terminal surface capability sharing, private damage endpoint, and
+  the one-way control handoff resolved by ADR-0055 (M4a.6).
 - Input service and QMP send-key resolved by ADR-0054 (M4a.5); keyboard-to-text
-  mapping and terminal IPC remain M4a.6.
-- Font license/provenance and glyph coverage (M4a.6 provenance entry).
+  mapping and terminal IPC resolved by ADR-0055 (M4a.6).
+- Font license/provenance resolved in M4a.6: public-domain `font8x8` by Daniel
+  Hepper, based on public-domain IBM VGA fonts by Marcel Sondaar, 8x8 rows
+  doubled to 8x16; ASCII 0x20..=0x7e. See `docs/provenance.md`.
 - QMP screendump strategy resolved in M4a.4: built-in PPM pixel checks, no OCR,
-  no host image library. The deterministic terminal transcript remains M4a.6.
+  no host image library. The deterministic terminal transcript is resolved in
+  M4a.6 via `funos-terminal: out` and `funos-terminal: prompt` markers.

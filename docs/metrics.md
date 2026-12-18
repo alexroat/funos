@@ -851,6 +851,40 @@ Observed markers (QEMU/TCG, one vCPU):
   mapping yet; one keyboard/seat; EV_KEY only; arm64 modern virtio-mmio. See
   ADR-0054.
 
+## M4a.6 terminal/visual shell evidence (2026-12-18)
+
+- `make ci`: exit 0 in 33 s (incremental final run), 0 warnings, 105 host tests
+  (26 ABI + 79 kernel-core), all four kernel builds, 127 `funos-smoke: OK`
+  results.
+- `m4a-terminal-smoke`: QMP `keys` types `help` (5 keys), waits for the help
+  transcript, then types `echo hi` (8 keys). The terminal transcript contains
+  `funos-terminal: out funos-shell: ready`,
+  `funos-terminal: out funos> help`,
+  `funos-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit`,
+  `funos-terminal: out funos> echo hi`, `funos-terminal: out hi`, and three
+  `funos-terminal: prompt` markers. The QMP screendump is 640x480 with two
+  pixel checks (a known `f` glyph pixel and a black background pixel).
+- The framebuffer shows the prompt, `help` output, `echo hi` output, and the
+  final prompt with cursor. The transcript and framebuffer are consistent.
+- The terminal remaps 95 ASCII glyphs (0x20..=0x7e), 8x16 rows, from the
+  public-domain `font8x8` source with rows doubled; glyph data is 1520 bytes.
+- The display service now shares the surface capability and a private damage
+  endpoint with the terminal; the terminal commits dirty rectangles. The
+  display remains the only GPU/scanout owner. Partial damage transfers use the
+  guest offset `(y*640+x)*4`; this fixed a real duplicate-row bug exposed by the
+  terminal screendump.
+- Init enters the terminal/visual path only with both GPU and keyboard. The
+  M4a.4 `m4a-display-smoke` now runs `--gpu-only` and still verifies four
+  quadrant pixels; `m4a-probe-smoke` and `m4a-input-smoke` verify terminal
+  startup and input coexistence.
+- The shell receives only a send-only terminal output capability
+  (`SEND|DUPLICATE`) and its own input endpoint; it never receives GPU,
+  keyboard, surface, display control, or raw-event receive capabilities. The
+  terminal is the only receiver of the shared input/output endpoint.
+- Limits: one full-screen 640x480 surface/terminal; arm64 modern virtio-mmio;
+  no multi-screen scrollback navigation, mouse, resize, compositor, or Unicode;
+  QMP `keys` does not synthesize Shift/uppercase. See ADR-0055.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

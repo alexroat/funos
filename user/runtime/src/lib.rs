@@ -64,6 +64,9 @@ pub const SHARED_TEST_MAGIC: u64 = 0x5348_4d31;
 pub const MSG_OUTPUT: u32 = 1;
 pub const MSG_INPUT: u32 = 2;
 pub const MSG_INPUT_EVENT: u32 = 3;
+pub const MSG_DISPLAY_SURFACE: u32 = 4;
+pub const MSG_DISPLAY_DAMAGE_ENDPOINT: u32 = 5;
+pub const MSG_DISPLAY_DAMAGE: u32 = 6;
 
 pub type SysResult<T> = Result<T, i64>;
 
@@ -142,6 +145,49 @@ pub fn input_message(byte: u8) -> Message {
 pub fn input_byte(message: &Message) -> Option<u8> {
     if message.tag == MSG_INPUT && message.len >= 1 {
         Some((message.words[0] & 0xff) as u8)
+    } else {
+        None
+    }
+}
+
+/// Build the display surface announcement carrying width/height words.
+pub fn display_surface_message(width: u32, height: u32) -> Message {
+    let mut message = Message::new(MSG_DISPLAY_SURFACE);
+    message.len = 2;
+    message.words[0] = width;
+    message.words[1] = height;
+    message
+}
+
+/// Decode a display surface announcement.
+pub fn display_surface(message: &Message) -> Option<(u32, u32)> {
+    if message.tag == MSG_DISPLAY_SURFACE && message.len >= 2 {
+        Some((message.words[0], message.words[1]))
+    } else {
+        None
+    }
+}
+
+/// Build a display damage/commit message for a surface rectangle.
+pub fn display_damage_message(x: u32, y: u32, width: u32, height: u32) -> Message {
+    let mut message = Message::new(MSG_DISPLAY_DAMAGE);
+    message.len = 4;
+    message.words[0] = x;
+    message.words[1] = y;
+    message.words[2] = width;
+    message.words[3] = height;
+    message
+}
+
+/// Decode a display damage/commit rectangle.
+pub fn display_damage(message: &Message) -> Option<(u32, u32, u32, u32)> {
+    if message.tag == MSG_DISPLAY_DAMAGE && message.len >= 4 {
+        Some((
+            message.words[0],
+            message.words[1],
+            message.words[2],
+            message.words[3],
+        ))
     } else {
         None
     }

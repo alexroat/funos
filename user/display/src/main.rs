@@ -28,6 +28,7 @@ static SCANOUT_OK: &[u8] = b"funos-display: scanout ok\n";
 static TRANSFER_OK: &[u8] = b"funos-display: transfer ok\n";
 static FLUSH_OK: &[u8] = b"funos-display: flush ok\n";
 static READY: &[u8] = b"funos-display: test pattern ready\n";
+static CONTROL_OK: &[u8] = b"funos-display: surface shared\n";
 static FAILED: &[u8] = b"funos-display: failed\n";
 
 const GPU_DEVICE_ID: u32 = 16;
@@ -206,6 +207,68 @@ fn fill_test_pattern(address: u64, width: u32, height: u32) {
         }
         y += 1;
     }
+}
+
+fn commit_rect(
+    mmio: &Mmio,
+    queue: &mut VirtQueue,
+    gpu: u32,
+    request_va: u64,
+    response_va: u64,
+    request_pa: u64,
+    response_pa: u64,
+    irq_seen: &mut bool,
+    surface_width: u32,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+) -> bool {
+    header(request_va, CMD_TRANSFER_TO_HOST_2D);
+    write_u32(request_va, 24, x);
+    write_u32(request_va, 28, y);
+    write_u32(request_va, 32, width);
+    write_u32(request_va, 36, height);
+    write_u64(
+        request_va,
+        40,
+        ((y as u64) * (surface_width as u64) + x as u64) * 4,
+    );
+    write_u32(request_va, 48, RESOURCE_ID);
+    write_u32(request_va, 52, 0);
+    if !send_command(
+        mmio,
+        queue,
+        gpu,
+        request_va,
+        response_va,
+        request_pa,
+        response_pa,
+        56,
+        RESP_OK_NODATA,
+        irq_seen,
+    ) {
+        return false;
+    }
+    header(request_va, CMD_RESOURCE_FLUSH);
+    write_u32(request_va, 24, x);
+    write_u32(request_va, 28, y);
+    write_u32(request_va, 32, width);
+    write_u32(request_va, 36, height);
+    write_u32(request_va, 40, RESOURCE_ID);
+    write_u32(request_va, 44, 0);
+    send_command(
+        mmio,
+        queue,
+        gpu,
+        request_va,
+        response_va,
+        request_pa,
+        response_pa,
+        48,
+        RESP_OK_NODATA,
+        irq_seen,
+    )
 }
 
 #[link_section = ".text._start"]
@@ -442,16 +505,78 @@ pub extern "C" fn _start() -> ! {
     send_bytes(FLUSH_OK);
     send_bytes(READY);
 
-    // Keep the GPU Device, DMA backing, and surface alive for the host
-    // screendump and for the future terminal service. Stray completions are
-    // acknowledged but no further protocol is exposed yet.
+    // Expose the surface and a private damage endpoint to the terminal
+    // service. The control endpoint is a one-way bootstrap handoff channel:
+    // display only sends the two capability messages; damage returns on the
+    // private endpoint.
+    let damage_endpoint = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => fail(),
+    };
+    let damage_for_terminal =
+        match rt::cap_dup(damage_endpoint, rt::RIGHTS_SEND | rt::RIGHTS_TRANSFER) {
+            Ok(handle) => handle,
+            Err(_) => fail(),
+        };
+    let surface_for_terminal = match rt::cap_dup(
+        surface_handle,
+        rt::RIGHTS_MAP | rt::RIGHTS_READ | rt::RIGHTS_WRITE | rt::RIGHTS_TRANSFER,
+    ) {
+        Ok(handle) => handle,
+        Err(_) => fail(),
+    };
+    let surface_message = rt::display_surface_message(width, height);
+    if rt::endpoint_send_cap_blocking(rt::BOOTSTRAP_CAP1, &surface_message, surface_for_terminal)
+        .is_err()
+    {
+        fail();
+    }
+    let damage_message = rt::Message::new(rt::MSG_DISPLAY_DAMAGE_ENDPOINT);
+    if rt::endpoint_send_cap_blocking(rt::BOOTSTRAP_CAP1, &damage_message, damage_for_terminal)
+        .is_err()
+    {
+        fail();
+    }
+    send_bytes(CONTROL_OK);
+
     loop {
-        if rt::device_irq_wait_blocking(gpu).is_ok() {
-            let status = mmio.interrupt_status();
-            if status != 0 {
-                mmio.interrupt_ack(status);
-            }
-            let _ = rt::device_irq_ack(gpu);
+        let message = match rt::endpoint_recv_blocking(damage_endpoint) {
+            Ok(message) => message,
+            Err(_) => fail(),
+        };
+        let (x, y, requested_width, requested_height) = match rt::display_damage(&message) {
+            Some(rect) => rect,
+            None => continue,
+        };
+        if requested_width == 0 || requested_height == 0 || x >= width || y >= height {
+            continue;
+        }
+        let dirty_width = if requested_width > width - x {
+            width - x
+        } else {
+            requested_width
+        };
+        let dirty_height = if requested_height > height - y {
+            height - y
+        } else {
+            requested_height
+        };
+        if !commit_rect(
+            &mmio,
+            &mut queue,
+            gpu,
+            request_va,
+            response_va,
+            request_pa,
+            response_pa,
+            &mut irq_seen,
+            width,
+            x,
+            y,
+            dirty_width,
+            dirty_height,
+        ) {
+            fail();
         }
     }
 }

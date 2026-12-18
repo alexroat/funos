@@ -88,3 +88,8 @@ and recycle each used descriptor.
 - arm64 modern virtio-mmio only; x86_64 virtio-pci comes with M4a.7.
 - The `--script` qmp action is raw; the terminal test will add key sequences and
   transcript expectations, but no OCR/image library is used.
+- Follow-up (M4a.6, ADR-0055): the input event endpoint is consumed by the
+  terminal service. The terminal's shell receives only a send-only terminal
+  output handle (`SEND|DUPLICATE`) to the shared terminal output/event endpoint,
+  with no RECV right; the shell never receives the keyboard Device or the raw
+  event receive capability.

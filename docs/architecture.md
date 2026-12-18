@@ -240,6 +240,10 @@ transport (ADR-0048); M4a.3a adds device capabilities and arm64 MMIO mapping
 capability-gated per-device GIC SPI delivery (ADR-0052); M4a.4 adds a user-space
 modern virtio-mmio transport and a virtio-gpu 2D display service (ADR-0053);
 M4a.5 adds a virtio-input keyboard service with raw event delivery (ADR-0054).
+M4a.6 adds a terminal service and visual shell: display shares a surface
+capability and a private damage endpoint, terminal owns glyph rendering and
+key-to-text mapping, and the shell only receives send-only terminal handles
+(ADR-0055).
 
 ## Multicore model
 
@@ -553,3 +557,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0052: M4a.3b2 per-device IRQ delivery and GICv2 SPI routing.
 - ADR-0053: M4a.4 modern virtio-mmio transport, virtio-gpu 2D and display service.
 - ADR-0054: M4a.5 virtio-input keyboard service and QMP key injection.
+- ADR-0055: M4a.6 terminal service, surface/damage handoff and visual shell.

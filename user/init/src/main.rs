@@ -38,6 +38,8 @@ static DISPLAY_NAME: &[u8] = b"display";
 static DISPLAY_STARTED: &[u8] = b"funos-init: display started\n";
 static INPUT_NAME: &[u8] = b"input";
 static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
+static TERMINAL_NAME: &[u8] = b"terminal";
+static TERMINAL_STARTED: &[u8] = b"funos-init: terminal started\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -427,8 +429,16 @@ pub extern "C" fn _start() -> ! {
     if !test_buffers() {
         rt::exit(8);
     }
+    let mut display_control = 0u32;
     let _display = if devices.gpu != 0 {
-        let handle = spawn_required(DISPLAY_NAME, devices.gpu, 0);
+        display_control = match rt::endpoint_create() {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(SPAWN_FAILED);
+                rt::exit(2);
+            }
+        };
+        let handle = spawn_required(DISPLAY_NAME, devices.gpu, display_control);
         let _ = rt::write(DISPLAY_STARTED);
         let _ = rt::cap_revoke(devices.gpu);
         handle
@@ -451,6 +461,24 @@ pub extern "C" fn _start() -> ! {
     } else {
         0
     };
+
+    // A visual system has both a GPU and a keyboard. The terminal service owns
+    // the terminal-to-shell endpoints, consumes the shared input/shell-output
+    // endpoint, and receives the display surface/damage capabilities from the
+    // display service. Without both devices, keep the M3 serial console/shell.
+    if devices.gpu != 0 && devices.input != 0 {
+        let terminal = spawn_required(TERMINAL_NAME, input_events, display_control);
+        let _ = rt::write(TERMINAL_STARTED);
+        let _ = wait_for_exit(terminal);
+        let _ = (
+            _display,
+            _input_service,
+            display_control,
+            input_events,
+            terminal,
+        );
+        rt::exit(0);
+    }
 
     let output_endpoint = match rt::endpoint_create() {
         Ok(handle) => handle,
@@ -485,6 +513,6 @@ pub extern "C" fn _start() -> ! {
     send_output(output_endpoint, b"\n");
     let _ = rt::cap_revoke(shell);
     let _ = rt::cap_revoke(output_endpoint);
-    let _ = (_display, _input_service, input_events);
+    let _ = (_display, _input_service, display_control, input_events);
     rt::exit(0);
 }

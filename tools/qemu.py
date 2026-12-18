@@ -76,21 +76,21 @@ ARM64_INITRD_ADDR = 0x41000000
 
 
 def qemu_command(
-    target, kernel, initrd=None, smp=1, visual=False, qmp_socket=None
+    target, kernel, initrd=None, smp=1, visual=False, qmp_socket=None, gpu_only=False
 ):
     info = TARGETS[target]
     extra = []
     if smp and smp > 1:
         extra += ["-smp", str(smp)]
-    if visual:
+    if visual or gpu_only:
         if target != "arm64":
-            raise ValueError("--visual is currently supported for arm64 only")
+            raise ValueError("--visual/--gpu-only are currently supported for arm64 only")
         extra += [
             "-device",
             "virtio-gpu-device,xres=640,yres=480",
-            "-device",
-            "virtio-keyboard-device",
         ]
+        if visual:
+            extra += ["-device", "virtio-keyboard-device"]
     if qmp_socket:
         extra += ["-qmp", "unix:{},server=on,wait=off".format(qmp_socket)]
     if initrd:
@@ -282,6 +282,48 @@ def qmp_capture(socket_path, filename, pixels, expected_screen):
     return True, ""
 
 
+def _qcode_for_char(char):
+    if "a" <= char <= "z" or "0" <= char <= "9":
+        return char
+    return {
+        " ": "spc",
+        "\n": "ret",
+        "\r": "ret",
+        "\t": "tab",
+        "\b": "backspace",
+        "-": "minus",
+        "=": "equal",
+        ".": "dot",
+        ",": "comma",
+        "/": "slash",
+        ";": "semicolon",
+        "'": "apostrophe",
+        "[": "bracket_left",
+        "]": "bracket_right",
+    }.get(char)
+
+
+def qmp_send_keys(socket_path, text):
+    for char in text:
+        qcode = _qcode_for_char(char)
+        if qcode is None:
+            return False, "unsupported terminal test key {:r}".format(char)
+        ok, reason = qmp_execute(
+            socket_path,
+            {
+                "execute": "send-key",
+                "arguments": {
+                    "keys": [{"type": "qcode", "data": qcode}],
+                    "hold-time": 10,
+                },
+            },
+        )
+        if not ok:
+            return False, reason
+        time.sleep(0.03)
+    return True, ""
+
+
 def qmp_execute(socket_path, command):
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     connection.settimeout(2.0)
@@ -339,6 +381,7 @@ def run_checked(
     qmp_screendump=None,
     expect_pixels=None,
     expect_screen=None,
+    gpu_only=False,
 ):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
@@ -349,13 +392,19 @@ def run_checked(
     qmp_dir = None
     qmp_socket = None
     qmp_actions = bool(
-        script and any(isinstance(action, dict) and "qmp" in action for action in script)
+        script
+        and any(
+            isinstance(action, dict) and ("qmp" in action or "keys" in action)
+            for action in script
+        )
     )
     if qmp_screendump or qmp_actions:
         qmp_dir = tempfile.mkdtemp(prefix="funos-qmp-")
         qmp_socket = os.path.join(qmp_dir, "qmp.sock")
     try:
-        command = qemu_command(target, kernel, initrd, smp, visual, qmp_socket)
+        command = qemu_command(
+            target, kernel, initrd, smp, visual, qmp_socket, gpu_only
+        )
     except ValueError as error:
         if qmp_dir:
             shutil.rmtree(qmp_dir, ignore_errors=True)
@@ -403,6 +452,15 @@ def run_checked(
                     qmp_ok, qmp_reason = qmp_execute(qmp_socket, qmp_action)
                     if not qmp_ok:
                         failure_reason = qmp_reason
+                        break
+                keys_action = action.get("keys")
+                if keys_action is not None:
+                    if qmp_socket is None:
+                        failure_reason = "QMP keys requested without a QMP socket"
+                        break
+                    keys_ok, keys_reason = qmp_send_keys(qmp_socket, keys_action)
+                    if not keys_ok:
+                        failure_reason = keys_reason
                         break
                 script_index += 1
             if failure_reason:
@@ -539,6 +597,11 @@ def main():
         help="attach a 640x480 virtio-gpu-device and virtio-keyboard-device (arm64 M4a)",
     )
     parser.add_argument(
+        "--gpu-only",
+        action="store_true",
+        help="attach only a 640x480 virtio-gpu-device (arm64 M4a display tests)",
+    )
+    parser.add_argument(
         "--qmp-screendump",
         help="capture a QMP screendump to this path after markers succeed",
     )
@@ -584,6 +647,11 @@ def main():
     if modes != 1:
         parser.error("choose exactly one of --smoke, --smoke-panic, --interactive")
 
+    if args.visual and args.gpu_only:
+        parser.error("--visual and --gpu-only are mutually exclusive")
+    if args.gpu_only and args.target != "arm64":
+        parser.error("--gpu-only is currently supported for arm64 only")
+
     if args.interactive:
         if args.initrd:
             parser.error("--initrd is not supported with --interactive")
@@ -598,7 +666,13 @@ def main():
             "funos: booting {} (serial console; Ctrl-C to stop)".format(args.target),
             file=sys.stderr,
         )
-        command = qemu_command(args.target, args.kernel, smp=args.smp, visual=args.visual)
+        command = qemu_command(
+            args.target,
+            args.kernel,
+            smp=args.smp,
+            visual=args.visual,
+            gpu_only=args.gpu_only,
+        )
         os.execvp(command[0], command)
 
     if args.smoke:
@@ -655,6 +729,7 @@ def main():
                         or not action["qmp"].get("execute")
                     )
                 )
+                or ("keys" in action and not isinstance(action["keys"], str))
                 for action in script
             ):
                 raise ValueError(
@@ -677,6 +752,7 @@ def main():
         args.qmp_screendump,
         expect_pixels,
         expect_screen,
+        args.gpu_only,
     )
 
     if args.metrics_file:
@@ -689,7 +765,11 @@ def main():
                 reason,
                 " ".join(
                     qemu_command(
-                        args.target, args.kernel, smp=args.smp, visual=args.visual
+                        args.target,
+                        args.kernel,
+                        smp=args.smp,
+                        visual=args.visual,
+                        gpu_only=args.gpu_only,
                     )
                 ),
             ),

@@ -1,0 +1,10 @@
+[
+  {
+    "expect": "funos-terminal: ready",
+    "keys": "help\n"
+  },
+  {
+    "expect": "funos-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit",
+    "keys": "echo hi\n"
+  }
+]
