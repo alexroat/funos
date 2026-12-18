@@ -1,6 +1,8 @@
 /target/
 /.cargo-home/
 /out/
+user/*/target/
+user/runtime/Cargo.lock
 *.swp
 .DS_Store
 __pycache__/
