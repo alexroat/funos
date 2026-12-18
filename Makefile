@@ -1514,6 +1514,7 @@ posix-shell-smoke-arm64: init-smoke-build-arm64 $(POSIX_SHELL_ELF)
 	        --expect "funos-posix: ready" --expect "funos-shell: ready" \
 	        --expect "funos-sh: ready" --expect "funos-hello: hello from C" \
 	        --expect "funos-args: 3 echoargs one two" \
+	        --expect "funos-args: 3 echoargs exec ok" --expect "funos-exec: ok" \
 	        --expect "funos-fork: child marker=456" \
 	        --expect "funos-fork: parent marker=123 status=7" --expect "exit 0"
 

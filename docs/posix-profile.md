@@ -58,7 +58,9 @@ bootstrap capability now carries argv for C images launched by the C shell
 (`run <image> [args...]`), with `main(argc, argv)` and an `echoargs` example
 (ADR-0083). An arm64 fork mechanism now has native process IDs and full capability-table
 inheritance; libc exposes `fork()`, `getpid()` and `waitpid()` with a 1:1
-POSIX-PID/native-PID mapping and a local child table (ADR-0084, ADR-0086). This
+POSIX-PID/native-PID mapping and a local child table (ADR-0084, ADR-0086).
+C `execv()` can replace the current image with an initrd image and pass argv
+through the exec path (ADR-0087). This
 is not yet a multi-client process server; fork is full-copy and the POSIX
 service fd/cwd state remains shared.
 Standalone utilities beyond that, pipes/redirection/scripts, multi-process

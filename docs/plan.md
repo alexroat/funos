@@ -234,7 +234,8 @@ utilities are next. A minimal C shell with builtins exists (ADR-0082), argv is n
 a fifth bootstrap capability (ADR-0083), an arm64 native fork mechanism exists
 (ADR-0084), a multicall utility image provides external commands (ADR-0085), child
 capabilities are fully inherited and native PIDs are exposed to C
-(ADR-0086), and the working status matrix is docs/posix-conformance.md.
+(ADR-0086), C `execv` replaces an image with initrd argv (ADR-0087), and the
+working status matrix is docs/posix-conformance.md.
 
 ### M5 - native services and demos
 

@@ -173,6 +173,10 @@ fn report_user_exception(esr: u64, far: u64, elr: u64, write_protection: bool) {
 #[cfg(feature = "task-smoke")]
 fn arm64_exec(frame_slice: &mut [u64], frame: *mut u64) -> *mut u64 {
     let length = frame_slice[1] as usize;
+    // Third exec argument: optional argv endpoint handle. 0 means the image
+    // uses the fifth bootstrap cap (or no argv); non-zero is delivered in x0
+    // to the new image's entry. The capability stays in the process table.
+    let argv_handle = frame_slice[2];
     if length == 0 || length > 16 {
         frame_slice[0] = Error::InvalidArgument.as_wire() as u64;
         return frame;
@@ -202,7 +206,12 @@ fn arm64_exec(frame_slice: &mut [u64], frame: *mut u64) -> *mut u64 {
         frame_slice[0] = Error::Internal.as_wire() as u64;
         return frame;
     }
-    if !super::sched::sched_reset_user_context(frame as usize, entry, USER_STACK_TOP_64) {
+    if !super::sched::sched_reset_user_context(
+        frame as usize,
+        entry,
+        USER_STACK_TOP_64,
+        argv_handle,
+    ) {
         let _ = crate::sched::set_current_address_space(old_root);
         crate::arch::destroy_user_address_space(root);
         frame_slice[0] = Error::Internal.as_wire() as u64;

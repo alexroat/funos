@@ -159,11 +159,12 @@ pub fn sched_build_user_context(
 /// Exec uses this after switching the private address space; the current
 /// thread and kernel stack stay the same.
 #[cfg(feature = "task-smoke")]
-pub fn sched_reset_user_context(context: usize, user_entry: u64, user_stack: u64) -> bool {
+pub fn sched_reset_user_context(context: usize, user_entry: u64, user_stack: u64, x0: u64) -> bool {
     if context == 0 || context & 0xf != 0 {
         return false;
     }
-    let frame = TrapFrame::new_user(user_entry, user_stack);
+    let mut frame = TrapFrame::new_user(user_entry, user_stack);
+    frame.x[0] = x0;
     // SAFETY: context is the current frame pointer supplied by the lower-EL
     // sync dispatcher and has the shared 816-byte TrapFrame layout.
     unsafe {

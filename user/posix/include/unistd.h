@@ -16,6 +16,7 @@ ssize_t write(int fd, const void *buffer, size_t count);
 int close(int fd);
 pid_t fork(void);
 pid_t getpid(void);
+int execv(const char *path, char *const argv[]);
 int chdir(const char *path);
 char *getcwd(char *buffer, size_t size);
 int unlink(const char *path);

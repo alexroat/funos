@@ -538,12 +538,13 @@ static long recv_once(unsigned long handle, struct message *msg, long block) {
     return syscall3(0x14, handle, (unsigned long)msg, (unsigned long)block);
 }
 
-static void read_arguments(void) {
+static void read_arguments(unsigned long argv_handle) {
     size_t length = 0;
     int started = 0;
+    unsigned long handle = argv_handle == 0 ? CAP_ARGV : argv_handle;
     for (;;) {
         struct message reply;
-        long result = recv_once(CAP_ARGV, &reply, started ? 1 : 0);
+        long result = recv_once(handle, &reply, started ? 1 : 0);
         if (result == -8) {
             if (!started) {
                 return;
@@ -761,6 +762,39 @@ int closedir(DIR *directory) {
     return 0;
 }
 
+int execv(const char *path, char *const argv[]) {
+    if (path == 0 || argv == 0) {
+        return -1;
+    }
+    char stream[384];
+    size_t length = 0;
+    for (int i = 0; argv[i] != 0; i++) {
+        size_t item = string_length(argv[i]);
+        if (length + item + 1 > sizeof(stream)) {
+            return -1;
+        }
+        for (size_t j = 0; j < item; j++) {
+            stream[length + j] = argv[i][j];
+        }
+        length += item;
+        stream[length] = 0;
+        length++;
+    }
+    long endpoint = funos_setup_argv(stream, (unsigned long)length);
+    if (endpoint < 0) {
+        return -1;
+    }
+    size_t path_length = string_length(path);
+    if (path_length == 0 || path_length > 16) {
+        funos_release(endpoint);
+        return -1;
+    }
+    long result = syscall3(0x18, (unsigned long)path, (unsigned long)path_length,
+                           (unsigned long)endpoint);
+    funos_release(endpoint);
+    return result < 0 ? -1 : 0;
+}
+
 void _exit(int status) {
     syscall3(2, (unsigned long)status, 0, 0);
     for (;;) {
@@ -769,8 +803,8 @@ void _exit(int status) {
 
 int main(int argc, char **argv);
 
-__attribute__((noreturn, section(".text._start"))) void _start(void) {
-    read_arguments();
+__attribute__((noreturn, section(".text._start"))) void _start(unsigned long argv_handle) {
+    read_arguments(argv_handle);
     int code = main(argument_count, argument_pointers);
     _exit(code);
 }

@@ -161,6 +161,26 @@ static int run_builtin(const char *name, const char *arguments) {
         print_text("\n");
         return status == 0 ? 0 : 1;
     }
+    if (strcmp(name, "exectest") == 0) {
+        pid_t child = fork();
+        if (child == 0) {
+            static char *arguments[] = {"u", "echoargs", "exec", "ok", 0};
+            execv("u", arguments);
+            _exit(1);
+        }
+        if (child < 0) {
+            command_error("exectest");
+            return 1;
+        }
+        int status = 0;
+        pid_t waited = waitpid(child, &status, 0);
+        if (waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            write(1, "funos-exec: ok\n", 15);
+            return 0;
+        }
+        command_error("exectest");
+        return 1;
+    }
     if (strcmp(name, "forktest") == 0) {
         int marker = 123;
         pid_t self = getpid();
@@ -196,7 +216,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "funos-sh builtins: help cd run forktest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
+        "funos-sh builtins: help cd run forktest exectest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
     print_text("funos-sh: ready\n");
     char line[128];
     for (;;) {

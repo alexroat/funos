@@ -9,6 +9,7 @@
   {"expect": "funos-sh> ", "send": "rmdir box\r"},
   {"expect": "funos-sh> ", "send": "run hello\r"},
   {"expect": "funos-sh> ", "send": "echoargs one two\r"},
+  {"expect": "funos-sh> ", "send": "exectest\r"},
   {"expect": "funos-sh> ", "send": "forktest\r"},
   {"expect": "funos-sh> ", "send": "exit\r"}
 ]
