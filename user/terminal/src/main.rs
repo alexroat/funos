@@ -49,6 +49,16 @@ static mut HISTORY: [u8; COLS * HISTORY_ROWS] = [0u8; COLS * HISTORY_ROWS];
 const PIXEL_BLACK: u32 = 0xFF00_0000;
 const PIXEL_WHITE: u32 = 0xFFFF_FFFF;
 const PIXEL_CURSOR: u32 = 0xFF00_FF00;
+
+#[cfg(feature = "desktop")]
+const POINTER_W: i32 = 16;
+#[cfg(feature = "desktop")]
+const POINTER_H: i32 = 16;
+#[cfg(feature = "desktop")]
+const POINTER_BITS: [u16; 16] = [
+    0x8000, 0xC000, 0xE000, 0xF000, 0xF800, 0xFC00, 0xFE00, 0xFF00, 0xFF80, 0xFFC0, 0xFFE0, 0xFFF0,
+    0xFB80, 0xE3C0, 0xC1E0, 0x00F0,
+];
 #[cfg(not(feature = "desktop"))]
 const BLACK_PAIR: u64 = 0xFF00_0000_FF00_0000;
 
@@ -220,6 +230,16 @@ struct Terminal {
     history_start: usize,
     history_count: usize,
     scroll_offset: usize,
+    #[cfg(feature = "desktop")]
+    window_visible: bool,
+    #[cfg(feature = "desktop")]
+    pointer_x: i32,
+    #[cfg(feature = "desktop")]
+    pointer_y: i32,
+    #[cfg(feature = "desktop")]
+    pointer_hidden: bool,
+    #[cfg(feature = "desktop")]
+    pointer_under: [u32; 256],
 }
 
 impl Terminal {
@@ -247,6 +267,16 @@ impl Terminal {
             history_start: 0,
             history_count: 0,
             scroll_offset: 0,
+            #[cfg(feature = "desktop")]
+            window_visible: true,
+            #[cfg(feature = "desktop")]
+            pointer_x: 400,
+            #[cfg(feature = "desktop")]
+            pointer_y: 300,
+            #[cfg(feature = "desktop")]
+            pointer_hidden: true,
+            #[cfg(feature = "desktop")]
+            pointer_under: [0; 256],
         }
     }
 
@@ -290,6 +320,10 @@ impl Terminal {
 
     fn clear_surface(&mut self) {
         #[cfg(feature = "desktop")]
+        if !self.window_visible {
+            return;
+        }
+        #[cfg(feature = "desktop")]
         {
             let width = (COLS as u32) * 8;
             let height = (ROWS as u32) * 16;
@@ -319,6 +353,10 @@ impl Terminal {
     }
 
     fn draw_cell_char(&mut self, x: usize, y: usize, character: u8) {
+        #[cfg(feature = "desktop")]
+        if !self.window_visible {
+            return;
+        }
         let glyph = &font8x16::FONT8X16[glyph_index(character)];
         let base_x = ORIGIN_X + (x as u32) * 8;
         let base_y = ORIGIN_Y + (y as u32) * 16;
@@ -346,6 +384,10 @@ impl Terminal {
     }
 
     fn draw_cursor_bar(&mut self) {
+        #[cfg(feature = "desktop")]
+        if !self.window_visible {
+            return;
+        }
         let x = ORIGIN_X + (self.cursor_x as u32) * 8;
         let y = ORIGIN_Y + (self.cursor_y as u32) * 16 + 14;
         let mut row = 0u32;
@@ -459,16 +501,176 @@ impl Terminal {
         self.draw_text(icon_x + 14, 225, b">", accent);
         self.draw_text(10, 264, b"System", text);
 
-        // Terminal window shadow, frame, title bar and black interior.
-        self.fill_rect(94, 42, 528, 348, 0xFF05_070A);
-        self.fill_rect(88, 36, 528, 348, border);
-        self.fill_rect(92, 40, 520, 20, title);
-        self.fill_rect(96, 60, 512, 320, PIXEL_BLACK);
-        self.draw_text(102, 42, b"Terminal - funos shell", text);
-        self.fill_rect(564, 44, 10, 10, 0xFF4CAF50);
-        self.fill_rect(580, 44, 10, 10, 0xFFFFC107);
-        self.fill_rect(596, 44, 10, 10, 0xFFE53935);
+        if self.window_visible {
+            // Terminal window shadow, frame, title bar and black interior.
+            self.fill_rect(94, 42, 528, 348, 0xFF05_070A);
+            self.fill_rect(88, 36, 528, 348, border);
+            self.fill_rect(92, 40, 520, 20, title);
+            self.fill_rect(96, 60, 512, 320, PIXEL_BLACK);
+            self.draw_text(102, 42, b"Terminal - funos shell", text);
+            self.fill_rect(564, 44, 10, 10, 0xFF4CAF50);
+            self.fill_rect(580, 44, 10, 10, 0xFFFFC107);
+            self.fill_rect(596, 44, 10, 10, 0xFFE53935);
+        }
     }
+
+    #[cfg(feature = "desktop")]
+    fn read_pixel(&self, x: u32, y: u32) -> u32 {
+        let offset = ((y as u64) * (self.width as u64) + x as u64) * 4;
+        // SAFETY: the caller checks bounds and the surface is normal user memory.
+        unsafe { ((self.surface + offset) as *const u32).read() }
+    }
+
+    #[cfg(feature = "desktop")]
+    fn pointer_mark(&mut self) {
+        let x0 = self.pointer_x.clamp(0, self.width as i32);
+        let y0 = self.pointer_y.clamp(0, self.height as i32);
+        let x1 = (self.pointer_x + POINTER_W).clamp(0, self.width as i32);
+        let y1 = (self.pointer_y + POINTER_H).clamp(0, self.height as i32);
+        if x1 > x0 && y1 > y0 {
+            self.mark_rect(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    fn pointer_hide(&mut self) {
+        if self.pointer_hidden {
+            return;
+        }
+        let origin_x = self.pointer_x;
+        let origin_y = self.pointer_y;
+        let mut py = 0i32;
+        while py < POINTER_H {
+            let mut px = 0i32;
+            while px < POINTER_W {
+                let x = origin_x + px;
+                let y = origin_y + py;
+                if x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32 {
+                    let color = self.pointer_under[(py * POINTER_W + px) as usize];
+                    self.write_pixel(x as u32, y as u32, color);
+                }
+                px += 1;
+            }
+            py += 1;
+        }
+        self.pointer_hidden = true;
+        self.pointer_mark();
+    }
+
+    #[cfg(feature = "desktop")]
+    fn pointer_show(&mut self) {
+        if !self.pointer_hidden {
+            return;
+        }
+        let origin_x = self.pointer_x;
+        let origin_y = self.pointer_y;
+        let mut py = 0i32;
+        while py < POINTER_H {
+            let mut px = 0i32;
+            while px < POINTER_W {
+                let x = origin_x + px;
+                let y = origin_y + py;
+                if x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32 {
+                    self.pointer_under[(py * POINTER_W + px) as usize] =
+                        self.read_pixel(x as u32, y as u32);
+                    if POINTER_BITS[py as usize] & (1u16 << (POINTER_W as u16 - 1 - px as u16)) != 0
+                    {
+                        self.write_pixel(x as u32, y as u32, PIXEL_WHITE);
+                    }
+                }
+                px += 1;
+            }
+            py += 1;
+        }
+        self.pointer_hidden = false;
+        self.pointer_mark();
+    }
+
+    #[cfg(feature = "desktop")]
+    fn pointer_move(&mut self, dx: i32, dy: i32) {
+        let max_x = self.width as i32 - POINTER_W;
+        let max_y = self.height as i32 - POINTER_H;
+        let next_x = (self.pointer_x + dx).clamp(0, max_x);
+        let next_y = (self.pointer_y + dy).clamp(0, max_y);
+        if next_x == self.pointer_x && next_y == self.pointer_y && !self.pointer_hidden {
+            return;
+        }
+        self.pointer_hide();
+        self.pointer_x = next_x;
+        self.pointer_y = next_y;
+        self.pointer_show();
+    }
+
+    #[cfg(feature = "desktop")]
+    fn in_rect(&self, x: i32, y: i32, left: i32, top: i32, width: i32, height: i32) -> bool {
+        x >= left && y >= top && x < left + width && y < top + height
+    }
+
+    #[cfg(feature = "desktop")]
+    fn hide_window(&mut self) {
+        if !self.window_visible {
+            return;
+        }
+        self.window_visible = false;
+        self.pointer_hide();
+        self.draw_desktop();
+        self.pointer_show();
+    }
+
+    #[cfg(feature = "desktop")]
+    fn show_window(&mut self) {
+        if self.window_visible {
+            return;
+        }
+        self.window_visible = true;
+        self.pointer_hide();
+        self.draw_desktop();
+        self.render_screen();
+        self.pointer_show();
+    }
+
+    #[cfg(feature = "desktop")]
+    fn send_command(&self, shell_input: u32, bytes: &[u8]) {
+        let mut index = 0usize;
+        while index < bytes.len() {
+            let _ = rt::endpoint_send_blocking(shell_input, &rt::input_message(bytes[index]));
+            index += 1;
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    fn pointer_click(&mut self, code: u16, value: u32, shell_input: u32) {
+        if code != 0x110 || value != 1 {
+            return;
+        }
+        let x = self.pointer_x;
+        let y = self.pointer_y;
+        if self.window_visible
+            && (self.in_rect(x, y, 596, 44, 10, 10) || self.in_rect(x, y, 580, 44, 10, 10))
+        {
+            self.hide_window();
+            return;
+        }
+        if self.in_rect(x, y, 8, 48, 72, 60) {
+            self.show_window();
+            return;
+        }
+        if self.in_rect(x, y, 8, 128, 72, 64) {
+            self.show_window();
+            self.send_command(shell_input, b"ls\n");
+            return;
+        }
+        if self.in_rect(x, y, 8, 208, 72, 68) {
+            self.show_window();
+            self.send_command(shell_input, b"help\n");
+        }
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    fn pointer_hide(&mut self) {}
+
+    #[cfg(not(feature = "desktop"))]
+    fn pointer_show(&mut self) {}
 
     fn push_history_row(&mut self) {
         let slot = (self.history_start + self.history_count) % HISTORY_ROWS;
@@ -497,6 +699,10 @@ impl Terminal {
     /// the saved rows plus the live grid. Used for paging and after returning
     /// from a history view; normal live output remains incremental.
     fn render_screen(&mut self) {
+        #[cfg(feature = "desktop")]
+        if !self.window_visible {
+            return;
+        }
         self.clear_surface();
         let start = self.history_count.saturating_sub(self.scroll_offset);
         let mut y = 0usize;
@@ -759,6 +965,7 @@ pub extern "C" fn _start() -> ! {
     terminal.draw_desktop();
     terminal.clear_surface();
     terminal.draw_cursor_bar();
+    terminal.pointer_show();
     terminal.commit(damage);
 
     let shell_input = match rt::endpoint_create() {
@@ -790,6 +997,7 @@ pub extern "C" fn _start() -> ! {
             Err(_) => fail(),
         };
         if message.tag == rt::MSG_OUTPUT {
+            terminal.pointer_hide();
             let mut buffer = [0u8; 52];
             let count = rt::output_bytes(&message, &mut buffer);
             let mut index = 0usize;
@@ -797,11 +1005,37 @@ pub extern "C" fn _start() -> ! {
                 terminal.output_byte(buffer[index]);
                 index += 1;
             }
+            terminal.pointer_show();
             terminal.commit(damage);
         } else if message.tag == rt::MSG_INPUT_EVENT {
             if let Some((kind, code, value)) = rt::input_event(&message) {
-                if kind == 1 {
-                    terminal.key(code, value, shell_input);
+                #[cfg(feature = "desktop")]
+                {
+                    if kind == 2 && (code == 0 || code == 1) {
+                        let delta = value as i32;
+                        terminal.pointer_move(
+                            if code == 0 { delta } else { 0 },
+                            if code == 1 { delta } else { 0 },
+                        );
+                        terminal.commit(damage);
+                    } else if kind == 1 && code >= 0x110 {
+                        terminal.pointer_click(code, value, shell_input);
+                        terminal.commit(damage);
+                    } else if kind == 1 {
+                        if terminal.window_visible {
+                            terminal.pointer_hide();
+                            terminal.key(code, value, shell_input);
+                            terminal.pointer_show();
+                        }
+                        terminal.commit(damage);
+                    }
+                }
+                #[cfg(not(feature = "desktop"))]
+                {
+                    if kind == 1 {
+                        terminal.key(code, value, shell_input);
+                        terminal.commit(damage);
+                    }
                 }
             }
         }

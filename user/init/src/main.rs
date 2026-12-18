@@ -30,6 +30,7 @@ static CAP_TRANSFER_OK: &[u8] = b"funos-init: capability transfer ok\n";
 static NOTIFICATION_FAILED: &[u8] = b"funos-init: notification wait failed\n";
 static DEVICE_GPU_FOUND: &[u8] = b"funos-init: gpu device found\n";
 static DEVICE_INPUT_FOUND: &[u8] = b"funos-init: input device found\n";
+static DEVICE_INPUT2_FOUND: &[u8] = b"funos-init: second input device found\n";
 static DEVICE_BLOCK_FOUND: &[u8] = b"funos-init: block device found\n";
 static DEVICE_NET_FOUND: &[u8] = b"funos-init: net device found\n";
 static DEVICE_AUDIO_FOUND: &[u8] = b"funos-init: audio device found\n";
@@ -59,6 +60,7 @@ static AUDIO_NAME: &[u8] = b"audio";
 static AUDIO_STARTED: &[u8] = b"funos-init: audio started\n";
 static INPUT_NAME: &[u8] = b"input";
 static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
+static INPUT2_STARTED: &[u8] = b"funos-init: pointer input started\n";
 #[cfg(not(feature = "desktop-ui"))]
 static TERMINAL_NAME: &[u8] = b"terminal";
 #[cfg(not(feature = "desktop-ui"))]
@@ -119,6 +121,7 @@ fn wait_for_exit(handle: u32) -> Option<u32> {
 struct Devices {
     gpu: u32,
     input: u32,
+    input2: u32,
     block: u32,
     net: u32,
     audio: u32,
@@ -169,6 +172,7 @@ fn probe_devices() -> Option<Devices> {
     };
     let mut gpu = 0u32;
     let mut input = 0u32;
+    let mut input2 = 0u32;
     let mut block = 0u32;
     let mut net = 0u32;
     let mut audio = 0u32;
@@ -252,8 +256,15 @@ fn probe_devices() -> Option<Devices> {
             gpu = handle;
             let _ = rt::write(DEVICE_GPU_FOUND);
         } else if id == 18 {
-            input = handle;
-            let _ = rt::write(DEVICE_INPUT_FOUND);
+            if input == 0 {
+                input = handle;
+                let _ = rt::write(DEVICE_INPUT_FOUND);
+            } else if input2 == 0 {
+                input2 = handle;
+                let _ = rt::write(DEVICE_INPUT2_FOUND);
+            } else {
+                let _ = rt::cap_revoke(handle);
+            }
         } else if id == 2 {
             block = handle;
             let _ = rt::write(DEVICE_BLOCK_FOUND);
@@ -292,6 +303,7 @@ fn probe_devices() -> Option<Devices> {
     Some(Devices {
         gpu,
         input,
+        input2,
         block,
         net,
         audio,
@@ -658,6 +670,14 @@ pub extern "C" fn _start() -> ! {
     } else {
         0
     };
+    let _input_service2 = if devices.input2 != 0 {
+        let handle = spawn_required(INPUT_NAME, devices.input2, input_events);
+        let _ = rt::write(INPUT2_STARTED);
+        let _ = rt::cap_revoke(devices.input2);
+        handle
+    } else {
+        0
+    };
 
     // A visual system has both a GPU and a keyboard. The terminal service owns
     // the terminal-to-shell endpoints, consumes the shared input/shell-output
@@ -678,6 +698,7 @@ pub extern "C" fn _start() -> ! {
         let _ = (
             _display,
             _input_service,
+            _input_service2,
             _block_service,
             _filesystem_service,
             _net_service,

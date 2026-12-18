@@ -216,10 +216,11 @@ capture, x86_64 audio smoke and H618 audio codec/I2S/DMA remain.
 #### M4e - desktop shell on QEMU
 
 A user-visible desktop front-end over the display/input/terminal stack.
-**M4e.1 status:** a 640x480 desktop with panel, launcher icons, taskbar and a
-64x20 terminal window runs on QEMU arm64 virt; the normal 80x30 terminal remains
-for existing tests (ADR-0069). Mouse/pointer, clickable icons, multiple windows
-and a compositor remain future work.
+**M4e.1/M4e.2 status:** a 640x480 desktop with panel, launcher icons, taskbar,
+64x20 terminal window, opt-in mouse pointer and clickable Terminal/Files/System
+launchers runs on QEMU arm64 virt; the normal 80x30 terminal remains for
+existing tests (ADR-0069, ADR-0074). Window drag/maximize, multiple windows and
+a compositor remain future work.
 
 ### M5 - native services and demos
 

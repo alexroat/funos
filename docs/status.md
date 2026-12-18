@@ -51,7 +51,8 @@ a separate virtio-snd audio service on QEMU arm64 virt: stream 0 S16/48 kHz
 stereo, sixteen 440 Hz playback periods, control/TX queue verification
 (ADR-0068). M4e.1 adds a desktop shell on QEMU arm64 virt with a panel, launcher
 icons, taskbar and a framed 64x20 terminal window running the real shell and
-filesystem (ADR-0069). The network API/DHCP/TCP/HTTP stack, pointer/window
+filesystem (ADR-0069). M4e.2 adds an opt-in mouse, pointer, clickable launchers
+and window hide/show (ADR-0074). The network API/DHCP/TCP/HTTP stack, pointer/window
 management UX, H618 firmware flashing/UART validation and physical drivers are
 next. ADR-0070 adds the H618 early-boot kernel/DTB/boot-script scaffold,
 ADR-0071 the optional mainline U-Boot/SPL/ATF build (931,409-byte combined
@@ -479,7 +480,7 @@ gate is closed green by ADR-0046.
 - Limits/next: playback self-test only; no audio API consumer, capture, mixer,
   volume/jack, resampling, other formats, x86_64 audio smoke or H618 codec.
 
-## M4e.1 desktop shell on QEMU (in progress 2026-12-18)
+## M4e.1/M4e.2 desktop shell on QEMU (in progress 2026-12-18)
 
 - The terminal crate gained a `desktop` feature: 640x480 gradient wallpaper,
   top panel, three launcher icons, bottom taskbar, and a framed 64x20 terminal
@@ -496,9 +497,16 @@ gate is closed green by ADR-0046.
 - Evidence: screenshot `docs/images/m4e-desktop-shell.png`; `make ci` exit 0 in
   57.2 s (incremental), 0 warnings, 105 host tests, 143 smoke OK results
   including desktop smoke. See ADR-0069.
-- Limits/next: keyboard-only; decorative icons; no mouse, clickable launcher,
-  window manager or compositor; QEMU arm64 only. The H618 BSP was paused at the
-  user's request to deliver this QEMU desktop.
+- M4e.2: QEMU `--mouse` attaches a virtual mouse only for desktop runs; a
+  second generic input service shares the input endpoint. The terminal draws a
+  save-under pointer, moves it with EV_REL, and implements clickable
+  Terminal/Files/System launchers plus hide/show title buttons. Files/System
+  send `ls`/`help` to the shell. `desktop-mouse-smoke` drives the pointer via
+  QMP, clicks Files and verifies `funos> ls`/`mouse` with four screenshot
+  pixels. Full CI: 54.1 s incremental, 0 warnings, 144 smokes. See ADR-0074.
+- Limits/next: single window; no drag, maximize, multi-window compositor or
+  task switcher; Files/System launch shell commands, not applications; QEMU
+  arm64 only. H618 mouse/display drivers are not implemented.
 
 ## H618 early-boot scaffold (build-verified 2026-12-18; not physically booted)
 
@@ -529,8 +537,8 @@ gate is closed green by ADR-0046.
   second 64 MiB image with `INITRD.BIN`. The no-GPU/input init fallback to
   serial console/shell is already covered by QEMU; H618 hardware remains
   unvalidated. See ADR-0073.
-- Final CI: exit 0 in 48.6 s (incremental; the full rebuild after the shared
-  kernel/H618 changes was 175.1 s), 0 warnings, 105 host tests, 143 smoke OK
+- Final CI: exit 0 in 54.1 s (incremental; the full rebuild after the shared
+  kernel/H618 changes was 175.1 s), 0 warnings, 105 host tests, 144 smoke OK
   results, `h618-check` ok. See ADR-0070 and ADR-0071.
 - Limits: no physical H618 boot or flash, no UART validation, no storage/HDMI/
   USB/Ethernet/audio drivers, and MAX_PHYS_BYTES=4 GiB leaves 3 GiB usable on a
@@ -1387,7 +1395,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 48.6 s (incremental; full rebuild after shared kernel/H618 changes was 175.1 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 54.1 s (incremental; full rebuild after shared kernel/H618 changes was 175.1 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1654,4 +1662,5 @@ boundary
 - 2026-12-18: H618 early-boot scaffold: board-h618 platform, UART/GIC/SMC PSCI/EL2 drop, DTB fallback, raw image, 1/2/4 GiB DTBs, U-Boot boot script and `h618-check`. `make ci` passed in 175.1 s (full) with 105 host tests, 0 warnings, 143 smokes and H618 artifact check. No physical H618 boot. See ADR-0070.
 - 2026-12-18: H618 firmware build: optional script builds mainline U-Boot 2027.01-rc4/SPL and ATF v2.16.0 with host clang/lld, producing a 931,409-byte U-Boot+SPL+BL31 image and boot.scr. Verified build, not flashed. `make ci` passed in 54.5 s incremental with 0 warnings, 143 smokes and h618-check. See ADR-0071.
 - 2026-12-18: H618 SD image: 64 MiB raw image with MBR, U-Boot at 8 KiB and FAT16 partition containing FUNOS.BIN, three DTBs and BOOT.SCR. Build/mount-checked on macOS; not written to a real SD or booted. See ADR-0072. `make ci` passed in 54.5 s with 0 warnings, 143 smokes and h618-check.
-- 2026-12-18: H618 serial-initrd variant: init-smoke kernel, 256 KiB initrd, serial DTBs with funos.initrd bootargs and a second 64 MiB SD image. Built/mount-checked on macOS; not booted. See ADR-0073. `make ci` passed in 48.6 s with 0 warnings, 143 smokes, h618-check and h618-serial-check.
+- 2026-12-18: M4e.2 desktop pointer/launchers: opt-in virtio mouse, second input service, save-under pointer, clickable icons/window hide, `desktop-mouse-smoke`, 144 smokes. See ADR-0074.
+- 2026-12-18: H618 serial-initrd variant: init-smoke kernel, 256 KiB initrd, serial DTBs with funos.initrd bootargs and a second 64 MiB SD image. Built/mount-checked on macOS; not booted. See ADR-0073. `make ci` passed in 54.1 s with 0 warnings, 143 smokes, h618-check and h618-serial-check.

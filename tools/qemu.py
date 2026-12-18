@@ -93,6 +93,7 @@ def qemu_command(
     audio=False,
     audio_backend="none",
     show_window=False,
+    mouse=False,
 ):
     info = TARGETS[target]
     extra = []
@@ -106,9 +107,11 @@ def qemu_command(
         if target == "arm64":
             gpu_device = "virtio-gpu-device,xres=640,yres=480"
             keyboard_device = "virtio-keyboard-device"
+            mouse_device = "virtio-mouse-device"
         elif target == "x86_64":
             gpu_device = "virtio-gpu-pci,xres=640,yres=480"
             keyboard_device = "virtio-keyboard-pci"
+            mouse_device = "virtio-mouse-pci"
             # The default PC VGA would otherwise be the first QMP screendump
             # console (720x400 text mode); make the virtio-gpu scanout primary.
             extra += ["-vga", "none"]
@@ -117,6 +120,8 @@ def qemu_command(
         extra += ["-device", gpu_device]
         if visual:
             extra += ["-device", keyboard_device]
+        if visual and mouse:
+            extra += ["-device", mouse_device]
     if block:
         if target == "arm64":
             extra += [
@@ -503,6 +508,7 @@ def run_checked(
     net=False,
     audio=False,
     audio_backend="none",
+    mouse=False,
 ):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
@@ -535,6 +541,7 @@ def run_checked(
             net,
             audio,
             audio_backend,
+            mouse=mouse,
         )
     except ValueError as error:
         if qmp_dir:
@@ -725,7 +732,12 @@ def main():
     parser.add_argument(
         "--visual",
         action="store_true",
-        help="attach a 640x480 virtio-gpu-device and virtio-keyboard-device (arm64 M4a)",
+        help="attach a 640x480 virtio-gpu-device and virtio-keyboard (M4a/desktop)",
+    )
+    parser.add_argument(
+        "--mouse",
+        action="store_true",
+        help="with --visual, also attach a virtio-mouse-device (interactive desktop)",
     )
     parser.add_argument(
         "--gpu-only",
@@ -799,6 +811,8 @@ def main():
 
     if args.visual and args.gpu_only:
         parser.error("--visual and --gpu-only are mutually exclusive")
+    if args.mouse and not args.visual:
+        parser.error("--mouse requires --visual")
     if args.gpu_only and args.target not in ("arm64", "x86_64"):
         parser.error("--gpu-only is currently supported for arm64 and x86_64 only")
 
@@ -825,6 +839,7 @@ def main():
             audio=args.audio,
             audio_backend=args.audio_backend,
             show_window=args.visual,
+            mouse=args.mouse,
             initrd=args.initrd,
         )
         os.execvp(command[0], command)
@@ -911,6 +926,7 @@ def main():
         args.net,
         args.audio,
         args.audio_backend,
+        args.mouse,
     )
 
     if args.metrics_file:
@@ -932,6 +948,7 @@ def main():
                         net=args.net,
                         audio=args.audio,
                         audio_backend=args.audio_backend,
+                        mouse=args.mouse,
                     )
                 ),
             ),

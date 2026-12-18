@@ -35,6 +35,8 @@ const EVENT_OFFSET: u64 = 0x3000;
 const EVENT_BYTES: u32 = 64;
 const EVENT_COUNT: u16 = 8;
 const EV_KEY: u16 = 1;
+const EV_REL: u16 = 2;
+const EV_ABS: u16 = 3;
 
 fn send_bytes(bytes: &[u8]) {
     let _ = rt::write(bytes);
@@ -213,6 +215,8 @@ pub extern "C" fn _start() -> ! {
                 let value = read_u32(base, 4);
                 if kind == EV_KEY {
                     print_key(kind, code, value);
+                    send_event(events, kind, code, value);
+                } else if kind == EV_REL || kind == EV_ABS {
                     send_event(events, kind, code, value);
                 }
                 event_index += 1;
