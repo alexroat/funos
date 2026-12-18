@@ -78,12 +78,22 @@ fn wait_for_exit(handle: u32) -> u32 {
     }
 }
 
-fn run_image(name: &[u8], fs_request: u32, fs_reply: u32, shared_cap: u32) {
+fn run_image(name: &[u8], posix_request: u32, posix_reply: u32) {
     if name.is_empty() || name.len() > 16 {
         send_output(BAD_NAME);
         return;
     }
-    let handle = match rt::spawn(name, rt::BOOTSTRAP_CAP0, fs_request, fs_reply, shared_cap) {
+    if posix_request != 0 {
+        let begin = rt::Message::new(rt::MSG_POSIX_BEGIN);
+        let _ = rt::endpoint_send_blocking(posix_request, &begin);
+    }
+    let handle = match rt::spawn(
+        name,
+        rt::BOOTSTRAP_CAP0,
+        rt::BOOTSTRAP_CAP1,
+        posix_request,
+        posix_reply,
+    ) {
         Ok(handle) => handle,
         Err(_) => {
             send_output(SPAWN_FAILED);
@@ -97,6 +107,10 @@ fn run_image(name: &[u8], fs_request: u32, fs_reply: u32, shared_cap: u32) {
         send_output(b"exit ");
         send_decimal(status);
         send_output(b"\n");
+    }
+    if posix_request != 0 {
+        let end = rt::Message::new(rt::MSG_POSIX_END);
+        let _ = rt::endpoint_send_blocking(posix_request, &end);
     }
     let _ = rt::cap_revoke(handle);
 }
@@ -378,7 +392,14 @@ fn split_save(arguments: &[u8]) -> Option<(&[u8], &[u8])> {
     Some((name, &arguments[text_start..]))
 }
 
-fn execute(line: &[u8], fs_request: u32, fs_reply: u32, shared: u64, shared_cap: u32) {
+fn execute(
+    line: &[u8],
+    fs_request: u32,
+    fs_reply: u32,
+    shared: u64,
+    posix_request: u32,
+    posix_reply: u32,
+) {
     let mut start = 0usize;
     while start < line.len() && line[start] == b' ' {
         start += 1;
@@ -397,7 +418,7 @@ fn execute(line: &[u8], fs_request: u32, fs_reply: u32, shared: u64, shared_cap:
         send_output(text);
         send_output(b"\n");
     } else if let Some(name) = line.strip_prefix(b"run ") {
-        run_image(name, fs_request, fs_reply, shared_cap);
+        run_image(name, posix_request, posix_reply);
     } else if let Some(name) = line.strip_prefix(b"exec ") {
         if name.is_empty() || name.len() > 16 {
             send_output(BAD_NAME);
@@ -477,6 +498,31 @@ fn execute(line: &[u8], fs_request: u32, fs_reply: u32, shared: u64, shared_cap:
     }
 }
 
+fn start_posix(fs_request: u32, fs_reply: u32, shared_cap: u32) -> (u32, u32) {
+    if fs_request == 0 || fs_reply == 0 || shared_cap == 0 {
+        return (0, 0);
+    }
+    let posix_request = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => return (0, 0),
+    };
+    let posix_reply = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => return (0, 0),
+    };
+    if rt::spawn(b"posix", fs_request, fs_reply, posix_request, posix_reply).is_err() {
+        return (0, 0);
+    }
+    let setup = rt::Message::new(rt::MSG_POSIX_SETUP);
+    if rt::endpoint_send_cap_blocking(posix_request, &setup, shared_cap).is_err() {
+        return (0, 0);
+    }
+    match rt::endpoint_recv_blocking(posix_reply) {
+        Ok(message) if message.tag == rt::MSG_POSIX_READY => (posix_request, posix_reply),
+        _ => (0, 0),
+    }
+}
+
 fn attach_filesystem() -> (u32, u32, u64, u32) {
     match rt::cap_dup(rt::BOOTSTRAP_CAP2, rt::RIGHTS_SEND) {
         Ok(duplicate) => {
@@ -512,6 +558,8 @@ fn attach_filesystem() -> (u32, u32, u64, u32) {
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
     let (filesystem_request, filesystem_reply, shared, shared_cap) = attach_filesystem();
+    let (posix_request, posix_reply) =
+        start_posix(filesystem_request, filesystem_reply, shared_cap);
     send_output(b"funos-shell: ready\n");
     let mut line = [0u8; 127];
     let mut length = 0usize;
@@ -535,7 +583,8 @@ pub extern "C" fn _start() -> ! {
                         filesystem_request,
                         filesystem_reply,
                         shared,
-                        shared_cap,
+                        posix_request,
+                        posix_reply,
                     );
                     length = 0;
                     break;

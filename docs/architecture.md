@@ -642,3 +642,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0077: POSIX-style file descriptors over FUNOFS v2.
 - ADR-0078: source-level C toolchain (`funos-cc`) and minimal libc.
 - ADR-0079: C file I/O over the native FS protocol (bring-up bridge).
+- ADR-0080: POSIX personality/VFS service and mediated C file I/O.

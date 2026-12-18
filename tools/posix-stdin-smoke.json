@@ -1,0 +1,5 @@
+[
+  {"expect": "funos-shell: ready", "send": "run stdintest\r"},
+  {"expect": "funos-stdin: ready", "send": "hello from stdin\r"},
+  {"expect": "funos-stdin: got: hello from stdin", "send": "exit\r"}
+]

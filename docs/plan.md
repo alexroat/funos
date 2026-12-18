@@ -225,9 +225,10 @@ a compositor remain future work.
 ### POSIX base (current objective, ADR-0075)
 
 FUNOFS v2, service-local POSIX fds, a first C toolchain (`funos-cc`, crt0,
-minimal libc) and C open/read/write/close over the native FS protocol are
-implemented (ADR-0076/0077/0078/0079). Per-process POSIX VFS/personality and
-process APIs, read(0)/stdio, broader libc and utilities are next.
+minimal libc), C file I/O over the native FS protocol and a separate POSIX
+personality/VFS service mediating fds and console input are implemented
+(ADR-0076/0077/0078/0079/0080). A multi-process POSIX personality, cwd,
+fork/exec/signals, stats, broader libc/stdio and utilities are next.
 
 ### M5 - native services and demos
 

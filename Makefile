@@ -99,6 +99,8 @@ INITRD_DESKTOP_IMAGE_ARM64 := out/arm64/initrd-desktop.img
 DESKTOP_DISK_ARM64 := out/arm64/desktop.img
 POSIX_HELLO_ELF := out/arm64/hello.elf
 POSIX_CFILE_ELF := out/arm64/cfiletest.elf
+POSIX_STDIN_ELF := out/arm64/stdintest.elf
+POSIX_SERVICE_IMAGE_ARM64 := out/arm64/posix.elf
 
 INIT_IMAGE_X86_64 := out/x86_64/init.elf
 CHILD_IMAGE_X86_64 := out/x86_64/child.elf
@@ -124,7 +126,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 m4b-block-smoke m4b-block-smoke-arm64 m4b-fs-smoke m4b-fs-smoke-arm64 m4b-fs-demo posix-hello-build posix-hello-smoke posix-hello-smoke-arm64 posix-file-build posix-file-smoke posix-file-smoke-arm64 m4c-net-smoke m4c-net-smoke-arm64 m4c-audio-smoke m4c-audio-smoke-arm64 m4c-audio-demo desktop-smoke desktop-smoke-arm64 desktop-mouse-smoke desktop-mouse-smoke-arm64 desktop-demo initrd-desktop initrd-desktop-image-arm64 h618-build h618-check h618-firmware h618-sd h618-serial-build h618-serial-check h618-serial-sd init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 init-image-x86_64 initrd-image-x86_64 init-smoke-build-x86_64 init-smoke-x86_64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-probe-smoke-x86_64 m4a-display-smoke m4a-display-smoke-arm64 m4a-display-smoke-x86_64 m4a-input-smoke m4a-input-smoke-arm64 m4a-input-smoke-x86_64 h3-smoke h3-smoke-build m4a-terminal-smoke m4a-terminal-smoke-arm64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-arm64 m4a-terminal-scrollback-smoke-x86_64 exec-smoke-x86_64 shell-smoke-x86_64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 m4b-block-smoke m4b-block-smoke-arm64 m4b-fs-smoke m4b-fs-smoke-arm64 m4b-fs-demo posix-hello-build posix-hello-smoke posix-hello-smoke-arm64 posix-file-build posix-file-smoke posix-file-smoke-arm64 posix-stdin-smoke posix-stdin-smoke-arm64 m4c-net-smoke m4c-net-smoke-arm64 m4c-audio-smoke m4c-audio-smoke-arm64 m4c-audio-demo desktop-smoke desktop-smoke-arm64 desktop-mouse-smoke desktop-mouse-smoke-arm64 desktop-demo initrd-desktop initrd-desktop-image-arm64 h618-build h618-check h618-firmware h618-sd h618-serial-build h618-serial-check h618-serial-sd init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 init-image-x86_64 initrd-image-x86_64 init-smoke-build-x86_64 init-smoke-x86_64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-probe-smoke-x86_64 m4a-display-smoke m4a-display-smoke-arm64 m4a-display-smoke-x86_64 m4a-input-smoke m4a-input-smoke-arm64 m4a-input-smoke-x86_64 h3-smoke h3-smoke-build m4a-terminal-smoke m4a-terminal-smoke-arm64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-arm64 m4a-terminal-scrollback-smoke-x86_64 exec-smoke-x86_64 shell-smoke-x86_64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -1183,15 +1185,31 @@ m4b-block-smoke-arm64: init-smoke-build-arm64 $(BLOCK_DISK_ARM64)
 	        --expect "funos-block: ready"
 	@$(PYTHON) -c 'off=2047*512; d=open("$(ROOT)/out/arm64/block.img","rb").read(off+16); exp=bytes(((i & 0xff) ^ 0x5a) for i in range(16)); assert d[off:off+16] == exp, d[off:off+16].hex(); print("funos-block: host image verify ok")'
 
+$(POSIX_STDIN_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/stdin.c targets/arm64-user.ld
+	@mkdir -p out/arm64
+	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/stdin.c
+
 $(POSIX_CFILE_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/examples/file.c targets/arm64-user.ld
 	@mkdir -p out/arm64
 	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/file.c
+
+$(POSIX_SERVICE_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+                    user/runtime/Cargo.toml user/runtime/src/lib.rs \
+                    user/posix-service/Cargo.toml user/posix-service/src/main.rs
+	@mkdir -p out/arm64 target/build/user-posix-arm64
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    cd $(ROOT)/user/posix-service && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	        --target-dir $(ROOT)/target/build/user-posix-arm64; \
+	    cp $(ROOT)/target/build/user-posix-arm64/arm64-funos/release/funos-posix-service $(ROOT)/out/arm64/posix.elf
 
 $(POSIX_HELLO_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/hello.c targets/arm64-user.ld
 	@mkdir -p out/arm64
 	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/hello.c
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) tools/make_initrd.py
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
@@ -1201,9 +1219,10 @@ $(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_
 	        audio=$(ROOT)/out/arm64/audio.elf \
 	        execstress=$(ROOT)/out/arm64/execstress.elf display=$(ROOT)/out/arm64/display.elf \
 	        input=$(ROOT)/out/arm64/input.elf terminal=$(ROOT)/out/arm64/terminal.elf \
-	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf
+	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf \
+	        stdintest=$(ROOT)/out/arm64/stdintest.elf posix=$(ROOT)/out/arm64/posix.elf
 
-$(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(DESKTOP_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) tools/make_initrd.py
+$(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(DESKTOP_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd-desktop.img \
 	        init=$(ROOT)/out/arm64/init-desktop.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
@@ -1213,7 +1232,8 @@ $(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) 
 	        audio=$(ROOT)/out/arm64/audio.elf execstress=$(ROOT)/out/arm64/execstress.elf \
 	        display=$(ROOT)/out/arm64/display.elf input=$(ROOT)/out/arm64/input.elf \
 	        terminal=$(ROOT)/out/arm64/terminal.elf desktop=$(ROOT)/out/arm64/desktop.elf \
-	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf
+	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf \
+	        stdintest=$(ROOT)/out/arm64/stdintest.elf posix=$(ROOT)/out/arm64/posix.elf
 
 initrd-desktop: initrd-desktop-image-arm64
 
@@ -1444,6 +1464,16 @@ posix-file-smoke-arm64: init-smoke-build-arm64 $(POSIX_CFILE_ELF)
 	        --expect "funos-cfile: read: funos-cfile: written from C" --expect "exit 0"
 	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/posix-file.img","rb").read(); assert d[0:8] == b"FUNOFS02", d[0:8]; assert b"written from C\n" in d; print("funos-cfile: host image verify ok")'
 
+posix-stdin-smoke: posix-stdin-smoke-arm64
+
+posix-stdin-smoke-arm64: init-smoke-build-arm64 $(POSIX_STDIN_ELF)
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd.img --script tools/posix-stdin-smoke.json \
+	        --timeout 15 \
+	        --expect "funos-console: ready" --expect "funos-shell: ready" \
+	        --expect "funos-stdin: ready" --expect "funos-stdin: got: hello from stdin" \
+	        --expect "exit 0"
+
 exec-smoke-x86_64: init-smoke-build-x86_64
 	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
 	        --smoke --initrd out/x86_64/initrd.img --script tools/exec-smoke.json \
@@ -1604,7 +1634,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-stdin-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
 
 clean:
 	rm -rf target out

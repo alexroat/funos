@@ -109,6 +109,17 @@ pub const O_RDWR: u32 = 2;
 pub const O_ACCMODE: u32 = 3;
 pub const O_CREAT: u32 = 0x40;
 pub const O_TRUNC: u32 = 0x200;
+pub const MSG_POSIX_SETUP: u32 = 50;
+pub const MSG_POSIX_READY: u32 = 51;
+pub const MSG_POSIX_BEGIN: u32 = 52;
+pub const MSG_POSIX_END: u32 = 53;
+pub const MSG_POSIX_OPEN: u32 = 54;
+pub const MSG_POSIX_FD: u32 = 55;
+pub const MSG_POSIX_READ: u32 = 56;
+pub const MSG_POSIX_DATA: u32 = 57;
+pub const MSG_POSIX_WRITE: u32 = 58;
+pub const MSG_POSIX_CLOSE: u32 = 59;
+pub const MSG_POSIX_DONE: u32 = 60;
 
 pub type SysResult<T> = Result<T, i64>;
 
