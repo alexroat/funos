@@ -592,6 +592,35 @@ impl VirtQueue {
         true
     }
 
+    /// Submit a three-descriptor request/data/status chain at head 0.
+    /// `second_writable` and `third_writable` mark device-written descriptors
+    /// (virtio-blk uses a device-written data descriptor for reads and a
+    /// device-written status byte for both reads and writes).
+    pub fn submit_three(
+        &mut self,
+        first: Buffer,
+        second: Buffer,
+        third: Buffer,
+        second_writable: bool,
+        third_writable: bool,
+    ) -> bool {
+        if self.in_flight
+            || self.qnum < 3
+            || first.len == 0
+            || second.len == 0
+            || third.len == 0
+        {
+            return false;
+        }
+        let second_flags = DESC_F_NEXT | if second_writable { DESC_F_WRITE } else { 0 };
+        let third_flags = if third_writable { DESC_F_WRITE } else { 0 };
+        self.descriptor(0, first.pa, first.len, DESC_F_NEXT, 1);
+        self.descriptor(1, second.pa, second.len, second_flags, 2);
+        self.descriptor(2, third.pa, third.len, third_flags, 0);
+        self.submit_head(0);
+        true
+    }
+
     /// Submit a one-descriptor buffer at descriptor head 0. Use
     /// `device_writable` for event buffers the device fills.
     pub fn submit_one(&mut self, buffer: Buffer, device_writable: bool) -> bool {

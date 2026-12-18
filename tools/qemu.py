@@ -115,14 +115,14 @@ def qemu_command(
         if target == "arm64":
             extra += [
                 "-drive",
-                "file={},if=none,format=raw,id=funosblk".format(block),
+                "file={},if=none,format=raw,id=funosblk,cache=writethrough".format(block),
                 "-device",
                 "virtio-blk-device,drive=funosblk",
             ]
         elif target == "x86_64":
             extra += [
                 "-drive",
-                "file={},if=none,format=raw,id=funosblk".format(block),
+                "file={},if=none,format=raw,id=funosblk,cache=writethrough".format(block),
                 "-device",
                 "virtio-blk-pci,drive=funosblk",
             ]
@@ -739,8 +739,6 @@ def main():
         parser.error("--gpu-only is currently supported for arm64 and x86_64 only")
 
     if args.interactive:
-        if args.initrd:
-            parser.error("--initrd is not supported with --interactive")
         if args.script:
             parser.error("--script is not supported with --interactive")
         if args.qmp_screendump or args.expect_pixel or args.expect_screen:
@@ -759,6 +757,7 @@ def main():
             visual=args.visual,
             gpu_only=args.gpu_only,
             block=args.block,
+            initrd=args.initrd,
         )
         os.execvp(command[0], command)
 

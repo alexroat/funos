@@ -1,0 +1,14 @@
+[
+  {
+    "expect": "funos-terminal: out funos-shell: ready",
+    "keys": "cat hello\n"
+  },
+  {
+    "expect": "funos-terminal: out world",
+    "keys": "ls\n"
+  },
+  {
+    "expect": "funos-terminal: out hello",
+    "keys": "echo reboot\n"
+  }
+]

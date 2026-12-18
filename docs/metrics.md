@@ -968,6 +968,29 @@ Observed markers (QEMU/TCG, one vCPU):
   (ADR-0063); QEMU arm64 virt is the pre-hardware path because QEMU has no H618
   model. H3 QEMU is an arm32 board-like test.
 
+## M4b.2 persistent FUNOFS and graphical shell evidence (2026-12-18)
+
+- QEMU arm64 `virt` with virtio-gpu/input and a 1 MiB virtio-blk raw disk: the
+  graphical terminal shell is driven by QMP with `save hello world`, `cat
+  hello`, `ls` and `echo done`. The run produces `funos-fs: mounted`,
+  `funos-fs: ready`, shell output `saved`, `world`, `hello`, and a 640x480
+  screendump at `out/arm64/fs-terminal.ppm`.
+- A second QEMU boot with the same disk image runs `cat hello` and `ls` and
+  verifies the file survived. Host-side checks assert sector 0 starts with
+  `FUNOFS01` and sector 1 starts with `world\n`.
+- `make m4b-block-smoke` also verifies the direct block-service write/read
+  self-test (sector 2047) from the host.
+- Final `make ci`: exit 0 in 231.1 s (full rebuild), 0 warnings, 105 host tests
+  (26 ABI + 79 kernel-core), 140 smoke OK results.
+- Limits: FUNOFS is a flat 16x512-byte demo filesystem without directories,
+  permissions, free-sector allocation, concurrency, fsck or journaling; the
+  shell is an 80x30 graphical terminal, not a desktop environment; block and
+  filesystem services are arm64 QEMU virt only; network, audio and H618 physical
+  bring-up remain.
+- Target note: current board target is Orange Pi Zero 3 / H618 64-bit
+  (ADR-0063); QEMU arm64 virt is the pre-hardware path because QEMU has no H618
+  model. H3 QEMU remains an arm32 board-like test.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

@@ -91,14 +91,13 @@ impl<const N: usize> CapabilityTable<N> {
         Err(Error::NoSlots)
     }
 
-    /// Clear the two slots reserved for fixed bootstrap handles on a fresh
-    /// process. Process-slot reuse normally advances generations; the M3
-    /// bootstrap contract requires `slot 1 generation 1` and `slot 2
-    /// generation 1` for a newly created process. Other slots retain their
-    /// generations.
+    /// Clear the four slots reserved for fixed bootstrap handles on a fresh
+    /// process. Process-slot reuse normally advances generations; the
+    /// bootstrap contract requires slot 1/2/3/4 generation 1 for a newly created
+    /// process. Other slots retain their generations.
     pub fn reset_bootstrap_slots(&mut self) {
         let mut slot = 1usize;
-        while slot <= 2 && slot < N {
+        while slot <= 4 && slot < N {
             self.entries[slot] = CapEntry::EMPTY;
             slot += 1;
         }

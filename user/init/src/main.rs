@@ -49,6 +49,8 @@ static DEVICE_MANAGER_CAP_FAILED: &[u8] = b"funos-init: device manager cap faile
 static DEVICE_MANAGER_EXIT: &[u8] = b"funos-init: device manager exit\n";
 static BLOCK_NAME: &[u8] = b"block";
 static BLOCK_STARTED: &[u8] = b"funos-init: block started\n";
+static FS_NAME: &[u8] = b"fs";
+static FS_STARTED: &[u8] = b"funos-init: filesystem started\n";
 static INPUT_NAME: &[u8] = b"input";
 static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
 static TERMINAL_NAME: &[u8] = b"terminal";
@@ -347,7 +349,15 @@ fn test_buffers() -> bool {
 }
 
 fn spawn_required(name: &[u8], cap0: u32, cap1: u32) -> u32 {
-    match rt::spawn(name, cap0, cap1) {
+    spawn_required4(name, cap0, cap1, 0, 0)
+}
+
+fn spawn_required3(name: &[u8], cap0: u32, cap1: u32, cap2: u32) -> u32 {
+    spawn_required4(name, cap0, cap1, cap2, 0)
+}
+
+fn spawn_required4(name: &[u8], cap0: u32, cap1: u32, cap2: u32, cap3: u32) -> u32 {
+    match rt::spawn(name, cap0, cap1, cap2, cap3) {
         Ok(handle) => handle,
         Err(_) => {
             let _ = rt::write(SPAWN_FAILED);
@@ -509,18 +519,49 @@ pub extern "C" fn _start() -> ! {
     if !test_buffers() {
         rt::exit(8);
     }
-    let mut block_control = 0u32;
+    let mut block_request = 0u32;
+    let mut block_reply = 0u32;
     let _block_service = if devices.block != 0 {
-        block_control = match rt::endpoint_create() {
+        block_request = match rt::endpoint_create() {
             Ok(handle) => handle,
             Err(_) => {
                 let _ = rt::write(SPAWN_FAILED);
                 rt::exit(2);
             }
         };
-        let handle = spawn_required(BLOCK_NAME, devices.block, block_control);
+        block_reply = match rt::endpoint_create() {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(SPAWN_FAILED);
+                rt::exit(2);
+            }
+        };
+        let handle = spawn_required3(BLOCK_NAME, devices.block, block_request, block_reply);
         let _ = rt::write(BLOCK_STARTED);
         let _ = rt::cap_revoke(devices.block);
+        handle
+    } else {
+        0
+    };
+    let mut fs_request = 0u32;
+    let mut fs_reply = 0u32;
+    let _filesystem_service = if devices.block != 0 {
+        fs_request = match rt::endpoint_create() {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(SPAWN_FAILED);
+                rt::exit(2);
+            }
+        };
+        fs_reply = match rt::endpoint_create() {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(SPAWN_FAILED);
+                rt::exit(2);
+            }
+        };
+        let handle = spawn_required4(FS_NAME, block_request, block_reply, fs_request, fs_reply);
+        let _ = rt::write(FS_STARTED);
         handle
     } else {
         0
@@ -563,14 +604,24 @@ pub extern "C" fn _start() -> ! {
     // endpoint, and receives the display surface/damage capabilities from the
     // display service. Without both devices, keep the M3 serial console/shell.
     if devices.gpu != 0 && devices.input != 0 {
-        let terminal = spawn_required(TERMINAL_NAME, input_events, display_control);
+        let terminal = spawn_required4(
+            TERMINAL_NAME,
+            input_events,
+            display_control,
+            fs_request,
+            fs_reply,
+        );
         let _ = rt::write(TERMINAL_STARTED);
         let _ = wait_for_exit(terminal);
         let _ = (
             _display,
             _input_service,
             _block_service,
-            block_control,
+            _filesystem_service,
+            block_request,
+            block_reply,
+            fs_request,
+            fs_reply,
             display_control,
             input_events,
             terminal,
@@ -593,7 +644,13 @@ pub extern "C" fn _start() -> ! {
         }
     };
     let _console = spawn_required(CONSOLE_NAME, output_endpoint, input_endpoint);
-    let shell = spawn_required(SHELL_NAME, output_endpoint, input_endpoint);
+    let shell = spawn_required4(
+        SHELL_NAME,
+        output_endpoint,
+        input_endpoint,
+        fs_request,
+        fs_reply,
+    );
     let _ = rt::cap_revoke(input_endpoint);
     let _ = rt::write(SERVICES);
 

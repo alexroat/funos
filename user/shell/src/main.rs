@@ -1,20 +1,25 @@
 //! Minimal native funos text shell.
 //!
-//! Console I/O is provided by the console service through two bootstrapped
-//! endpoints. The shell line-edits input, runs built-ins, and can spawn a
-//! static image from the initrd and collect its exit status.
+//! The shell has four bootstrap capabilities: terminal/console output (cap0),
+//! terminal/console input (cap1), an optional filesystem request endpoint
+//! (cap2) and its reply endpoint (cap3). It line-edits input, runs built-ins,
+//! spawns initrd images, and uses the filesystem service through capabilities
+//! and a shared file buffer.
 
 #![no_std]
 #![no_main]
 
 use funos_runtime as rt;
 
-static HELP: &[u8] = b"commands: help, echo <text>, run <image>, exec <image>, exit\n";
+static HELP: &[u8] = b"commands: help, echo <text>, ls, cat <name>, save <name> <text>, rm <name>, run <image>, exec <image>, exit\n";
 static UNKNOWN: &[u8] = b"unknown command\n";
 static BAD_NAME: &[u8] = b"bad image name\n";
 static EXEC_FAILED: &[u8] = b"exec failed\n";
 static SPAWN_FAILED: &[u8] = b"spawn failed\n";
 static WAIT_FAILED: &[u8] = b"wait failed\n";
+static BAD_FILE: &[u8] = b"bad file name\n";
+static NO_FS: &[u8] = b"no filesystem\n";
+static FS_FAILED: &[u8] = b"filesystem error\n";
 
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
@@ -78,7 +83,7 @@ fn run_image(name: &[u8]) {
         send_output(BAD_NAME);
         return;
     }
-    let handle = match rt::spawn(name, rt::BOOTSTRAP_CAP0, rt::BOOTSTRAP_CAP1) {
+    let handle = match rt::spawn(name, rt::BOOTSTRAP_CAP0, rt::BOOTSTRAP_CAP1, 0, 0) {
         Ok(handle) => handle,
         Err(_) => {
             send_output(SPAWN_FAILED);
@@ -96,7 +101,159 @@ fn run_image(name: &[u8]) {
     let _ = rt::cap_revoke(handle);
 }
 
-fn execute(line: &[u8]) {
+fn put_name(message: &mut rt::Message, name: &[u8]) {
+    message.words[0] = name.len() as u32;
+    let mut index = 0usize;
+    while index < name.len() && index < 16 {
+        message.words[1 + index / 4] |= (name[index] as u32) << ((index % 4) * 8);
+        index += 1;
+    }
+}
+
+fn get_name(message: &rt::Message, buffer: &mut [u8; 16]) -> usize {
+    let length = message.words[0] as usize;
+    let mut index = 0usize;
+    while index < length && index < 16 {
+        buffer[index] = ((message.words[1 + index / 4] >> ((index % 4) * 8)) & 0xff) as u8;
+        index += 1;
+    }
+    if length > 16 {
+        0
+    } else {
+        length
+    }
+}
+
+fn shared_write(address: u64, offset: usize, value: u8) {
+    // SAFETY: the filesystem attached this shared page to the shell.
+    unsafe {
+        (address as *mut u8).add(offset).write_volatile(value);
+    }
+}
+
+fn shared_read(address: u64, offset: usize) -> u8 {
+    // SAFETY: same shared-page contract as shared_write.
+    unsafe { (address as *const u8).add(offset).read_volatile() }
+}
+
+fn send_fs(fs_request: u32, message: &rt::Message) -> bool {
+    rt::endpoint_send_blocking(fs_request, message).is_ok()
+}
+
+fn recv_fs(fs_reply: u32) -> Option<rt::Message> {
+    rt::endpoint_recv_blocking(fs_reply).ok()
+}
+
+fn wait_fs_done(fs_reply: u32) -> bool {
+    match recv_fs(fs_reply) {
+        Some(reply) if reply.tag == rt::MSG_FS_DONE => reply.words[0] == 0,
+        _ => false,
+    }
+}
+
+fn fs_list(fs_request: u32, fs_reply: u32) -> bool {
+    let message = rt::Message::new(rt::MSG_FS_LIST);
+    if !send_fs(fs_request, &message) {
+        return false;
+    }
+    loop {
+        match recv_fs(fs_reply) {
+            Some(reply) if reply.tag == rt::MSG_FS_NAME => {
+                let mut name = [0u8; 16];
+                let length = get_name(&reply, &mut name);
+                if length > 0 {
+                    send_output(&name[..length]);
+                    send_output(b"\n");
+                }
+            }
+            Some(reply) if reply.tag == rt::MSG_FS_DONE => return reply.words[0] == 0,
+            _ => return false,
+        }
+    }
+}
+
+fn fs_cat(fs_request: u32, fs_reply: u32, shared: u64, name: &[u8]) -> bool {
+    let mut message = rt::Message::new(rt::MSG_FS_READ);
+    put_name(&mut message, name);
+    if !send_fs(fs_request, &message) {
+        return false;
+    }
+    loop {
+        match recv_fs(fs_reply) {
+            Some(reply) if reply.tag == rt::MSG_FS_DATA => {
+                let length = if reply.words[0] as usize > 512 {
+                    512
+                } else {
+                    reply.words[0] as usize
+                };
+                let mut chunk = [0u8; 52];
+                let mut offset = 0usize;
+                while offset < length {
+                    let mut count = length - offset;
+                    if count > chunk.len() {
+                        count = chunk.len();
+                    }
+                    let mut index = 0usize;
+                    while index < count {
+                        chunk[index] = shared_read(shared, offset + index);
+                        index += 1;
+                    }
+                    send_output(&chunk[..count]);
+                    offset += count;
+                }
+            }
+            Some(reply) if reply.tag == rt::MSG_FS_DONE => return reply.words[0] == 0,
+            _ => return false,
+        }
+    }
+}
+
+fn fs_save(fs_request: u32, fs_reply: u32, shared: u64, name: &[u8], text: &[u8]) -> bool {
+    let length = text.len() + 1;
+    if length > 512 {
+        return false;
+    }
+    let mut index = 0usize;
+    while index < text.len() {
+        shared_write(shared, index, text[index]);
+        index += 1;
+    }
+    shared_write(shared, text.len(), b'\n');
+    let mut message = rt::Message::new(rt::MSG_FS_SAVE);
+    put_name(&mut message, name);
+    message.words[5] = length as u32;
+    if !send_fs(fs_request, &message) {
+        return false;
+    }
+    wait_fs_done(fs_reply)
+}
+
+fn fs_remove(fs_request: u32, fs_reply: u32, name: &[u8]) -> bool {
+    let mut message = rt::Message::new(rt::MSG_FS_REMOVE);
+    put_name(&mut message, name);
+    if !send_fs(fs_request, &message) {
+        return false;
+    }
+    wait_fs_done(fs_reply)
+}
+
+fn split_save(arguments: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut split = 0usize;
+    while split < arguments.len() && arguments[split] != b' ' {
+        split += 1;
+    }
+    let name = &arguments[..split];
+    if name.is_empty() || name.len() > 16 {
+        return None;
+    }
+    let mut text_start = split;
+    while text_start < arguments.len() && arguments[text_start] == b' ' {
+        text_start += 1;
+    }
+    Some((name, &arguments[text_start..]))
+}
+
+fn execute(line: &[u8], fs_request: u32, fs_reply: u32, shared: u64) {
     let mut start = 0usize;
     while start < line.len() && line[start] == b' ' {
         start += 1;
@@ -122,6 +279,42 @@ fn execute(line: &[u8]) {
         } else if rt::exec(name).is_err() {
             send_output(EXEC_FAILED);
         }
+    } else if line == b"ls" {
+        if fs_request == 0 || fs_reply == 0 || shared == 0 {
+            send_output(NO_FS);
+        } else if !fs_list(fs_request, fs_reply) {
+            send_output(FS_FAILED);
+        }
+    } else if let Some(name) = line.strip_prefix(b"cat ") {
+        if fs_request == 0 || fs_reply == 0 || shared == 0 {
+            send_output(NO_FS);
+        } else if name.is_empty() || name.len() > 16 {
+            send_output(BAD_FILE);
+        } else if !fs_cat(fs_request, fs_reply, shared, name) {
+            send_output(FS_FAILED);
+        }
+    } else if let Some(arguments) = line.strip_prefix(b"save ") {
+        if fs_request == 0 || fs_reply == 0 || shared == 0 {
+            send_output(NO_FS);
+        } else if let Some((name, text)) = split_save(arguments) {
+            if fs_save(fs_request, fs_reply, shared, name, text) {
+                send_output(b"saved\n");
+            } else {
+                send_output(FS_FAILED);
+            }
+        } else {
+            send_output(BAD_FILE);
+        }
+    } else if let Some(name) = line.strip_prefix(b"rm ") {
+        if fs_request == 0 || fs_reply == 0 || shared == 0 {
+            send_output(NO_FS);
+        } else if name.is_empty() || name.len() > 16 {
+            send_output(BAD_FILE);
+        } else if fs_remove(fs_request, fs_reply, name) {
+            send_output(b"removed\n");
+        } else {
+            send_output(FS_FAILED);
+        }
     } else if line == b"exit" {
         send_output(b"funos-shell: bye\n");
         rt::exit(42);
@@ -130,11 +323,38 @@ fn execute(line: &[u8]) {
     }
 }
 
+fn attach_filesystem() -> (u32, u32, u64) {
+    match rt::cap_dup(rt::BOOTSTRAP_CAP2, rt::RIGHTS_SEND) {
+        Ok(duplicate) => {
+            let _ = rt::cap_revoke(duplicate);
+        }
+        Err(_) => return (0, 0, 0),
+    }
+    match rt::cap_dup(rt::BOOTSTRAP_CAP3, rt::RIGHTS_RECV) {
+        Ok(duplicate) => {
+            let _ = rt::cap_revoke(duplicate);
+        }
+        Err(_) => return (0, 0, 0),
+    }
+    let filesystem_request = rt::BOOTSTRAP_CAP2;
+    let filesystem_reply = rt::BOOTSTRAP_CAP3;
+    match rt::endpoint_recv_cap_blocking(filesystem_reply) {
+        Ok(received) if received.message.tag == rt::MSG_FS_ATTACH => {
+            match rt::shared_map(received.capability) {
+                Ok(address) => (filesystem_request, filesystem_reply, address),
+                Err(_) => (filesystem_request, filesystem_reply, 0),
+            }
+        }
+        _ => (filesystem_request, filesystem_reply, 0),
+    }
+}
+
 #[link_section = ".text._start"]
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
+    let (filesystem_request, filesystem_reply, shared) = attach_filesystem();
     send_output(b"funos-shell: ready\n");
-    let mut line = [0u8; 63];
+    let mut line = [0u8; 127];
     let mut length = 0usize;
     let mut swallow_lf = false;
     loop {
@@ -151,7 +371,12 @@ pub extern "C" fn _start() -> ! {
                 b'\r' | b'\n' => {
                     swallow_lf = byte == b'\r';
                     send_output(b"\n");
-                    execute(&line[..length]);
+                    execute(
+                        &line[..length],
+                        filesystem_request,
+                        filesystem_reply,
+                        shared,
+                    );
                     length = 0;
                     break;
                 }

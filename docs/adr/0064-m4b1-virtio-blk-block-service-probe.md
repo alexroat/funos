@@ -1,6 +1,6 @@
 # ADR-0064: M4b.1 virtio-blk block-service probe
 
-- Status: Accepted milestone (2026-12-18); M4b in progress
+- Status: Accepted milestone (2026-12-18); extended by M4b.2 (ADR-0066)
 - Date: 2026-12-18
 - Scope: first block-device slice on arm64 QEMU virt
 - Related: ADR-0006, ADR-0059, ADR-0063
@@ -39,6 +39,12 @@ the target is arm64 first (H618 route in ADR-0063).
 - Final `make ci`: exit 0 in 51.2 s (incremental), 0 warnings, 105 host tests,
   138 smoke OK results including `m4b-block-smoke-arm64`.
 - Existing arm64 init/shell/visual and all other target smokes remain green.
+
+## Extension
+
+M4b.2 (ADR-0066) extended this probe with sector write/read I/O, shared-page
+data transfer, a persistent filesystem service and graphical shell file
+commands. The probe target remains as the direct block-service self-test.
 
 ## Limits / next
 

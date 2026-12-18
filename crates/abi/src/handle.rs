@@ -65,6 +65,8 @@ impl Default for Handle {
 /// DeviceDirectory in slot 1.
 pub const BOOTSTRAP_CAP0: u32 = 0x8001;
 pub const BOOTSTRAP_CAP1: u32 = 0x8002;
+pub const BOOTSTRAP_CAP2: u32 = 0x8003;
+pub const BOOTSTRAP_CAP3: u32 = 0x8004;
 
 /// Capability rights. Objects validate which rights are meaningful for their
 /// type; the capability table only enforces monotonic derivation (a copy may

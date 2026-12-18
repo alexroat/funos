@@ -63,6 +63,8 @@ pub const RIGHTS_MANAGE: u32 = 1 << 10;
 /// spawned process has generation 1 in each slot, giving these fixed handles.
 pub const BOOTSTRAP_CAP0: u32 = 0x8001;
 pub const BOOTSTRAP_CAP1: u32 = 0x8002;
+pub const BOOTSTRAP_CAP2: u32 = 0x8003;
+pub const BOOTSTRAP_CAP3: u32 = 0x8004;
 
 pub const SHARED_TEST_MAGIC: u64 = 0x5348_4d31;
 
@@ -75,6 +77,19 @@ pub const MSG_DISPLAY_DAMAGE: u32 = 6;
 pub const MSG_DEVICE_MANAGER_DIRECTORY: u32 = 7;
 pub const MSG_DEVICE_MANAGER_COUNT: u32 = 8;
 pub const MSG_DEVICE_MANAGER_DEVICE: u32 = 9;
+pub const MSG_BLOCK_ATTACH: u32 = 10;
+pub const MSG_BLOCK_ATTACHED: u32 = 11;
+pub const MSG_BLOCK_READ: u32 = 12;
+pub const MSG_BLOCK_WRITE: u32 = 13;
+pub const MSG_BLOCK_DONE: u32 = 14;
+pub const MSG_FS_ATTACH: u32 = 20;
+pub const MSG_FS_LIST: u32 = 21;
+pub const MSG_FS_NAME: u32 = 22;
+pub const MSG_FS_READ: u32 = 23;
+pub const MSG_FS_DATA: u32 = 24;
+pub const MSG_FS_DONE: u32 = 25;
+pub const MSG_FS_SAVE: u32 = 26;
+pub const MSG_FS_REMOVE: u32 = 27;
 
 pub type SysResult<T> = Result<T, i64>;
 
@@ -255,6 +270,32 @@ unsafe fn syscall4(number: u64, arg0: u64, arg1: u64, arg2: u64, arg3: u64) -> u
     result
 }
 
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+unsafe fn syscall6(
+    number: u64,
+    arg0: u64,
+    arg1: u64,
+    arg2: u64,
+    arg3: u64,
+    arg4: u64,
+    arg5: u64,
+) -> u64 {
+    let result: u64;
+    core::arch::asm!(
+        "svc #0",
+        in("x8") number,
+        inout("x0") arg0 => result,
+        in("x1") arg1,
+        in("x2") arg2,
+        in("x3") arg3,
+        in("x4") arg4,
+        in("x5") arg5,
+        options(nostack),
+    );
+    result
+}
+
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 unsafe fn syscall3(number: u64, arg0: u64, arg1: u64, arg2: u64) -> u64 {
@@ -283,6 +324,34 @@ unsafe fn syscall4(number: u64, arg0: u64, arg1: u64, arg2: u64, arg3: u64) -> u
         in("rsi") arg1,
         in("rdx") arg2,
         in("r10") arg3,
+        out("rcx") _,
+        out("r11") _,
+        options(nostack),
+    );
+    result
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn syscall6(
+    number: u64,
+    arg0: u64,
+    arg1: u64,
+    arg2: u64,
+    arg3: u64,
+    arg4: u64,
+    arg5: u64,
+) -> u64 {
+    let result: u64;
+    core::arch::asm!(
+        "int 0x80",
+        inlateout("rax") number => result,
+        in("rdi") arg0,
+        in("rsi") arg1,
+        in("rdx") arg2,
+        in("r10") arg3,
+        in("r8") arg4,
+        in("r9") arg5,
         out("rcx") _,
         out("r11") _,
         options(nostack),
@@ -619,17 +688,19 @@ pub fn notification_wait(handle: u32, mask: u32, blocking: bool) -> SysResult<u3
     }
 }
 
-pub fn spawn(name: &[u8], cap0: u32, cap1: u32) -> SysResult<u32> {
+pub fn spawn(name: &[u8], cap0: u32, cap1: u32, cap2: u32, cap3: u32) -> SysResult<u32> {
     if name.is_empty() || name.len() > 16 {
         return Err(ERROR_INVALID_ARGUMENT);
     }
     let value = unsafe {
-        syscall4(
+        syscall6(
             SYSCALL_SPAWN,
             name.as_ptr() as u64,
             name.len() as u64,
             cap0 as u64,
             cap1 as u64,
+            cap2 as u64,
+            cap3 as u64,
         )
     };
     decode(value).map(|value| value as u32)

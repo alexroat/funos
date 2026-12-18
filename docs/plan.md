@@ -1,7 +1,7 @@
 # funos plan
 
 Status: M0, M1, M2, and the M3 objective list are implemented and verified;
-M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is complete: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, M4a.3a device directory/capabilities/MMIO, M4a.3b1 DMA/surface buffers, M4a.3b2 per-device GIC IRQ delivery, M4a.4 modern VirtIO/display service, M4a.5 virtio-input/input service, M4a.6 terminal/visual shell, and M4a.7 x86_64 user boot/virtio-pci/visual port complete; M4a accepted by ADR-0057; post-acceptance remediation: x86_64 PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift, x86_64 exec-smoke complete (ADR-0058..0061)); current board target Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64 virt pre-hardware path; M4b in progress with virtio-blk/block-service probe (ADR-0064). M3 increments:
+M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is complete: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, M4a.3a device directory/capabilities/MMIO, M4a.3b1 DMA/surface buffers, M4a.3b2 per-device GIC IRQ delivery, M4a.4 modern VirtIO/display service, M4a.5 virtio-input/input service, M4a.6 terminal/visual shell, and M4a.7 x86_64 user boot/virtio-pci/visual port complete; M4a accepted by ADR-0057; post-acceptance remediation: x86_64 PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift, x86_64 exec-smoke complete (ADR-0058..0061)); current board target Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64 virt pre-hardware path; M4b.2 complete on arm64 virt with block service, persistent FUNOFS and graphical shell (ADR-0064..0066). M3 increments:
 (M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, M3.1b2a thread table/run-queue split, M3.1b2b generation/stack reclaim, M3.2a native IPC/capability-space models, M3.2b kernel process/capability syscalls, M3.2c1 kernel endpoint/notification operations, M3.2c2 user-pointer IPC/arm64 smoke, M3.3a static ELF init/arm64 initrd, M3.3b1 address-space teardown, M3.3b2a initrd/process/spawn/wait, M3.3b2b exec, M3.3b3/M3.4a runtime/console service/serial shell, M3.2c3a shared-memory mappings, and M3.2c3b blocking waits complete; M3 objective list complete). M2 increments A-E are complete on
 all four targets, including user-task termination, guard-page/pointer tests,
 multi-task address-space isolation, user-mode timer preemption, local TLB
@@ -189,6 +189,12 @@ service (ramfs first, then a persistent native filesystem), and a handle-based
 native file API. Paths, permissions, hard links/symlinks, POSIX VFS semantics
 and `stat` belong above this in the compatibility layer. Acceptance: files can
 be written, listed, read, and survive reboot using QEMU's block image.
+**M4b.2 status:** virtio-blk sector I/O, a separate FUNOFS v1 filesystem service,
+a shared-page capability data path, four bootstrap caps with request/reply
+endpoints, and graphical-shell `ls`/`cat`/`save`/`rm` are complete on QEMU
+arm64 virt; save+screenshot+reboot persistence is verified. A handle-based
+general file API, directories, permissions, allocator, fsck/journaling and
+x86_64 block/fs remain future work (ADR-0065/0066).
 
 #### M4c - network
 
@@ -232,8 +238,8 @@ are up to date.
   H3/Orange Pi PC QEMU serial boot is a completed arm32 board-like test
   (ADR-0062), not the current target. The current target is Orange Pi Zero 3 /
   H618 64-bit (ADR-0063); QEMU arm64 virt is the pre-hardware path, and H618
-  physical drivers/storage/network/audio remain. M4b test I/O/filesystem and
-  M4c network are next on arm64 virt. ARMv6
+  physical drivers/storage/network/audio remain. M4b.2 filesystem and graphical
+  shell are complete on arm64 virt; M4c network and audio are next. ARMv6
   is a new target; ARMv9 remains the arm64 target with feature detection.
   Android phones/tablets and TV boxes require SoC/boot-chain support and are
   exploratory.

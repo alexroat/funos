@@ -253,12 +253,33 @@ exec-smoke to x86_64 (ADR-0061). A general MSI/IOAPIC framework, a restartable
 manager, mouse/compositor/Unicode, and multiple terminals remain future work.
 The current board target is the Orange Pi Zero 3 / Allwinner H618 (arm64,
 64-bit), with QEMU arm64 `virt` as the pre-hardware validation path because
-QEMU has no H618 model (ADR-0063). M4b has started on arm64 virt: init discovers
-VirtIO id 2 and hands the Device capability to a separate block service, which
-initializes modern virtio, sets up its queue and reads the disk capacity
-(ADR-0064). Request/response I/O, filesystem/file API, network, audio, H618
-U-Boot/SPL/DTB and physical drivers remain. The arm32 H3/Orange Pi PC QEMU
-machine remains a completed board-like test (ADR-0062).
+QEMU has no H618 model (ADR-0063). M4b.2 is complete on arm64 virt: init hands
+the block Device to a block service, the block service serves sector I/O over
+separate request/reply endpoints, and a separate filesystem service mounts a
+persistent FUNOFS v1 format; the graphical terminal shell gets output, input,
+fs-request and fs-reply as its four bootstrap capabilities and exposes
+`ls`/`cat`/`save`/`rm` (ADR-0064..0066). Request/reply channels and the shared
+page capability are described in ADR-0065. A handle-based file API, network,
+audio, H618 U-Boot/SPL/DTB and physical drivers remain. The arm32 H3/Orange Pi
+PC QEMU machine remains a completed board-like test (ADR-0062).
+
+### Service capability graph (M4b.2)
+
+```
+init
+ ├─ device-manager: directory request/reply
+ ├─ block:  Device, block-request, block-reply
+ ├─ fs:     block-request, block-reply, fs-request, fs-reply
+ ├─ display: Device, display-control
+ ├─ input:   Device, input-events
+ ├─ terminal: input-events, display-control, fs-request, fs-reply
+ └─ shell:  console/terminal output, input, fs-request, fs-reply
+```
+
+The filesystem creates one shared page, maps it and sends a duplicate through
+the block request endpoint and the fs reply endpoint. The shell maps the same
+page to read/write file bytes; the block service copies between the shared page
+and its queue DMA page. No kernel syscall knows about file names or FUNOFS.
 
 ## Multicore model
 
@@ -582,3 +603,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0062: Allwinner H3 / Orange Pi PC QEMU board target (serial boot; arm32 board-like test).
 - ADR-0063: Orange Pi Zero 3 H618 target and QEMU-first validation path.
 - ADR-0064: M4b.1 virtio-blk block-service probe.
+- ADR-0065: four bootstrap capabilities and unidirectional service channels.
+- ADR-0066: M4b.2 FUNOFS persistent filesystem and graphical shell.

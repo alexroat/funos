@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 and the M3 objective list are complete. M3.5 SMP gate is CLOSED GREEN (ADR-0046) after the ADR-0042 reopening: M3.5a CPU topology, M3.5b arm64 PSCI AP bring-up, M3.5c1 per-CPU timer/AP IRQ, M3.5c2 per-CPU scheduler, M3.5c3 reschedule IPI, M3.5d1 x86_64 AP bring-up, M3.5d2 x86_64 per-CPU timer/scheduler/IPI, M3.5e1 arm32/x86_32 AP bring-up, M3.5e2 all-target per-CPU timers/schedulers/IPIs, M3.5f1 cross-core TLB shootdown, M3.5f2a arm32 per-CPU IRQ stacks, M3.5f2b arm64 cross-core notification wakeup/locking inventory, M3.5f2c per-AP x86 TSS/multi-CPU user mode, M3.5f2d parallel loader/exec/exit stress, M3.5f2e cross-target blocking IPC, and M3.5f2f repeated cross-core IRQ/TLB stress are complete. **The reopened work is complete: M3.5h scheduler lock split, M3.5i process/capability/object lock split, and M3.5j multi-initiator TLB hardening. ADR-0046 closes the gate. M4a is complete: M4a.1 (real DTB + virtio-mmio discovery), M4a.2 (endpoint capability transport), M4a.3a (device directory/device capabilities/MMIO diagnostics), M4a.3b1 (DMA/surface buffers), M4a.3b2 (per-device GIC IRQ delivery), M4a.4 (modern VirtIO MMIO transport, virtio-gpu 2D and display service), M4a.5 (virtio-input keyboard service), M4a.6 (terminal service, embedded 8x16 font and visual shell), and M4a.7 (x86_64 user boot, virtio-pci and visual stack) are complete; M4a is accepted (ADR-0057). Post-acceptance M4a remediation is complete: x86_64 virtio-pci now uses PCI INTx/PIC completion instead of polling (ADR-0058), the device manager is a separate user-space service (ADR-0059), the terminal has an eight-screen scrollback and QMP Shift input (ADR-0060), and x86_64 has native exec and exec-smoke coverage (ADR-0061). The current board target is the **Orange Pi Zero 3 (Allwinner H618, arm64, 64-bit)** per the user's hardware (ADR-0063). QEMU has no H618 model, so the common OS is validated first on **QEMU arm64 `virt`**; the arm32 Allwinner H3 QEMU target remains a board-like test, not the target. M4b has started: virtio-blk discovery and a separate arm64 block service read capacity on QEMU virt (ADR-0064); filesystem, request I/O, network, audio, and H618 physical bring-up are next.**
+**Current status: M0/M1/M2 and the M3 objective list are complete. M3.5 SMP gate is CLOSED GREEN (ADR-0046) after the ADR-0042 reopening: M3.5a CPU topology, M3.5b arm64 PSCI AP bring-up, M3.5c1 per-CPU timer/AP IRQ, M3.5c2 per-CPU scheduler, M3.5c3 reschedule IPI, M3.5d1 x86_64 AP bring-up, M3.5d2 x86_64 per-CPU timer/scheduler/IPI, M3.5e1 arm32/x86_32 AP bring-up, M3.5e2 all-target per-CPU timers/schedulers/IPIs, M3.5f1 cross-core TLB shootdown, M3.5f2a arm32 per-CPU IRQ stacks, M3.5f2b arm64 cross-core notification wakeup/locking inventory, M3.5f2c per-AP x86 TSS/multi-CPU user mode, M3.5f2d parallel loader/exec/exit stress, M3.5f2e cross-target blocking IPC, and M3.5f2f repeated cross-core IRQ/TLB stress are complete. **The reopened work is complete: M3.5h scheduler lock split, M3.5i process/capability/object lock split, and M3.5j multi-initiator TLB hardening. ADR-0046 closes the gate. M4a is complete: M4a.1 (real DTB + virtio-mmio discovery), M4a.2 (endpoint capability transport), M4a.3a (device directory/device capabilities/MMIO diagnostics), M4a.3b1 (DMA/surface buffers), M4a.3b2 (per-device GIC IRQ delivery), M4a.4 (modern VirtIO MMIO transport, virtio-gpu 2D and display service), M4a.5 (virtio-input keyboard service), M4a.6 (terminal service, embedded 8x16 font and visual shell), and M4a.7 (x86_64 user boot, virtio-pci and visual stack) are complete; M4a is accepted (ADR-0057). Post-acceptance M4a remediation is complete: x86_64 virtio-pci now uses PCI INTx/PIC completion instead of polling (ADR-0058), the device manager is a separate user-space service (ADR-0059), the terminal has an eight-screen scrollback and QMP Shift input (ADR-0060), and x86_64 has native exec and exec-smoke coverage (ADR-0061). The current board target is the **Orange Pi Zero 3 (Allwinner H618, arm64, 64-bit)** per the user's hardware (ADR-0063). QEMU has no H618 model, so the common OS is validated first on **QEMU arm64 `virt`**; the arm32 Allwinner H3 QEMU target remains a board-like test, not the target. M4b.2 is now complete on QEMU arm64 virt: a separate block service handles virtio-blk sector I/O, a separate filesystem service mounts the persistent FUNOFS v1 format, and the graphical terminal shell exposes `ls`, `cat`, `save` and `rm`. A QMP test saves a file, screenshots the 640x480 graphical shell, reboots QEMU with the same disk and verifies the file survived (ADR-0065, ADR-0066). Network, audio and H618 physical bring-up are next.**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -19,9 +19,7 @@ on all four targets: an exiting or faulting user task dies and the kernel
 continues with idle. M2 also provides host-tested IPI/pending-IPI and atomic
 object-refcount foundations. M3 adds the native capability/IPC, initrd/ELF,
 spawn/exec/wait, runtime, console-service, and serial-shell stack; M3.5a adds
-CPU topology discovery and real 2/4-vCPU QEMU boots. There is still **no general
-interrupt framework, device-driver framework, filesystem, networking,
-framebuffer, or POSIX layer yet**.
+CPU topology discovery and real 2/4-vCPU QEMU boots. There is still **no networking, audio, POSIX layer, or H618 physical board support yet**. The QEMU arm64 visual stack has a display/input/terminal shell, and M4b.2 adds a persistent user-space filesystem on virtio-blk; see ADR-0057 and ADR-0066.
 See [docs/status.md](docs/status.md), [docs/m3-plan.md](docs/m3-plan.md),
 [docs/m35-plan.md](docs/m35-plan.md), and [docs/m4a-plan.md](docs/m4a-plan.md)
 for the exact verified state and next increments. **Reference target: arm64 QEMU
@@ -67,13 +65,27 @@ The QEMU direct-boot companion protocols are Multiboot1 (x86_32), PVH
 exist for x86 but QEMU 9.2 cannot direct-load Multiboot2; see
 [ADR-0002](docs/adr/0002-boot-handoff.md).
 
-### About the framebuffer
+### About the framebuffer and graphical shell
 
-M1 deliberately has **no framebuffer console**. The current QEMU handoffs do
-not provide a linear framebuffer, and funos must not put a video driver in the
-kernel. The first visual demo requires user mode plus a display service/driver;
-it is planned after the security/isolation base. Until then the terminal serial
-console is the way to observe a boot.
+M1 deliberately had **no framebuffer console** and funos keeps video drivers out
+of the kernel. M4a added a user-space display service over virtio-gpu, an input
+service over virtio-input, and a full-screen 80x30 terminal service with an
+embedded 8x16 font. M4b.2 gives that terminal shell persistent file commands on
+QEMU arm64; it is a graphical terminal shell, not a desktop environment or
+window manager. The serial console remains available for boot diagnostics.
+
+To try the M4b.2 visual shell with a persistent disk:
+
+```sh
+# Automated: save/list/cat, screenshot, reboot with the same disk, host check.
+make m4b-fs-smoke
+
+# Interactive QEMU window with the graphical shell and a demo disk.
+make m4b-fs-demo
+```
+
+Inside the graphical shell type `help`, then e.g. `save hello world`,
+`cat hello`, `ls`, `rm hello`. The demo disk is `out/arm64/fs-demo.img`.
 
 ## Other useful targets
 
@@ -81,6 +93,9 @@ console is the way to observe a boot.
 | --- | --- |
 | `make ci` | format, clippy, host tests, builds, four smoke tests, panic smoke tests, all-target user/fault/scheduler/task/task-fault/guard-page/bad-pointer/multi-task/timer/TLB/stress smoke tests, runner self-test, size check |
 | `make smoke-panic` | builds test-only images that panic after the boot summary and checks the shared panic handler on all four targets |
+| `make m4b-block-smoke` | QEMU arm64 virtio-blk block-service self-test (sector write/read, host image check) |
+| `make m4b-fs-smoke` | QEMU arm64 graphical shell + persistent FUNOFS filesystem (save/list/cat, screenshot, reboot, host check) |
+| `make m4b-fs-demo` | interactive QEMU window with the graphical shell and persistent demo disk |
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
 | `make user-smoke` | all four feature images enter user mode, print `funos-user: hello`, and exit with code 42 |
 | `make user-fault-smoke` | all four feature images write to their read-only code page; the kernel handles the resulting fault |
@@ -278,7 +293,17 @@ console is the way to observe a boot.
 - M4b.1 block probe on QEMU arm64 virt: init discovers VirtIO device id 2 and
   spawns a separate block service; the service initializes modern virtio,
   sets up its queue and reads a 1 MiB raw disk capacity (2048 sectors)
-  (ADR-0064). No block request I/O or filesystem yet.
+  (ADR-0064).
+- M4b.2 persistent filesystem and graphical shell on QEMU arm64 virt: the
+  block service serves sector read/write through request/reply endpoints and
+  a shared page; the filesystem service owns FUNOFS v1 (superblock + 16 flat
+  512-byte files), and the graphical terminal shell exposes `ls`, `cat`,
+  `save`, `rm`. The shell receives four bootstrap capabilities: terminal
+  output/input and filesystem request/reply. A QMP test saves `hello`, takes a
+  640x480 screenshot, reboots with the same disk image, verifies `cat hello`
+  returns `world`, and checks the raw image from the host (ADR-0065, ADR-0066).
+  The shell screenshot is at
+  [docs/images/m4b2-graphical-shell-fs.png](docs/images/m4b2-graphical-shell-fs.png).
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault
@@ -303,10 +328,7 @@ console is the way to observe a boot.
   [ADR-0011](docs/adr/0011-user-address-space.md).
 - QEMU runner/smoke harness in `tools/qemu.py`; Makefile and CI skeleton.
 
-Not implemented yet: a general init/ELF loader (all four user-mode paths are
-feature-gated tests), user-task scheduling/fault-to-task-exit, kernel
-objects/capabilities, a general interrupt framework, drivers, filesystems,
-network, framebuffer, POSIX/libc, C/C++ toolchain, SMP, audio.
+At M2.5 the following were not yet implemented (they were delivered by M3/M4a/M4b.2): a general init/ELF loader, user-task scheduling/fault-to-task-exit, kernel objects/capabilities, a general interrupt framework, drivers, filesystems, framebuffer and SMP. Still not implemented in the current tree: network, audio, POSIX/libc, a C/C++ toolchain and H618 physical board support.
 
 ## Direction
 
@@ -436,7 +458,7 @@ Makefile             build/run/test/CI entry points
 - [POSIX profile (planning skeleton; not implemented)](docs/posix-profile.md)
 - [Driver porting guide (design skeleton for M4)](docs/porting-drivers.md)
 - [Provenance and licenses](docs/provenance.md)
-- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md), [user-pointer IPC](docs/adr/0017-user-pointer-ipc-syscalls.md), [static ELF/initrd](docs/adr/0018-static-elf-initrd.md), [address-space teardown](docs/adr/0019-user-address-space-teardown.md), [initrd/process/spawn](docs/adr/0020-initrd-processes-spawn-wait.md), [console/runtime/shell](docs/adr/0021-console-runtime-shell.md), [exec](docs/adr/0022-exec.md), [shared memory](docs/adr/0023-shared-memory.md), [blocking IPC](docs/adr/0024-blocking-ipc.md), [CPU topology](docs/adr/0025-cpu-topology-smp-smoke.md), [AP bring-up](docs/adr/0026-percpu-ap-bringup.md), [AP timers](docs/adr/0027-percpu-ap-timers.md), [per-CPU scheduler](docs/adr/0028-percpu-scheduler.md), [reschedule IPI](docs/adr/0029-reschedule-ipi.md), [x86_64 AP bring-up](docs/adr/0030-x86_64-ap-bringup.md), [x86_64 per-CPU timer/scheduler](docs/adr/0031-x86_64-percpu-timer-scheduler.md), [32-bit AP bring-up](docs/adr/0032-32bit-ap-bringup.md), [32-bit per-CPU scheduler](docs/adr/0033-32bit-percpu-scheduler.md), [cross-core TLB shootdown](docs/adr/0034-cross-core-tlb-shootdown.md), [arm32 IRQ stacks](docs/adr/0035-arm32-percpu-irq-stacks.md), [cross-core IPC/locking](docs/adr/0036-cross-core-ipc-wakeup-locking.md), [per-AP TSS/user mode](docs/adr/0037-per-ap-x86-tss-and-user-mode.md), [parallel loader/exec/exit](docs/adr/0038-parallel-loader-exec-exit-stress.md), [cross-target blocking IPC](docs/adr/0039-cross-target-blocking-ipc.md), [IRQ/TLB stress](docs/adr/0040-cross-core-irq-tlb-stress.md), [M3.5 gate review](docs/adr/0041-m3.5-gate-review.md), [M3.5 reopening](docs/adr/0042-reopen-m3.5-for-lock-split.md), [scheduler lock split](docs/adr/0043-scheduler-lock-split.md), [process/capability/object lock split](docs/adr/0044-process-capability-object-lock-split.md), [multi-initiator TLB fix](docs/adr/0045-gicv2-sgi-source-cpuid-mask.md), [reopened gate review](docs/adr/0046-reopened-gate-review.md), [M4a boot handoff and device discovery](docs/adr/0047-m4a-boot-handoff-and-virtio-mmio-discovery.md), [endpoint capability transport](docs/adr/0048-endpoint-capability-transport.md), [boot stack headroom](docs/adr/0049-boot-stack-headroom.md), [device directory and MMIO capability](docs/adr/0050-device-directory-and-mmio-capability.md), [DMA and surface buffers](docs/adr/0051-dma-and-surface-buffers.md), [per-device IRQ delivery](docs/adr/0052-per-device-irq-delivery.md), [VirtIO MMIO and display](docs/adr/0053-virtio-mmio-virtio-gpu-display.md), [virtio-input and input service](docs/adr/0054-virtio-input-and-input-service.md), [terminal service, surface sharing and visual shell](docs/adr/0055-terminal-service-surface-sharing-and-visual-shell.md), [x86_64 user boot and virtio-pci](docs/adr/0056-x86_64-virtio-pci-and-user-boot.md), [M4a acceptance review](docs/adr/0057-m4a-acceptance-review.md), [x86_64 PCI INTx/PIC completion](docs/adr/0058-x86_64-pci-intx-pic-completion.md), [separate device-manager service](docs/adr/0059-separate-device-manager-service.md), [terminal scrollback and QMP Shift](docs/adr/0060-terminal-scrollback-and-qmp-shift.md), [x86_64 native exec and exec-smoke](docs/adr/0061-x86_64-native-exec-and-smoke.md), [Allwinner H3 QEMU board boot](docs/adr/0062-allwinner-h3-qemu-board-boot.md), [Orange Pi Zero 3 H618 target and QEMU-first path](docs/adr/0063-target-orange-pi-zero-3-h618-and-qemu-first.md), [M4b.1 virtio-blk block-service probe](docs/adr/0064-m4b1-virtio-blk-block-service-probe.md)
+- ADRs: [native-first](docs/adr/0001-native-first.md), [boot handoff](docs/adr/0002-boot-handoff.md), [toolchain](docs/adr/0003-rust-toolchain.md), [BootInfo](docs/adr/0004-bootinfo.md), [performance/security](docs/adr/0005-performance-and-security.md), [hardware abstraction](docs/adr/0006-hardware-abstraction-and-board-roadmap.md), [source compatibility](docs/adr/0007-source-compatibility.md), [user-space modules](docs/adr/0008-userspace-modules-and-visual-stack.md), [SMP gate](docs/adr/0009-smp.md), [kernel W^X/direct map](docs/adr/0010-kernel-wx-and-direct-map.md), [user address space](docs/adr/0011-user-address-space.md), [threads/scheduler/timer](docs/adr/0012-threads-scheduler-timer.md), [handles/capabilities](docs/adr/0013-thread-identity-and-handles.md), [reference target](docs/adr/0014-reference-target-and-validation-order.md), [native IPC](docs/adr/0015-native-ipc.md), [native syscalls/processes](docs/adr/0016-native-syscall-and-process-wiring.md), [user-pointer IPC](docs/adr/0017-user-pointer-ipc-syscalls.md), [static ELF/initrd](docs/adr/0018-static-elf-initrd.md), [address-space teardown](docs/adr/0019-user-address-space-teardown.md), [initrd/process/spawn](docs/adr/0020-initrd-processes-spawn-wait.md), [console/runtime/shell](docs/adr/0021-console-runtime-shell.md), [exec](docs/adr/0022-exec.md), [shared memory](docs/adr/0023-shared-memory.md), [blocking IPC](docs/adr/0024-blocking-ipc.md), [CPU topology](docs/adr/0025-cpu-topology-smp-smoke.md), [AP bring-up](docs/adr/0026-percpu-ap-bringup.md), [AP timers](docs/adr/0027-percpu-ap-timers.md), [per-CPU scheduler](docs/adr/0028-percpu-scheduler.md), [reschedule IPI](docs/adr/0029-reschedule-ipi.md), [x86_64 AP bring-up](docs/adr/0030-x86_64-ap-bringup.md), [x86_64 per-CPU timer/scheduler](docs/adr/0031-x86_64-percpu-timer-scheduler.md), [32-bit AP bring-up](docs/adr/0032-32bit-ap-bringup.md), [32-bit per-CPU scheduler](docs/adr/0033-32bit-percpu-scheduler.md), [cross-core TLB shootdown](docs/adr/0034-cross-core-tlb-shootdown.md), [arm32 IRQ stacks](docs/adr/0035-arm32-percpu-irq-stacks.md), [cross-core IPC/locking](docs/adr/0036-cross-core-ipc-wakeup-locking.md), [per-AP TSS/user mode](docs/adr/0037-per-ap-x86-tss-and-user-mode.md), [parallel loader/exec/exit](docs/adr/0038-parallel-loader-exec-exit-stress.md), [cross-target blocking IPC](docs/adr/0039-cross-target-blocking-ipc.md), [IRQ/TLB stress](docs/adr/0040-cross-core-irq-tlb-stress.md), [M3.5 gate review](docs/adr/0041-m3.5-gate-review.md), [M3.5 reopening](docs/adr/0042-reopen-m3.5-for-lock-split.md), [scheduler lock split](docs/adr/0043-scheduler-lock-split.md), [process/capability/object lock split](docs/adr/0044-process-capability-object-lock-split.md), [multi-initiator TLB fix](docs/adr/0045-gicv2-sgi-source-cpuid-mask.md), [reopened gate review](docs/adr/0046-reopened-gate-review.md), [M4a boot handoff and device discovery](docs/adr/0047-m4a-boot-handoff-and-virtio-mmio-discovery.md), [endpoint capability transport](docs/adr/0048-endpoint-capability-transport.md), [boot stack headroom](docs/adr/0049-boot-stack-headroom.md), [device directory and MMIO capability](docs/adr/0050-device-directory-and-mmio-capability.md), [DMA and surface buffers](docs/adr/0051-dma-and-surface-buffers.md), [per-device IRQ delivery](docs/adr/0052-per-device-irq-delivery.md), [VirtIO MMIO and display](docs/adr/0053-virtio-mmio-virtio-gpu-display.md), [virtio-input and input service](docs/adr/0054-virtio-input-and-input-service.md), [terminal service, surface sharing and visual shell](docs/adr/0055-terminal-service-surface-sharing-and-visual-shell.md), [x86_64 user boot and virtio-pci](docs/adr/0056-x86_64-virtio-pci-and-user-boot.md), [M4a acceptance review](docs/adr/0057-m4a-acceptance-review.md), [x86_64 PCI INTx/PIC completion](docs/adr/0058-x86_64-pci-intx-pic-completion.md), [separate device-manager service](docs/adr/0059-separate-device-manager-service.md), [terminal scrollback and QMP Shift](docs/adr/0060-terminal-scrollback-and-qmp-shift.md), [x86_64 native exec and exec-smoke](docs/adr/0061-x86_64-native-exec-and-smoke.md), [Allwinner H3 QEMU board boot](docs/adr/0062-allwinner-h3-qemu-board-boot.md), [Orange Pi Zero 3 H618 target and QEMU-first path](docs/adr/0063-target-orange-pi-zero-3-h618-and-qemu-first.md), [M4b.1 virtio-blk block-service probe](docs/adr/0064-m4b1-virtio-blk-block-service-probe.md), [four bootstrap caps and unidirectional service channels](docs/adr/0065-four-bootstrap-caps-and-unidirectional-service-channels.md), [M4b.2 FUNOFS persistent filesystem and graphical shell](docs/adr/0066-m4b2-funofs-and-graphical-shell-demo.md)
 
 ## License
 

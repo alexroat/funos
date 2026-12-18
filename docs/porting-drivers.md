@@ -15,10 +15,11 @@ manager into a separate service (ADR-0059), adds terminal scrollback/QMP Shift
 (ADR-0060), and adds x86_64 exec-smoke (ADR-0061). A general PCI/MSI/IOAPIC
 framework, a restartable device manager, and the broader driver/service work
 remain future milestones. The current target is Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64
-virt is the pre-hardware path. M4b has started with a virtio-blk block-service
-probe (ADR-0064); block request I/O, filesystem, network, audio and H618
-physical drivers are not implemented yet. The arm32 H3/Orange Pi PC QEMU
-machine remains a completed board-like test (ADR-0062).** The
+virt is the pre-hardware path. M4b.2 provides a virtio-blk block service, a
+persistent FUNOFS filesystem service and a graphical terminal shell with file
+commands on arm64 QEMU virt (ADR-0064..0066); network, audio and H618 physical
+drivers are not implemented yet. The arm32 H3/Orange Pi PC QEMU machine remains
+a completed board-like test (ADR-0062).** The
 target model is ADR-0006. The APIs named below are planned interfaces, not
 current crate exports. Nothing here is copied from Linux; this is a mapping
 guide for clean-room ports from public specifications, permissively licensed

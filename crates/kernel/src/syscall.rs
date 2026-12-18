@@ -156,11 +156,23 @@ fn spawn(process: usize, args: [usize; 6]) -> isize {
     } else {
         Some(Handle::from_raw(args[3] as u32))
     };
+    let cap2 = if args[4] == 0 {
+        None
+    } else {
+        Some(Handle::from_raw(args[4] as u32))
+    };
+    let cap3 = if args[5] == 0 {
+        None
+    } else {
+        Some(Handle::from_raw(args[5] as u32))
+    };
     handle_result(crate::process::spawn_child(
         process,
         &name[..length],
         cap0,
         cap1,
+        cap2,
+        cap3,
     ))
 }
 
