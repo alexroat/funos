@@ -1006,6 +1006,23 @@ Observed markers (QEMU/TCG, one vCPU):
 - Target note: current board target remains Orange Pi Zero 3 / H618 64-bit;
   QEMU arm64 virt is the pre-hardware path; H3 remains an arm32 board-like test.
 
+## M4d.1 virtio-snd playback evidence (2026-12-18)
+
+- QEMU arm64 `virt` with a `wav` audio backend: init-spawned audio service
+  reads `streams 2`, configures stream 0 S16/48000 stereo (16384-byte buffer,
+  4096-byte periods), queues sixteen 440 Hz periods on TX and checks all
+  control responses; `funos-audio: tone ok`, `stop ok`, `release ok`, `ready`.
+  Host check reads the WAV: stereo/16-bit, 15,052 frames, sample range +/-8000.
+  Captured sample: `docs/audio/audio-tone.wav`.
+- `make m4c-audio-smoke` passes. `make m4c-audio-demo` uses coreaudio by default
+  for an audible tone.
+- Final `make ci`: exit 0 in 57.1 s (incremental), 0 warnings, 105 host tests,
+  142 smoke OK results including the new audio smoke.
+- Limits: playback self-test only; no audio API consumer, capture, mixer,
+  volume/jack, other formats, x86_64 audio smoke or H618 codec.
+- Target note: current board target remains Orange Pi Zero 3 / H618 64-bit;
+  QEMU arm64 virt is the pre-hardware path; H3 remains an arm32 board-like test.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

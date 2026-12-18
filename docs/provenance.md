@@ -147,6 +147,16 @@ public RFC formats; no smoltcp, lwIP or Linux network source is copied. QEMU
 user-mode networking provides the test gateway; no host network configuration
 is required.
 
+## M4d.1 virtio-snd references
+
+The audio service uses the OASIS VirtIO 1.1/1.2 sound device specification and
+the Linux UAPI `virtio_snd.h` definitions for queue indices, control request
+codes, PCM stream parameters and the `virtio_snd_pcm_xfer`/`status` layouts.
+The project implements the stream-0 S16/48 kHz stereo playback and tone
+generator itself; no Linux sound driver, ALSA library, QEMU source or audio
+codec code is copied. QEMU's virtio-sound-device is the test device; H618 audio
+codec/I2S drivers are still future work.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

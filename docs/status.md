@@ -46,10 +46,12 @@ virtio-blk sector I/O, a separate FUNOFS persistent filesystem service, and a
 graphical terminal shell with `ls`/`cat`/`save`/`rm`; save + QMP screenshot +
 reboot persistence are verified (ADR-0065, ADR-0066). M4c.1 adds a separate
 virtio-net service on QEMU arm64 virt: MAC negotiation, RX/TX queues, ARP for
-10.0.2.2 and an ICMP echo over QEMU user-mode networking (ADR-0067). The network
-API/DHCP/TCP/HTTP stack, audio, H618 BSP and physical-board validation are next.
-The arm32 H3 QEMU target remains a board-like test, not the target. M4b/M4c are
-in progress.
+10.0.2.2 and an ICMP echo over QEMU user-mode networking (ADR-0067). M4d.1 adds
+a separate virtio-snd audio service on QEMU arm64 virt: stream 0 S16/48 kHz
+stereo, sixteen 440 Hz playback periods, control/TX queue verification
+(ADR-0068). The network API/DHCP/TCP/HTTP stack, H618 BSP and physical-board
+validation are next. The arm32 H3 QEMU target remains a board-like test, not the
+target. M4b/M4c/M4d are in progress.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -62,16 +64,16 @@ arm64 (M4a.3b2), a user-space virtio-gpu 2D display service with QMP-verified
 keys (M4a.5), a terminal service with a native visual shell (M4a.6), and the
 same visual stack on x86_64 through virtio-pci (M4a.7), now with PCI INTx/PIC
 interrupt completion (ADR-0058), but still no general MSI/IOAPIC framework,
-kernel framebuffer, restartable device manager, network protocol API, audio or
-POSIX layer. The device manager is a separate service (ADR-0059); terminal scrollback
+kernel framebuffer, restartable device manager, network protocol API or POSIX
+layer; audio now has a virtio-snd playback self-test. The device manager is a separate service (ADR-0059); terminal scrollback
 and QMP Shift are present (ADR-0060), and x86_64 exec/exec-smoke is present
 (ADR-0061). M4a is accepted and the remediation is complete; M4b is in
 progress. Board target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64 virt is
 the pre-hardware path. The arm32 H3 QEMU target boots with serial output
-(ADR-0062) but is only a board-like test, not the target. M4b.2 and M4c.1 now provide
-persistent FUNOFS files/block I/O, the graphical shell and a virtio-net
-ARP/ICMP service on QEMU arm64 virt (ADR-0064..0067); network API/protocols,
-audio, H618 BSP and physical validation are next. The reopened M3.5
+(ADR-0062) but is only a board-like test, not the target. M4b.2, M4c.1 and M4d.1 now provide
+persistent FUNOFS files/block I/O, the graphical shell, a virtio-net ARP/ICMP
+service and virtio-snd playback on QEMU arm64 virt (ADR-0064..0068); network
+API/protocols, H618 BSP and physical validation are next. The reopened M3.5
 gate is closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
@@ -445,6 +447,26 @@ gate is closed green by ADR-0046.
   UDP, TCP, HTTP, IPv6 or socket layer; x86_64 virtio-net-pci has transport
   support but no net smoke; H618 GMAC/Ethernet not implemented. Next: network
   API/DHCP and protocol stack, then audio and H618 BSP.
+
+## M4d.1 virtio-snd playback (in progress 2026-12-18)
+
+- Init recognizes VirtIO device id 25 and spawns a separate arm64 `audio`
+  service with its Device capability. The kernel has no audio codec/mixer.
+- The service sets up control/event/TX/RX queues, reads two streams from
+  config, configures playback stream 0 as S16/48000/stereo (16384-byte buffer,
+  4096-byte period), starts it, submits sixteen 440 Hz square-wave periods via
+  the TX queue, checks all control responses and TX status, then stops and
+  releases the stream.
+- `m4c-audio-smoke` passes on QEMU arm64 virt with a `wav` audio backend and
+  checks the captured PCM from the host (stereo/16-bit, 15,052 frames, samples
+  +/-8000); markers include `streams 2`, `params ok`, `prepare ok`, `start ok`,
+  `tone ok`, `stop ok`, `release ok`, `ready`. `m4c-audio-demo` uses coreaudio
+  by default for an audible tone. Captured sample:
+  `docs/audio/audio-tone.wav`.
+- Evidence: `make ci` exit 0 in 57.1 s (incremental), 0 warnings, 105 host
+  tests, 142 smoke OK results including `m4c-audio-smoke-arm64`. See ADR-0068.
+- Limits/next: playback self-test only; no audio API consumer, capture, mixer,
+  volume/jack, resampling, other formats, x86_64 audio smoke or H618 codec.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -1296,7 +1318,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 58.8 s (incremental); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four baseline kernel builds plus the arm32 H3 QEMU target, arm32/arm64 real-DTB smoke assertions, four panic-smoke tests, all-target `smp-smoke`/`smp-sched-smoke`/`smp-tlb-smoke`/`smp-ipc-smoke`/`smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`/`smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with Shifted key sequences, transcript and 640x480 2-pixel screendump, QMP scrollback tests on arm64/x86_64, x86_64 `init-smoke`/`shell-smoke`/`exec-smoke` and M4a probe/display/input/terminal targets, `h3-smoke` (Allwinner H3 QEMU board-like test), `m4b-block-smoke` (arm64 virtio-blk sector self-test), `m4b-fs-smoke` (arm64 graphical shell + persistent FUNOFS save/cat/ls, QMP screenshot, reboot persistence, host image check), `m4c-net-smoke` (arm64 virtio-net MAC/RX/TX, ARP, ICMP over QEMU user-mode networking), all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 57.1 s (incremental); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four baseline kernel builds plus the arm32 H3 QEMU target, arm32/arm64 real-DTB smoke assertions, four panic-smoke tests, all-target `smp-smoke`/`smp-sched-smoke`/`smp-tlb-smoke`/`smp-ipc-smoke`/`smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`/`smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with Shifted key sequences, transcript and 640x480 2-pixel screendump, QMP scrollback tests on arm64/x86_64, x86_64 `init-smoke`/`shell-smoke`/`exec-smoke` and M4a probe/display/input/terminal targets, `h3-smoke` (Allwinner H3 QEMU board-like test), `m4b-block-smoke` (arm64 virtio-blk sector self-test), `m4b-fs-smoke` (arm64 graphical shell + persistent FUNOFS save/cat/ls, QMP screenshot, reboot persistence, host image check), `m4c-net-smoke` (arm64 virtio-net MAC/RX/TX, ARP, ICMP over QEMU user-mode networking), `m4c-audio-smoke` (arm64 virtio-snd control/PCM playback tone, host WAV check), all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1433,9 +1455,10 @@ post-acceptance remediation (INTx/PIC, separate device manager, scrollback/QMP
 Shift, x86_64 exec-smoke) is also complete (ADR-0058..0061). The current target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64
 virt is the pre-hardware path. M4b.2 now provides persistent FUNOFS files and
 `ls`/`cat`/`save`/`rm` in the graphical terminal shell; M4c.1 adds a virtio-net
-ARP/ICMP service (ADR-0065..0067). Next: network API/DHCP and protocol stack,
-audio, and H618 U-Boot/SPL/DTB and physical drivers. The H3 QEMU target remains
-a board-like arm32 test. See `docs/m4a-plan.md` and ADR-0063..0067.
+ARP/ICMP service and M4d.1 adds virtio-snd playback (ADR-0065..0068). Next:
+network API/DHCP and protocol stack, H618 U-Boot/SPL/DTB and physical drivers
+including the H618 audio codec. The H3 QEMU target remains a board-like arm32
+test. See `docs/m4a-plan.md` and ADR-0063..0068.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture. arm64 M4a device mappings are explicit Device-nGnRnE; the
@@ -1555,3 +1578,4 @@ boundary
 - 2026-12-18: M4b.1 virtio-blk block-service probe: init discovers block id 2 and spawns the block service; the service initializes virtio, sets up its queue and reads 2048-sector capacity from a 1 MiB QEMU disk. `make ci` passed in 51.2 s (incremental) with 105 host tests, 0 warnings, and 138 smoke OK results. See ADR-0064.
 - 2026-12-18: M4b.2 persistent FUNOFS and graphical shell: block sector I/O via request/reply endpoints and a shared page; separate filesystem service; four bootstrap caps; shell `ls`/`cat`/`save`/`rm`; visual QMP save/screenshot/reboot persistence and host image check. `make ci` passed in 231.1 s (full rebuild) with 105 host tests, 0 warnings, and 140 smoke OK results. See ADR-0065/0066.
 - 2026-12-18: M4c.1 virtio-net ARP/ICMP: net service, `--net` runner, MAC/RX/TX, ARP and ICMP over QEMU user-mode networking. `make ci` passed in 58.8 s (incremental) with 105 host tests, 0 warnings, and 141 smoke OK results. See ADR-0067.
+- 2026-12-18: M4d.1 virtio-snd playback: audio service, `--audio` runner, stream 0 S16/48 kHz stereo, sixteen 440 Hz periods, control/TX queue completion. `make ci` passed in 57.1 s (incremental) with 105 host tests, 0 warnings, and 142 smoke OK results. See ADR-0068.

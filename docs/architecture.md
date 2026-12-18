@@ -259,10 +259,11 @@ separate request/reply endpoints, and a separate filesystem service mounts a
 persistent FUNOFS v1 format; the graphical terminal shell gets output, input,
 fs-request and fs-reply as its four bootstrap capabilities and exposes
 `ls`/`cat`/`save`/`rm` (ADR-0064..0066). A separate net service owns virtio-net
-and has completed ARP/ICMP over QEMU user-mode networking (ADR-0067).
-Request/reply channels and the shared page capability are described in
-ADR-0065. A handle-based file API, network,
-audio, H618 U-Boot/SPL/DTB and physical drivers remain. The arm32 H3/Orange Pi
+and has completed ARP/ICMP over QEMU user-mode networking (ADR-0067); a
+separate audio service owns virtio-snd and has verified S16/48 kHz stereo
+playback (ADR-0068). Request/reply channels and the shared page capability are
+described in ADR-0065. A handle-based file API, network protocol API, H618
+U-Boot/SPL/DTB, H618 audio codec and physical drivers remain. The arm32 H3/Orange Pi
 PC QEMU machine remains a completed board-like test (ADR-0062).
 
 ### Service capability graph (M4b.2)
@@ -276,6 +277,7 @@ init
  ├─ input:   Device, input-events
  ├─ terminal: input-events, display-control, fs-request, fs-reply
  ├─ net:      Device, control (M4c.1 ARP/ICMP self-test so far)
+ ├─ audio:    Device, control (M4d.1 playback self-test so far)
  └─ shell:  console/terminal output, input, fs-request, fs-reply
 ```
 
@@ -451,8 +453,8 @@ added.
 - Storage and network: block/filesystem and packet/network services are built
   after the M4a visual stack so the first user-visible shell arrives early; they
   still precede POSIX conformance.
-- Audio is a stretch milestone. The capability and per-CPU designs must not
-  block it.
+- Audio is a user-space service; M4d.1 has a virtio-snd playback self-test.
+  Capture, mixer/API and the H618 codec remain later work.
 
 ## POSIX compatibility layer
 
@@ -609,3 +611,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0065: four bootstrap capabilities and unidirectional service channels.
 - ADR-0066: M4b.2 FUNOFS persistent filesystem and graphical shell.
 - ADR-0067: M4c.1 virtio-net service with ARP/ICMP.
+- ADR-0068: M4d.1 virtio-snd playback.

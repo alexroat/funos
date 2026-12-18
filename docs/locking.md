@@ -175,6 +175,11 @@ run entirely in the user-space service. The transport feature-negotiation
 helpers do not touch kernel locking. The QEMU user-mode NIC is a test harness,
 not a board driver.
 
+The M4d.1 audio service adds no kernel lock. virtio-snd control/event/TX/RX
+queue handling runs in the user-space audio service over the existing Device
+capability and IRQ path; the QEMU audio backend is a test harness, not an H618
+codec driver.
+
 Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
 `SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
 reference from the sender's capability table into the endpoint queue; receiving
@@ -219,14 +224,14 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 58.8 s (incremental; full M4b.2 rebuild was 231.1 s),
+- `make ci`: exit 0 in 57.1 s (incremental; full M4b.2 rebuild was 231.1 s),
   0 warnings, 105 host tests, four baseline kernel builds plus the arm32 H3
   target, and the full smoke/SMP matrix including QMP
   display/input/terminal/scrollback visual tests on arm64 and x86_64, the M4b
   block self-test, the M4b.2 visual filesystem save/cat/ls + reboot persistence
-  test, and M4c.1 virtio-net ARP/ICMP. The reopened M3.5 gate is closed by
+  test, M4c.1 virtio-net ARP/ICMP and M4d.1 virtio-snd playback. The reopened M3.5 gate is closed by
   ADR-0046. M4a is accepted by ADR-0057; post-acceptance remediation is
   ADR-0058..0061; H3 QEMU serial boot is ADR-0062; current H618 target and
   QEMU-first path are ADR-0063; M4b.1 block probe is ADR-0064; four-cap
   unidirectional channels are ADR-0065; M4b.2 filesystem is ADR-0066; M4c.1
-network is ADR-0067.
+network is ADR-0067; M4d.1 audio is ADR-0068.

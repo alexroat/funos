@@ -18,8 +18,9 @@ remain future milestones. The current target is Orange Pi Zero 3 / H618 64-bit (
 virt is the pre-hardware path. M4b.2 provides a virtio-blk block service, a
 persistent FUNOFS filesystem service and a graphical terminal shell with file
 commands on arm64 QEMU virt (ADR-0064..0066); M4c.1 adds a virtio-net service
-with ARP/ICMP over QEMU user-mode networking (ADR-0067). The network protocol
-API/DHCP/TCP stack, audio and H618 physical drivers are not implemented yet. The arm32 H3/Orange Pi PC QEMU machine remains
+with ARP/ICMP over QEMU user-mode networking (ADR-0067); M4d.1 adds virtio-snd
+playback (ADR-0068). The network protocol API/DHCP/TCP stack, H618 audio codec
+and physical drivers are not implemented yet. The arm32 H3/Orange Pi PC QEMU machine remains
 a completed board-like test (ADR-0062).** The
 target model is ADR-0006. The APIs named below are planned interfaces, not
 current crate exports. Nothing here is copied from Linux; this is a mapping

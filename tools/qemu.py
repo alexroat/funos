@@ -92,6 +92,8 @@ def qemu_command(
     gpu_only=False,
     block=None,
     net=False,
+    audio=False,
+    audio_backend="none",
 ):
     info = TARGETS[target]
     extra = []
@@ -146,6 +148,19 @@ def qemu_command(
             ]
         else:
             raise ValueError("--net is supported for arm64 and x86_64 only")
+    if audio:
+        if target == "arm64":
+            audio_device = "virtio-sound-device"
+        elif target == "x86_64":
+            audio_device = "virtio-sound-pci"
+        else:
+            raise ValueError("--audio is supported for arm64 and x86_64 only")
+        extra += [
+            "-audiodev",
+            "{},id=funossnd".format(audio_backend),
+            "-device",
+            "{},audiodev=funossnd".format(audio_device),
+        ]
     if qmp_socket:
         extra += ["-qmp", "unix:{},server=on,wait=off".format(qmp_socket)]
     if initrd:
@@ -483,6 +498,8 @@ def run_checked(
     gpu_only=False,
     block=None,
     net=False,
+    audio=False,
+    audio_backend="none",
 ):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
@@ -504,7 +521,17 @@ def run_checked(
         qmp_socket = os.path.join(qmp_dir, "qmp.sock")
     try:
         command = qemu_command(
-            target, kernel, initrd, smp, visual, qmp_socket, gpu_only, block, net
+            target,
+            kernel,
+            initrd,
+            smp,
+            visual,
+            qmp_socket,
+            gpu_only,
+            block,
+            net,
+            audio,
+            audio_backend,
         )
     except ValueError as error:
         if qmp_dir:
@@ -712,6 +739,16 @@ def main():
         help="attach a QEMU user-mode virtio-net NIC (arm64/x86_64)",
     )
     parser.add_argument(
+        "--audio",
+        action="store_true",
+        help="attach a virtio-sound device with a QEMU audio backend",
+    )
+    parser.add_argument(
+        "--audio-backend",
+        default="none",
+        help="QEMU audio driver for --audio (default none; use coreaudio for an audible demo)",
+    )
+    parser.add_argument(
         "--qmp-screendump",
         help="capture a QMP screendump to this path after markers succeed",
     )
@@ -782,6 +819,8 @@ def main():
             gpu_only=args.gpu_only,
             block=args.block,
             net=args.net,
+            audio=args.audio,
+            audio_backend=args.audio_backend,
             initrd=args.initrd,
         )
         os.execvp(command[0], command)
@@ -866,6 +905,8 @@ def main():
         args.gpu_only,
         args.block,
         args.net,
+        args.audio,
+        args.audio_backend,
     )
 
     if args.metrics_file:
@@ -885,6 +926,8 @@ def main():
                         gpu_only=args.gpu_only,
                         block=args.block,
                         net=args.net,
+                        audio=args.audio,
+                        audio_backend=args.audio_backend,
                     )
                 ),
             ),
