@@ -62,8 +62,10 @@ be simpler, capability-safe, asynchronous, and native to funos.
    (Allwinner H3, Cortex-A7, ARMv7 32-bit). These are the first board-like
    QEMU targets after boot-info work; ARM64 board emulation can use Raspberry
    Pi or SBSA machines. Follow-up: ADR-0062 boots the H3/Orange Pi PC QEMU
-   machine with serial/W^X/CPU0; H3 drivers, storage, display, input, network,
-   audio, arm32 userland and physical-board support remain in progress.
+   machine with serial/W^X/CPU0; H3 is now an arm32 board-like test. ADR-0063
+   sets the current target to Orange Pi Zero 3 / H618 (arm64, 64-bit, no QEMU
+   model); QEMU arm64 virt is the pre-hardware path and M4b block work has
+   started there (ADR-0064). H618 U-Boot/SPL/DTB and physical drivers remain.
 3. **Real boards:** U-Boot/DT-based boot for i.MX6 and supported Orange Pi
    boards; UART/timer/GIC/storage/network drivers are added as user-space
    components.

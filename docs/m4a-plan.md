@@ -7,7 +7,9 @@ stack, and the x86_64 virtio-pci port. The reference target is arm64 QEMU virt
 boot-validated on x86_64. M4a is accepted. Post-acceptance remediation is also
 complete: x86_64 PCI INTx/PIC completion, a separate device-manager service,
 terminal scrollback and QMP Shift, and x86_64 native exec/exec-smoke
-(ADR-0058..0061). M4b storage has not started.
+(ADR-0058..0061). M4b is now in progress with the M4b.1 virtio-blk block-service
+probe (ADR-0064); the current board target is Orange Pi Zero 3 / H618 64-bit
+with QEMU arm64 virt as the pre-hardware path (ADR-0063).
 
 ## Fixed constraints
 

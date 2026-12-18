@@ -937,7 +937,7 @@ Observed markers (QEMU/TCG, one vCPU):
   history, no mouse/compositor/Unicode/multi-terminal, and some SMP/AP smokes
   remain arm64-only. M4a remains accepted (ADR-0057).
 
-## Allwinner H3 / Orange Pi PC QEMU board evidence (2026-12-18)
+## Allwinner H3 / Orange Pi PC QEMU board evidence (board-like test, not the user target; 2026-12-18)
 
 - `make ci`: exit 0 in 169.5 s (full rebuild after H3 platform changes),
   0 warnings, 105 host tests, four baseline kernel builds plus arm32 H3, 137
@@ -953,6 +953,20 @@ Observed markers (QEMU/TCG, one vCPU):
   display/framebuffer, USB/input, EMAC/network, audio, H3 SMP, or physical
   Orange Pi PC/One validation. QEMU H3 device models are present but unused by
   funos drivers.
+
+## M4b.1 virtio-blk block-service probe evidence (2026-12-18)
+
+- QEMU arm64 `virt` with a 1 MiB raw disk via `-drive ... -device
+  virtio-blk-device`; init discovers device id 2 and spawns the arm64 `block`
+  service. The service prints `virtio mmio ok`, `queue ok`,
+  `capacity 2048` sectors and `ready`.
+- `make ci`: exit 0 in 51.2 s (incremental), 0 warnings, 105 host tests, 138
+  `funos-smoke: OK` results including `m4b-block-smoke-arm64`.
+- Limits: capacity read only; no block request/response I/O, no filesystem, no
+  persistent files or shell file commands; block service arm64-only.
+- Target note: current board target is Orange Pi Zero 3 / H618 64-bit
+  (ADR-0063); QEMU arm64 virt is the pre-hardware path because QEMU has no H618
+  model. H3 QEMU is an arm32 board-like test.
 
 ## Next metrics to add
 

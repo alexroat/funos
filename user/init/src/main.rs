@@ -30,6 +30,7 @@ static CAP_TRANSFER_OK: &[u8] = b"funos-init: capability transfer ok\n";
 static NOTIFICATION_FAILED: &[u8] = b"funos-init: notification wait failed\n";
 static DEVICE_GPU_FOUND: &[u8] = b"funos-init: gpu device found\n";
 static DEVICE_INPUT_FOUND: &[u8] = b"funos-init: input device found\n";
+static DEVICE_BLOCK_FOUND: &[u8] = b"funos-init: block device found\n";
 static DEVICE_PROBE_DONE: &[u8] = b"funos-init: device probe done\n";
 static DEVICE_PROBE_FAILED: &[u8] = b"funos-init: device probe failed\n";
 static DMA_BUFFER_OK: &[u8] = b"funos-init: dma buffer mapping ok\n";
@@ -46,6 +47,8 @@ static DEVICE_MANAGER_COUNT_FAILED: &[u8] = b"funos-init: device manager count f
 static DEVICE_MANAGER_COUNT_TAG: &[u8] = b"funos-init: device manager count tag\n";
 static DEVICE_MANAGER_CAP_FAILED: &[u8] = b"funos-init: device manager cap failed\n";
 static DEVICE_MANAGER_EXIT: &[u8] = b"funos-init: device manager exit\n";
+static BLOCK_NAME: &[u8] = b"block";
+static BLOCK_STARTED: &[u8] = b"funos-init: block started\n";
 static INPUT_NAME: &[u8] = b"input";
 static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
 static TERMINAL_NAME: &[u8] = b"terminal";
@@ -102,6 +105,7 @@ fn wait_for_exit(handle: u32) -> Option<u32> {
 struct Devices {
     gpu: u32,
     input: u32,
+    block: u32,
 }
 
 fn probe_devices() -> Option<Devices> {
@@ -149,6 +153,7 @@ fn probe_devices() -> Option<Devices> {
     };
     let mut gpu = 0u32;
     let mut input = 0u32;
+    let mut block = 0u32;
     let mut probed = false;
     let mut irq_tested = false;
     let mut index = 0u32;
@@ -231,6 +236,9 @@ fn probe_devices() -> Option<Devices> {
         } else if id == 18 {
             input = handle;
             let _ = rt::write(DEVICE_INPUT_FOUND);
+        } else if id == 2 {
+            block = handle;
+            let _ = rt::write(DEVICE_BLOCK_FOUND);
         } else {
             let _ = rt::cap_revoke(handle);
         }
@@ -257,7 +265,7 @@ fn probe_devices() -> Option<Devices> {
         let _ = rt::write(DEVICE_IRQ_OK);
     }
     let _ = rt::write(DEVICE_PROBE_DONE);
-    Some(Devices { gpu, input })
+    Some(Devices { gpu, input, block })
 }
 
 fn test_buffers() -> bool {
@@ -501,6 +509,22 @@ pub extern "C" fn _start() -> ! {
     if !test_buffers() {
         rt::exit(8);
     }
+    let mut block_control = 0u32;
+    let _block_service = if devices.block != 0 {
+        block_control = match rt::endpoint_create() {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(SPAWN_FAILED);
+                rt::exit(2);
+            }
+        };
+        let handle = spawn_required(BLOCK_NAME, devices.block, block_control);
+        let _ = rt::write(BLOCK_STARTED);
+        let _ = rt::cap_revoke(devices.block);
+        handle
+    } else {
+        0
+    };
     let mut display_control = 0u32;
     let _display = if devices.gpu != 0 {
         display_control = match rt::endpoint_create() {
@@ -545,6 +569,8 @@ pub extern "C" fn _start() -> ! {
         let _ = (
             _display,
             _input_service,
+            _block_service,
+            block_control,
             display_control,
             input_events,
             terminal,

@@ -39,11 +39,12 @@ bitmap font and visual shell), and M4a.7 (x86_64 user boot, virtio-pci and
 visual stack) are complete; M4a is accepted (ADR-0057). Post-acceptance M4a
 remediation is complete: x86_64 PCI INTx/PIC completion (ADR-0058), a separate
 device-manager service (ADR-0059), terminal scrollback and QMP Shift
-(ADR-0060), and x86_64 native exec/exec-smoke (ADR-0061). Board bring-up is
-in progress: the arm32 `board-h3` target boots the Allwinner H3 / Orange Pi PC
-QEMU machine with serial output (ADR-0062); H3 storage/filesystem, display,
-input, network, audio, arm32 userland, and physical-board validation are next.
-M4b storage is still not started.
+(ADR-0060), and x86_64 native exec/exec-smoke (ADR-0061). The current board target is the **Orange Pi Zero 3 (Allwinner H618, arm64,
+64-bit)** (ADR-0063). QEMU has no H618 model, so QEMU arm64 `virt` is the
+pre-hardware validation platform. M4b has started with a virtio-blk/block
+service probe on QEMU arm64 virt (ADR-0064); filesystem/request I/O, network,
+audio, H618 BSP and physical-board validation are next. The arm32 H3 QEMU
+target remains a board-like test, not the target. M4b is in progress.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -59,11 +60,13 @@ interrupt completion (ADR-0058), but still no general MSI/IOAPIC framework,
 kernel framebuffer, device-driver framework, filesystem, networking, or POSIX
 layer. The device manager is a separate service (ADR-0059); terminal scrollback
 and QMP Shift are present (ADR-0060), and x86_64 exec/exec-smoke is present
-(ADR-0061). M4a is accepted and the remediation is complete; M4b storage has
-not started. Board bring-up is in progress: the Allwinner H3 / Orange Pi PC
-QEMU target boots with serial output (ADR-0062) but has no storage, display,
-input, network, audio or physical-board support yet. The reopened M3.5 gate is
-closed green by ADR-0046.
+(ADR-0061). M4a is accepted and the remediation is complete; M4b is in
+progress. Board target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64 virt is
+the pre-hardware path. The arm32 H3 QEMU target boots with serial output
+(ADR-0062) but is only a board-like test, not the target. M4b has started with
+virtio-blk discovery and a separate arm64 block service (ADR-0064); filesystem,
+network, audio, H618 BSP and physical validation are next. The reopened M3.5
+gate is closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
 
@@ -383,6 +386,24 @@ closed green by ADR-0046.
   manager is separate (ADR-0059), scrollback/Shift are present (ADR-0060), and
   x86_64 exec-smoke is present (ADR-0061). A restartable manager, mouse,
   compositor, Unicode, and MSI/IOAPIC remain future work.
+
+## Target correction and M4b.1 block probe (in progress 2026-12-18)
+
+- **Target correction:** the user's board is Orange Pi Zero 3 / Allwinner H618,
+  64-bit (1/2/4 GiB RAM, 16 MiB SPI flash). QEMU 9.2.1 has no H618 model, so the
+  common OS is validated on QEMU arm64 `virt` first; the H3/Orange Pi PC QEMU
+  target remains an arm32 board-like test, not the target (ADR-0063).
+- **M4b.1:** init discovers VirtIO device id 2 and spawns the separate arm64
+  `block` service with a control endpoint. The service maps the Device,
+  initializes modern virtio, sets up queue 0, reads capacity and remains alive
+  (ADR-0064). QEMU runner gained `--block`; `m4b-block-smoke` uses a 1 MiB raw
+  disk (2048 sectors).
+- **Evidence:** `make ci` exit 0 in 51.2 s (incremental), 0 warnings, 105 host
+  tests, 138 smoke OK results including `m4b-block-smoke-arm64`. Existing arm64
+  visual/init/shell smokes and all other target smokes remain green.
+- **Limits/next:** capacity only; no block request/response I/O, filesystem,
+  persistent files, or shell file commands. Next M4b increment: block I/O and
+  filesystem/file API; then network, audio, and H618 physical BSP.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -1234,7 +1255,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 169.5 s (full rebuild after H3 platform changes); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four baseline kernel builds plus the arm32 H3 QEMU target, arm32/arm64 real-DTB smoke assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with Shifted key sequences, transcript and 640x480 2-pixel screendump, QMP scrollback tests with PageUp/PageDown markers on both architectures, x86_64 `init-smoke`/`shell-smoke`/`exec-smoke` and the x86_64 M4a probe/display/input/terminal QMP targets, `h3-smoke` (Allwinner H3 QEMU serial boot), all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 51.2 s (incremental); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four baseline kernel builds plus the arm32 H3 QEMU target, arm32/arm64 real-DTB smoke assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with Shifted key sequences, transcript and 640x480 2-pixel screendump, QMP scrollback tests with PageUp/PageDown markers on both architectures, x86_64 `init-smoke`/`shell-smoke`/`exec-smoke` and the x86_64 M4a probe/display/input/terminal QMP targets, `h3-smoke` (Allwinner H3 QEMU board-like test), `m4b-block-smoke` (arm64 virtio-blk block-service capacity probe), all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1368,11 +1389,11 @@ VirtIO MMIO transport, virtio-gpu 2D and display service), M4a.5 (virtio-input
 and input service), M4a.6 (terminal service, bitmap font and visual shell), and
 M4a.7 (x86_64 user boot, virtio-pci and visual stack) are complete. The
 post-acceptance remediation (INTx/PIC, separate device manager, scrollback/QMP
-Shift, x86_64 exec-smoke) is also complete (ADR-0058..0061). Board bring-up is
-in progress on Allwinner H3 / Orange Pi PC: QEMU serial boot works (ADR-0062);
-SD/storage/filesystem, display, input, network, audio, arm32 userland and the
-physical board are next. M4b storage is still not started. See `docs/m4a-plan.md`
-and ADR-0062.
+Shift, x86_64 exec-smoke) is also complete (ADR-0058..0061). The current target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64
+virt is the pre-hardware path. M4b has started with a virtio-blk/block-service
+capacity probe (ADR-0064). Next: block request I/O and filesystem/file API;
+network (M4c); audio; H618 U-Boot/SPL/DTB and physical drivers. The H3 QEMU
+target remains a board-like arm32 test. See `docs/m4a-plan.md` and ADR-0063/0064.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture. arm64 M4a device mappings are explicit Device-nGnRnE; the
@@ -1488,3 +1509,5 @@ boundary
 - 2026-12-18: M4a.7 x86_64 user boot/virtio-pci: dedicated x86_64 user target/linker/initrd, `int 0x80` runtime ABI, ELF loader/init-smoke, PCI scan and DeviceDescription, 8-page device window/uncached BAR mapping, polling virtio-pci transport, x86_64 init/shell/M4a QMP targets. `make ci` passed in 56 s (incremental) with 105 host tests, 0 warnings, and 133 smoke OK results. M4a accepted by ADR-0057.
 - 2026-12-18: M4a post-acceptance remediation: PCI INTx/PIC shared-line interrupts on x86_64, separate one-shot device-manager service, eight-screen terminal scrollback and PageUp/PageDown markers, QMP Shift chords and shifted terminal input, x86_64 native exec and exec-smoke. `make ci` passed in 178 s (full rebuild) with 105 host tests, 0 warnings, and 136 smoke OK results. See ADR-0058..0061.
 - 2026-12-18: Allwinner H3 / Orange Pi PC QEMU serial boot: arm32 `board-h3`, H3 UART0/GIC/RAM platform constants, 16550 UART, synthetic BootInfo, shared UART/GIC MMU section, QEMU `orangepi-pc` runner and `h3-smoke`. `make ci` passed in 169.5 s with 105 host tests, 0 warnings, and 137 smoke OK results. See ADR-0062. No storage/display/input/network/audio/physical-board support yet.
+- 2026-12-18: Target corrected to Orange Pi Zero 3 / Allwinner H618, 64-bit (ADR-0063); QEMU arm64 virt is the pre-hardware path because QEMU has no H618 model. H3 QEMU remains an arm32 board-like test.
+- 2026-12-18: M4b.1 virtio-blk block-service probe: init discovers block id 2 and spawns the block service; the service initializes virtio, sets up its queue and reads 2048-sector capacity from a 1 MiB QEMU disk. `make ci` passed in 51.2 s (incremental) with 105 host tests, 0 warnings, and 138 smoke OK results. See ADR-0064.

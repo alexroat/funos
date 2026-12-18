@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "funos-block-service"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "funos-block-service"
+path = "src/main.rs"
+
+[dependencies]
+funos-runtime = { path = "../runtime" }
+funos-virtio = { path = "../virtio" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

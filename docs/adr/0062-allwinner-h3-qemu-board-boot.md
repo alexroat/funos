@@ -1,6 +1,6 @@
 # ADR-0062: Allwinner H3 / Orange Pi PC QEMU board target (serial boot)
 
-- Status: Accepted milestone (2026-12-18); board bring-up in progress
+- Status: Accepted milestone (2026-12-18); arm32 board-like test, not the user target
 - Date: 2026-12-18
 - Scope: first board-like QEMU target, Allwinner H3 / Orange Pi PC
 - Related: ADR-0006 (board roadmap), ADR-0014 (reference target),
@@ -63,6 +63,13 @@ EMAC, USB EHCI, HDMI/LCD display models and an audio model.
   power supply and UART console; U-Boot/DDR/clock/pinmux and a physical test
   image remain future work. The user required QEMU validation first.
 - The qemu_virt arm32/arm64 targets and all earlier CI smokes remain green.
+
+## Target update
+
+ADR-0063 later corrected the user target to Orange Pi Zero 3 / H618 (arm64,
+64-bit). This H3/Orange Pi PC QEMU target remains an arm32 board-like test and
+is not the current board target. QEMU arm64 virt is the pre-hardware path for
+the H618 work because QEMU 9.2.1 has no H618 model.
 
 ## Follow-up sequence
 

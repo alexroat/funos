@@ -83,7 +83,14 @@ ARM64_INITRD_ADDR = 0x41000000
 
 
 def qemu_command(
-    target, kernel, initrd=None, smp=1, visual=False, qmp_socket=None, gpu_only=False
+    target,
+    kernel,
+    initrd=None,
+    smp=1,
+    visual=False,
+    qmp_socket=None,
+    gpu_only=False,
+    block=None,
 ):
     info = TARGETS[target]
     extra = []
@@ -104,6 +111,23 @@ def qemu_command(
         extra += ["-device", gpu_device]
         if visual:
             extra += ["-device", keyboard_device]
+    if block:
+        if target == "arm64":
+            extra += [
+                "-drive",
+                "file={},if=none,format=raw,id=funosblk".format(block),
+                "-device",
+                "virtio-blk-device,drive=funosblk",
+            ]
+        elif target == "x86_64":
+            extra += [
+                "-drive",
+                "file={},if=none,format=raw,id=funosblk".format(block),
+                "-device",
+                "virtio-blk-pci,drive=funosblk",
+            ]
+        else:
+            raise ValueError("--block is supported for arm64 and x86_64 only")
     if qmp_socket:
         extra += ["-qmp", "unix:{},server=on,wait=off".format(qmp_socket)]
     if initrd:
@@ -439,6 +463,7 @@ def run_checked(
     expect_pixels=None,
     expect_screen=None,
     gpu_only=False,
+    block=None,
 ):
     if not os.path.exists(kernel):
         print("funos: kernel image not found: {}".format(kernel), file=sys.stderr)
@@ -460,7 +485,7 @@ def run_checked(
         qmp_socket = os.path.join(qmp_dir, "qmp.sock")
     try:
         command = qemu_command(
-            target, kernel, initrd, smp, visual, qmp_socket, gpu_only
+            target, kernel, initrd, smp, visual, qmp_socket, gpu_only, block
         )
     except ValueError as error:
         if qmp_dir:
@@ -659,6 +684,10 @@ def main():
         help="attach only a 640x480 virtio-gpu-device (arm64 M4a display tests)",
     )
     parser.add_argument(
+        "--block",
+        help="attach a raw virtio-blk disk image (arm64/x86_64)",
+    )
+    parser.add_argument(
         "--qmp-screendump",
         help="capture a QMP screendump to this path after markers succeed",
     )
@@ -729,6 +758,7 @@ def main():
             smp=args.smp,
             visual=args.visual,
             gpu_only=args.gpu_only,
+            block=args.block,
         )
         os.execvp(command[0], command)
 
@@ -810,6 +840,7 @@ def main():
         expect_pixels,
         expect_screen,
         args.gpu_only,
+        args.block,
     )
 
     if args.metrics_file:
@@ -827,6 +858,7 @@ def main():
                         smp=args.smp,
                         visual=args.visual,
                         gpu_only=args.gpu_only,
+                        block=args.block,
                     )
                 ),
             ),

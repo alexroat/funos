@@ -251,10 +251,14 @@ ownership to a separate device-manager service (ADR-0059), adds a terminal
 scrollback ring and QMP Shift input (ADR-0060), and ports native exec plus
 exec-smoke to x86_64 (ADR-0061). A general MSI/IOAPIC framework, a restartable
 manager, mouse/compositor/Unicode, and multiple terminals remain future work.
-Board bring-up has started with the arm32 Allwinner H3 / Orange Pi PC QEMU
-machine: `board-h3` selects the H3 UART0, GIC-400 and RAM layout and boots to a
-serial summary (ADR-0062). Storage/filesystem, display, input, network, audio,
-arm32 userland and physical board support remain next.
+The current board target is the Orange Pi Zero 3 / Allwinner H618 (arm64,
+64-bit), with QEMU arm64 `virt` as the pre-hardware validation path because
+QEMU has no H618 model (ADR-0063). M4b has started on arm64 virt: init discovers
+VirtIO id 2 and hands the Device capability to a separate block service, which
+initializes modern virtio, sets up its queue and reads the disk capacity
+(ADR-0064). Request/response I/O, filesystem/file API, network, audio, H618
+U-Boot/SPL/DTB and physical drivers remain. The arm32 H3/Orange Pi PC QEMU
+machine remains a completed board-like test (ADR-0062).
 
 ## Multicore model
 
@@ -575,4 +579,6 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0059: separate user-space device-manager service.
 - ADR-0060: terminal scrollback and QMP Shift chords.
 - ADR-0061: x86_64 native exec and exec-smoke.
-- ADR-0062: Allwinner H3 / Orange Pi PC QEMU board target (serial boot).
+- ADR-0062: Allwinner H3 / Orange Pi PC QEMU board target (serial boot; arm32 board-like test).
+- ADR-0063: Orange Pi Zero 3 H618 target and QEMU-first validation path.
+- ADR-0064: M4b.1 virtio-blk block-service probe.

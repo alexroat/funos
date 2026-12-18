@@ -14,10 +14,11 @@ completion to legacy PIC INTx (ADR-0058), splits the DeviceDirectory/claim
 manager into a separate service (ADR-0059), adds terminal scrollback/QMP Shift
 (ADR-0060), and adds x86_64 exec-smoke (ADR-0061). A general PCI/MSI/IOAPIC
 framework, a restartable device manager, and the broader driver/service work
-remain future milestones. Board bring-up has started: the arm32 Allwinner H3 /
-Orange Pi PC target boots QEMU `orangepi-pc` serial (ADR-0062), but H3
-SD/storage, display, USB/input, EMAC network, audio and physical-board drivers
-are not implemented yet.** The
+remain future milestones. The current target is Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64
+virt is the pre-hardware path. M4b has started with a virtio-blk block-service
+probe (ADR-0064); block request I/O, filesystem, network, audio and H618
+physical drivers are not implemented yet. The arm32 H3/Orange Pi PC QEMU
+machine remains a completed board-like test (ADR-0062).** The
 target model is ADR-0006. The APIs named below are planned interfaces, not
 current crate exports. Nothing here is copied from Linux; this is a mapping
 guide for clean-room ports from public specifications, permissively licensed
