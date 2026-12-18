@@ -56,6 +56,19 @@ passes; this does not by itself close the reopened M3.5 gate.
 - `THREADS` remains a global narrower lock; the process/capability/object lock
   split (M3.5i) and concurrent TLB hardening (M3.5j) remain.
 
+## M3.5i preparation: release-report primitives (complete 2026-12-18)
+
+- Added `ObjectTable::release_report` so only the final reference reports the
+  freed payload (kind/index) for deferred endpoint/notification/shared/process
+  cleanup.
+- Added `CapabilitySpace::revoke_report` and
+  `CapabilitySpace::release_all_report` for capability revocation and process
+  teardown.
+- Documented the target process/capability/object lock order and lifetime
+  protocol in `docs/m35i-process-lock-plan.md`.
+- Host tests: 99 (23 ABI + 76 kernel-core). `make ci`: exit 0 in 125 s, 0
+  warnings. The global `KERNEL` lock is still in use in this preparatory step.
+
 ## M3.5 reopened work (in progress, 2026-12-18)
 
 - **Scope (ADR-0042):** remove the temporary global `SCHEDULER` and `KERNEL`
@@ -64,7 +77,9 @@ passes; this does not by itself close the reopened M3.5 gate.
 - **M3.5h scheduler lock split (complete 2026-12-18):** `SCHEDULER` replaced by
   `THREADS` plus per-CPU `RUNQUEUES`; lock order `KERNEL -> THREADS ->
   RUNQUEUES[cpu]`; all SMP smokes still pass. See ADR-0043.
-- **Next increment:** M3.5i process/capability/object lock split.
+- **M3.5i process/capability/object lock split (in progress):** design and
+  release-report primitives complete; the process.rs split is next. See
+  `docs/m35i-process-lock-plan.md`.
 - M4a is blocked again until the reopened gate is green.
 
 ## M3.5 gate closure (historical; superseded by ADR-0042 on 2026-12-18)
@@ -917,7 +932,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 116 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 96 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 125 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 99 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1142,3 +1157,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5 gate review complete: all objective items evidenced on all four targets; final `make ci` passed in 27 s with 0 warnings and 95 host tests. **Gate GREEN; M4a may begin; M4a not started.** This closure was later reopened by ADR-0042.
 - 2026-12-18: M3.5 reopened by ADR-0042 for full lock split and multi-initiator TLB hardening.
 - 2026-12-18: M3.5h scheduler lock split: `THREADS` plus per-CPU `RUNQUEUES`, lock order `KERNEL -> THREADS -> RUNQUEUES[cpu]`. `make ci` passed in 116 s with 96 host tests.
+- 2026-12-18: M3.5i preparation: release-report primitives for object/capability teardown and documented process/capability/object lock design. `make ci` passed in 125 s with 99 host tests.

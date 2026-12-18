@@ -690,6 +690,17 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: `THREADS` remains a global narrower lock; `KERNEL` split (M3.5i) and
   concurrent TLB hardening (M3.5j) remain.
 
+## M3.5i preparation evidence (2026-12-18)
+
+- `ObjectTable::release_report`: final-reference payload report; host test
+  verifies first release reports nothing and final release reports kind/index.
+- `CapabilitySpace::revoke_report` and `release_all_report`: host tests verify
+  per-capability and bulk teardown reports.
+- Host tests: 99 (23 ABI + 76 kernel-core).
+- `make ci`: exit 0 in 125 s, 0 warnings.
+- Target process/capability/object lock design documented; global `KERNEL` lock
+  still present in this preparatory step.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

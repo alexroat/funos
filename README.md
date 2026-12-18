@@ -213,6 +213,8 @@ console is the way to observe a boot.
   ADR-0042** for the full lock split and multi-initiator TLB hardening.
 - M3.5h scheduler lock split: global `SCHEDULER` replaced by `THREADS` plus
   per-CPU `RUNQUEUES`, with lock order `KERNEL -> THREADS -> RUNQUEUES[cpu]`.
+- M3.5i in progress: process/capability/object lock design and release-report
+  primitives are in place; the `KERNEL` split is next.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault

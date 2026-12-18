@@ -8,7 +8,7 @@
 
 use funos_abi::{Badge, Error, Handle, Rights, SysResult};
 
-use crate::object::{ObjectId, ObjectKind, ObjectTable};
+use crate::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SlotState {
@@ -320,9 +320,54 @@ impl<const N: usize> CapabilitySpace<N> {
         objects: &mut ObjectTable<O>,
         handle: Handle,
     ) -> SysResult<()> {
+        self.revoke_report(objects, handle).map(|_| ())
+    }
+
+    /// Remove this capability and report the freed object payload if this
+    /// revocation released the final reference.
+    pub fn revoke_report<const O: usize>(
+        &mut self,
+        objects: &mut ObjectTable<O>,
+        handle: Handle,
+    ) -> SysResult<Option<ObjectInfo>> {
         let removed = self.table.revoke(handle)?;
         let id = ObjectId::from_raw(removed.object() as u32);
-        objects.release(id)
+        objects.release_report(id)
+    }
+
+    /// Release every capability for process teardown and report every object
+    /// that reached its final reference. `out` should have at least `N` entries
+    /// to capture every freed object.
+    pub fn release_all_report<const O: usize>(
+        &mut self,
+        objects: &mut ObjectTable<O>,
+        out: &mut [Option<ObjectInfo>],
+    ) -> usize {
+        let limit = if N > 0x8000 { 0x8000 } else { N };
+        let mut slot = 1usize;
+        let mut reported = 0usize;
+        while slot < limit {
+            let generation = match self.table.entries[slot].state {
+                SlotState::Used => self.table.entries[slot].generation,
+                _ => {
+                    slot += 1;
+                    continue;
+                }
+            };
+            if let Some(handle) = Handle::from_parts(slot as u16, generation) {
+                if let Ok(removed) = self.table.revoke(handle) {
+                    let id = ObjectId::from_raw(removed.object() as u32);
+                    if let Ok(Some(info)) = objects.release_report(id) {
+                        if reported < out.len() {
+                            out[reported] = Some(info);
+                            reported += 1;
+                        }
+                    }
+                }
+            }
+            slot += 1;
+        }
+        reported
     }
 }
 
@@ -335,7 +380,7 @@ impl<const N: usize> Default for CapabilitySpace<N> {
 #[cfg(test)]
 mod tests {
     use super::{CapabilitySpace, CapabilityTable, SlotState};
-    use crate::object::{ObjectKind, ObjectTable};
+    use crate::object::{ObjectId, ObjectKind, ObjectTable};
     use funos_abi::{Badge, Error, Handle, Rights};
 
     fn cap<const N: usize>(
@@ -346,6 +391,71 @@ mod tests {
         table
             .allocate(object, rights, Badge::new(7))
             .expect("capability allocation")
+    }
+
+    #[test]
+    fn revocation_reports_only_the_last_reference() {
+        let mut objects = ObjectTable::<4>::new();
+        let id = objects.create(ObjectKind::Endpoint, 3).unwrap();
+        let mut space = CapabilitySpace::<4>::new();
+        // First capability consumes the object's initial reference.
+        let first = space
+            .table
+            .allocate(id.raw() as usize, Rights::READ, Badge::NONE)
+            .unwrap();
+        objects.retain(id).unwrap();
+        let second = space
+            .table
+            .allocate(id.raw() as usize, Rights::READ, Badge::NONE)
+            .unwrap();
+        assert_eq!(space.revoke_report(&mut objects, first), Ok(None));
+        let info = space.revoke_report(&mut objects, second).unwrap().unwrap();
+        assert_eq!(info.kind(), ObjectKind::Endpoint);
+        assert_eq!(info.object(), 3);
+    }
+
+    #[test]
+    fn release_all_report_collects_objects_reaching_zero() {
+        let mut objects = ObjectTable::<8>::new();
+        let mut space = CapabilitySpace::<8>::new();
+        let endpoint = space
+            .create(
+                &mut objects,
+                ObjectKind::Endpoint,
+                1,
+                Rights::READ,
+                Badge::NONE,
+            )
+            .unwrap();
+        let _notification = space
+            .create(
+                &mut objects,
+                ObjectKind::Notification,
+                2,
+                Rights::READ,
+                Badge::NONE,
+            )
+            .unwrap();
+        let id = ObjectId::from_raw(
+            space
+                .lookup(endpoint, Rights::EMPTY)
+                .unwrap()
+                .object()
+                .raw(),
+        );
+        space
+            .install(&mut objects, id, Rights::READ, Badge::NONE)
+            .unwrap();
+        let mut reports = [None; 8];
+        let count = space.release_all_report(&mut objects, &mut reports);
+        assert_eq!(count, 2);
+        let mut saw_endpoint = false;
+        let mut saw_notification = false;
+        for report in reports.iter().flatten() {
+            saw_endpoint |= report.kind() == ObjectKind::Endpoint && report.object() == 1;
+            saw_notification |= report.kind() == ObjectKind::Notification && report.object() == 2;
+        }
+        assert!(saw_endpoint && saw_notification);
     }
 
     #[test]

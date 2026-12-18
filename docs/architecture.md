@@ -224,9 +224,10 @@ enables blocking waits on all four targets and gives arm32 a full SVC trap
 frame for cross-core wakeups. M3.5f2f adds a repeated cross-core IRQ/TLB
 stress with target AP workers under timer and reschedule-IPI load. **M3.5 was reopened by ADR-0042** to complete the full lock split and
 multi-initiator TLB hardening. M3.5h has split the global scheduler lock into
-`THREADS` plus per-CPU run queues (ADR-0043); the process/object lock split and
-concurrent TLB hardening remain. M4a is blocked until the reopened gate is
-green.
+`THREADS` plus per-CPU run queues (ADR-0043); M3.5i has documented the
+process/capability/object lock design and added the release-report primitives.
+The process/object lock split itself and concurrent TLB hardening remain. M4a is
+blocked until the reopened gate is green.
 
 ## Multicore model
 

@@ -233,10 +233,22 @@ impl<const N: usize> ObjectTable<N> {
     /// Drop a reference. The slot is reclaimed (and its generation advanced)
     /// when the last reference is released.
     pub fn release(&mut self, id: ObjectId) -> SysResult<()> {
+        self.release_report(id).map(|_| ())
+    }
+
+    /// Drop a reference and report the object payload only for the release that
+    /// frees the slot. Callers use the report to tear down endpoint,
+    /// notification, shared-memory, or process resources after the object is
+    /// no longer reachable.
+    pub fn release_report(&mut self, id: ObjectId) -> SysResult<Option<ObjectInfo>> {
         let entry = self.entry_mut(id)?;
         if !entry.refs.release() {
-            return Ok(());
+            return Ok(None);
         }
+        let info = ObjectInfo {
+            kind: entry.kind.ok_or(Error::Internal)?,
+            object: entry.object,
+        };
         entry.kind = None;
         entry.object = 0;
         match entry.generation.checked_add(1) {
@@ -249,7 +261,7 @@ impl<const N: usize> ObjectTable<N> {
                 entry.state = SlotState::Retired;
             }
         }
-        Ok(())
+        Ok(Some(info))
     }
 
     pub fn references(&self, id: ObjectId) -> SysResult<usize> {
@@ -414,6 +426,18 @@ mod tests {
         let second = table.create(ObjectKind::Thread, 2).unwrap();
         assert_eq!(second.slot(), 2);
         assert_eq!(table.create(ObjectKind::Thread, 3), Err(Error::NoSlots));
+    }
+
+    #[test]
+    fn release_report_only_reports_last_reference() {
+        let mut table = ObjectTable::<4>::new();
+        let id = table.create(ObjectKind::Endpoint, 7).unwrap();
+        table.retain(id).unwrap();
+        assert_eq!(table.release_report(id), Ok(None));
+        let info = table.release_report(id).unwrap().unwrap();
+        assert_eq!(info.kind(), ObjectKind::Endpoint);
+        assert_eq!(info.object(), 7);
+        assert_eq!(table.release_report(id), Err(Error::StaleHandle));
     }
 
     #[test]
