@@ -645,3 +645,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0080: POSIX personality/VFS service and mediated C file I/O.
 - ADR-0081: per-process cwd/chdir and directory operations in the POSIX VFS.
 - ADR-0082: minimal C POSIX shell, builtins and directory listing.
+- ADR-0083: `spawn_caps`, fifth bootstrap capability and C argv.

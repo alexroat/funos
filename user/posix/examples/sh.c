@@ -35,6 +35,20 @@ static void command_error(const char *command) {
     print_text(": failed\n");
 }
 
+static int append_argument(char *buffer, size_t *length, size_t capacity,
+                           const char *token, size_t token_length) {
+    if (*length + token_length + 1 > capacity) {
+        return 0;
+    }
+    for (size_t i = 0; i < token_length; i++) {
+        buffer[*length + i] = token[i];
+    }
+    *length += token_length;
+    buffer[*length] = 0;
+    (*length)++;
+    return 1;
+}
+
 static int run_builtin(const char *name, const char *arguments) {
     if (strcmp(name, "echo") == 0) {
         print_text(arguments);
@@ -121,18 +135,69 @@ static int run_builtin(const char *name, const char *arguments) {
         return 0;
     }
     if (strcmp(name, "run") == 0) {
-        if (arguments[0] == 0 || strlen(arguments) > 16) {
+        char *image = (char *)arguments;
+        while (*image == ' ') {
+            image++;
+        }
+        if (*image == 0) {
             command_error("run");
             return 1;
         }
-        long handle = funos_spawn(arguments, FUNOS_CAP_OUTPUT, FUNOS_CAP_INPUT,
-                                  FUNOS_CAP_POSIX_REQUEST, FUNOS_CAP_POSIX_REPLY);
+        char *rest = image;
+        while (*rest != 0 && *rest != ' ') {
+            rest++;
+        }
+        if (*rest == ' ') {
+            *rest = 0;
+            rest++;
+        }
+        if (strlen(image) > 16) {
+            command_error("run");
+            return 1;
+        }
+        char argv_stream[256];
+        size_t argv_length = 0;
+        int ok = append_argument(argv_stream, &argv_length, sizeof(argv_stream),
+                                 image, strlen(image));
+        while (ok) {
+            while (*rest == ' ') {
+                rest++;
+            }
+            if (*rest == 0) {
+                break;
+            }
+            char *token = rest;
+            while (*rest != 0 && *rest != ' ') {
+                rest++;
+            }
+            ok = append_argument(argv_stream, &argv_length, sizeof(argv_stream),
+                                 token, (size_t)(rest - token));
+        }
+        if (!ok) {
+            command_error("run");
+            return 1;
+        }
+        long argv_handle = funos_setup_argv(argv_stream, (unsigned long)argv_length);
+        if (argv_handle < 0) {
+            command_error("run");
+            return 1;
+        }
+        unsigned long caps[5] = {
+            FUNOS_CAP_OUTPUT,
+            FUNOS_CAP_INPUT,
+            FUNOS_CAP_POSIX_REQUEST,
+            FUNOS_CAP_POSIX_REPLY,
+            (unsigned long)argv_handle,
+        };
+        long handle = funos_spawn_caps(image, caps, 5);
         if (handle < 0) {
+            funos_release(argv_handle);
             command_error("run");
             return 1;
         }
         long status = funos_wait(handle);
         funos_release(handle);
+        funos_release(argv_handle);
         print_text("funos-sh: exit ");
         print_decimal(status);
         print_text("\n");

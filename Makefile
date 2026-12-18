@@ -102,6 +102,7 @@ POSIX_CFILE_ELF := out/arm64/cfiletest.elf
 POSIX_STDIN_ELF := out/arm64/stdintest.elf
 POSIX_DIR_ELF := out/arm64/dirtest.elf
 POSIX_SHELL_ELF := out/arm64/sh.elf
+POSIX_ECHOARGS_ELF := out/arm64/echoargs.elf
 POSIX_SERVICE_IMAGE_ARM64 := out/arm64/posix.elf
 
 INIT_IMAGE_X86_64 := out/x86_64/init.elf
@@ -1187,19 +1188,23 @@ m4b-block-smoke-arm64: init-smoke-build-arm64 $(BLOCK_DISK_ARM64)
 	        --expect "funos-block: ready"
 	@$(PYTHON) -c 'off=2047*512; d=open("$(ROOT)/out/arm64/block.img","rb").read(off+16); exp=bytes(((i & 0xff) ^ 0x5a) for i in range(16)); assert d[off:off+16] == exp, d[off:off+16].hex(); print("funos-block: host image verify ok")'
 
-$(POSIX_SHELL_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/funos.h user/posix/include/string.h user/posix/examples/sh.c targets/arm64-user.ld
+$(POSIX_ECHOARGS_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/string.h user/posix/examples/echoargs.c targets/arm64-user-c.ld
+	@mkdir -p out/arm64
+	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/echoargs.c
+
+$(POSIX_SHELL_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/funos.h user/posix/include/string.h user/posix/examples/sh.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
 	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/sh.c
 
-$(POSIX_DIR_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/sys/stat.h user/posix/examples/dir.c targets/arm64-user.ld
+$(POSIX_DIR_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/sys/stat.h user/posix/examples/dir.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
 	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/dir.c
 
-$(POSIX_STDIN_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/stdin.c targets/arm64-user.ld
+$(POSIX_STDIN_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/stdin.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
 	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/stdin.c
 
-$(POSIX_CFILE_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/examples/file.c targets/arm64-user.ld
+$(POSIX_CFILE_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/examples/file.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
 	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/file.c
 
@@ -1215,11 +1220,11 @@ $(POSIX_SERVICE_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-us
 	        --target-dir $(ROOT)/target/build/user-posix-arm64; \
 	    cp $(ROOT)/target/build/user-posix-arm64/arm64-funos/release/funos-posix-service $(ROOT)/out/arm64/posix.elf
 
-$(POSIX_HELLO_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/hello.c targets/arm64-user.ld
+$(POSIX_HELLO_ELF): tools/funos-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/hello.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
 	@FUNOS_LD=$(RUST_LD) $(ROOT)/tools/funos-cc -o $@ user/posix/examples/hello.c
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_ECHOARGS_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
@@ -1231,7 +1236,7 @@ $(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_
 	        input=$(ROOT)/out/arm64/input.elf terminal=$(ROOT)/out/arm64/terminal.elf \
 	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf \
 	        stdintest=$(ROOT)/out/arm64/stdintest.elf dirtest=$(ROOT)/out/arm64/dirtest.elf \
-	        sh=$(ROOT)/out/arm64/sh.elf posix=$(ROOT)/out/arm64/posix.elf
+	        sh=$(ROOT)/out/arm64/sh.elf echoargs=$(ROOT)/out/arm64/echoargs.elf posix=$(ROOT)/out/arm64/posix.elf
 
 $(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(DESKTOP_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd-desktop.img \
@@ -1508,7 +1513,7 @@ posix-shell-smoke-arm64: init-smoke-build-arm64 $(POSIX_SHELL_ELF)
 	        --timeout 25 --script tools/posix-shell-smoke.json \
 	        --expect "funos-posix: ready" --expect "funos-shell: ready" \
 	        --expect "funos-sh: ready" --expect "funos-hello: hello from C" \
-	        --expect "exit 0"
+	        --expect "funos-args: 3 echoargs one two" --expect "exit 0"
 
 exec-smoke-x86_64: init-smoke-build-x86_64
 	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \

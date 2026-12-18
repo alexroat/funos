@@ -67,6 +67,10 @@ pub const BOOTSTRAP_CAP0: u32 = 0x8001;
 pub const BOOTSTRAP_CAP1: u32 = 0x8002;
 pub const BOOTSTRAP_CAP2: u32 = 0x8003;
 pub const BOOTSTRAP_CAP3: u32 = 0x8004;
+pub const BOOTSTRAP_CAP4: u32 = 0x8005;
+pub const BOOTSTRAP_CAP5: u32 = 0x8006;
+pub const BOOTSTRAP_CAP6: u32 = 0x8007;
+pub const BOOTSTRAP_CAP7: u32 = 0x8008;
 
 /// Capability rights. Objects validate which rights are meaningful for their
 /// type; the capability table only enforces monotonic derivation (a copy may

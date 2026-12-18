@@ -8,5 +8,6 @@
   {"expect": "/box\nfunos-sh> ", "send": "cd ..\r"},
   {"expect": "funos-sh> ", "send": "rmdir box\r"},
   {"expect": "funos-sh> ", "send": "run hello\r"},
-  {"expect": "funos-hello: hello from C", "send": "exit\r"}
+  {"expect": "funos-hello: hello from C", "send": "run echoargs one two\r"},
+  {"expect": "funos-args: 3 echoargs one two", "send": "exit\r"}
 ]

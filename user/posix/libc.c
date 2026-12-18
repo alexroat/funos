@@ -40,6 +40,9 @@ struct message {
 #define MSG_POSIX_RMDIR 65
 #define MSG_POSIX_LIST 66
 #define MSG_POSIX_NAME 67
+#define MSG_ARGV_CHUNK 70
+#define MSG_ARGV_END 71
+#define CAP_ARGV 0x8005u
 #define CAP_OUTPUT 0x8001u
 #define CAP_INPUT 0x8002u
 #define CAP_POSIX_REQUEST 0x8003u
@@ -425,6 +428,127 @@ long funos_release(long handle) {
     return syscall3(0x12, (unsigned long)handle, 0, 0);
 }
 
+static unsigned char argument_storage[384];
+static char *argument_pointers[32];
+static int argument_count;
+
+static long recv_once(unsigned long handle, struct message *msg, long block) {
+    return syscall3(0x14, handle, (unsigned long)msg, (unsigned long)block);
+}
+
+static void read_arguments(void) {
+    size_t length = 0;
+    int started = 0;
+    for (;;) {
+        struct message reply;
+        long result = recv_once(CAP_ARGV, &reply, started ? 1 : 0);
+        if (result == -8) {
+            if (!started) {
+                return;
+            }
+            continue;
+        }
+        if (result < 0) {
+            return;
+        }
+        if (reply.tag == MSG_ARGV_CHUNK) {
+            started = 1;
+            size_t count = reply.words[0];
+            if (count > 52 || length + count > sizeof(argument_storage)) {
+                return;
+            }
+            for (size_t i = 0; i < count; i++) {
+                argument_storage[length + i] =
+                    (unsigned char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
+            }
+            length += count;
+        } else if (reply.tag == MSG_ARGV_END) {
+            break;
+        } else {
+            return;
+        }
+    }
+    size_t position = 0;
+    while (position < length && argument_count < 32) {
+        argument_pointers[argument_count++] = (char *)&argument_storage[position];
+        while (position < length && argument_storage[position] != 0) {
+            position++;
+        }
+        if (position < length) {
+            position++;
+        }
+    }
+}
+
+long funos_spawn_caps(const char *name, const unsigned long *caps, unsigned long count) {
+    if (name == 0 || caps == 0 || count == 0 || count > 8) {
+        return -1;
+    }
+    size_t length = string_length(name);
+    if (length == 0 || length > 16) {
+        return -1;
+    }
+    unsigned int handles[8];
+    for (unsigned long i = 0; i < count; i++) {
+        handles[i] = (unsigned int)caps[i];
+    }
+    return syscall6(0x29, (unsigned long)name, length,
+                    (unsigned long)handles, count, 0, 0);
+}
+
+long funos_setup_argv(const char *stream, unsigned long length) {
+    if (stream == 0 || length == 0 || length > 7 * 52) {
+        return -1;
+    }
+    long endpoint = syscall3(0x10, 0, 0, 0);
+    if (endpoint < 0) {
+        return endpoint;
+    }
+    size_t offset = 0;
+    while (offset < length) {
+        size_t chunk = length - offset;
+        if (chunk > 52) {
+            chunk = 52;
+        }
+        struct message request;
+        request.tag = MSG_ARGV_CHUNK;
+        request.len = 1 + (unsigned int)((chunk + 3) / 4);
+        for (unsigned int i = 0; i < 14; i++) {
+            request.words[i] = 0;
+        }
+        request.words[0] = (unsigned int)chunk;
+        for (size_t i = 0; i < chunk; i++) {
+            request.words[1 + i / 4] |=
+                ((unsigned int)(unsigned char)stream[offset + i]) << ((i % 4) * 8);
+        }
+        long result;
+        do {
+            result = syscall3(0x13, (unsigned long)endpoint,
+                              (unsigned long)&request, 1);
+        } while (result == -8);
+        if (result < 0) {
+            funos_release(endpoint);
+            return result;
+        }
+        offset += chunk;
+    }
+    struct message end;
+    end.tag = MSG_ARGV_END;
+    end.len = 0;
+    for (unsigned int i = 0; i < 14; i++) {
+        end.words[i] = 0;
+    }
+    long result;
+    do {
+        result = syscall3(0x13, (unsigned long)endpoint, (unsigned long)&end, 1);
+    } while (result == -8);
+    if (result < 0) {
+        funos_release(endpoint);
+        return result;
+    }
+    return endpoint;
+}
+
 #define MAX_DIRS 2
 #define MAX_DIR_ENTRIES 32
 #define MAX_DIR_NAME 16
@@ -541,9 +665,10 @@ void _exit(int status) {
     }
 }
 
-int main(void);
+int main(int argc, char **argv);
 
 __attribute__((noreturn, section(".text._start"))) void _start(void) {
-    int code = main();
+    read_arguments();
+    int code = main(argument_count, argument_pointers);
     _exit(code);
 }

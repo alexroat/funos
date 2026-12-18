@@ -90,5 +90,5 @@ done
 
 OUTDIR=$(dirname -- "$OUTPUT")
 mkdir -p "$OUTDIR"
-"$LINKER" -flavor gnu -T "$ROOT/targets/arm64-user.ld" -o "$OUTPUT" $OBJECTS
+"$LINKER" -flavor gnu --strip-all -T "$ROOT/targets/arm64-user-c.ld" -o "$OUTPUT" $OBJECTS
 echo "funos-cc: $OUTPUT"

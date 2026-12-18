@@ -30,7 +30,7 @@ use funos_abi::{
 };
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 use funos_abi::{USER_DMA_BASE_64, USER_SURFACE_BASE_64};
-use funos_kernel_core::cap::CapabilitySpace;
+use funos_kernel_core::cap::{CapRef, CapabilitySpace};
 use funos_kernel_core::ipc::{CapTransfer, Endpoint, Notification, ReceivedMessage, SharedMemory};
 use funos_kernel_core::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
 use funos_kernel_core::process::ProcessState;
@@ -1047,7 +1047,7 @@ pub fn attach_process_object(parent: usize, child: usize) -> SysResult<Handle> {
 fn install_initial_caps(
     parent: usize,
     child: usize,
-    handles: [Option<Handle>; 4],
+    handles: [Option<Handle>; 8],
 ) -> SysResult<()> {
     if handles.iter().all(|handle| handle.is_none()) {
         return Ok(());
@@ -1055,81 +1055,74 @@ fn install_initial_caps(
     if handles[0].is_none() {
         return Err(Error::InvalidArgument);
     }
-    let first_handle = handles[0].ok_or(Error::InvalidArgument)?;
-    let second_handle = handles[1];
-    let third_handle = handles[2];
-    let fourth_handle = handles[3];
-    let (first, second, third, fourth) = {
+    let mut retained: [Option<CapRef>; 8] = [None; 8];
+    {
         let caps_lock = CAPS.get(parent).ok_or(Error::NotFound)?;
         let caps = caps_lock.lock();
         let mut objects = OBJECTS.lock();
         let state = objects.as_mut().ok_or(Error::Internal)?;
-        let first = caps.lookup(first_handle, Rights::DUPLICATE)?;
-        let second = match second_handle {
-            Some(handle) => Some(caps.lookup(handle, Rights::DUPLICATE)?),
-            None => None,
-        };
-        let third = match third_handle {
-            Some(handle) => Some(caps.lookup(handle, Rights::DUPLICATE)?),
-            None => None,
-        };
-        let fourth = match fourth_handle {
-            Some(handle) => Some(caps.lookup(handle, Rights::DUPLICATE)?),
-            None => None,
-        };
-        state.objects.retain(first.object())?;
-        if let Some(capability) = second {
-            if let Err(error) = state.objects.retain(capability.object()) {
-                let _ = state.objects.release(first.object());
-                return Err(error);
-            }
-        }
-        if let Some(capability) = third {
-            if let Err(error) = state.objects.retain(capability.object()) {
-                let _ = state.objects.release(first.object());
-                if let Some(second) = second {
-                    let _ = state.objects.release(second.object());
+        let mut index = 0usize;
+        while index < handles.len() {
+            if let Some(handle) = handles[index] {
+                match caps.lookup(handle, Rights::DUPLICATE) {
+                    Ok(capability) => match state.objects.retain(capability.object()) {
+                        Ok(()) => retained[index] = Some(capability),
+                        Err(error) => {
+                            let mut release = 0usize;
+                            while release < retained.len() {
+                                if let Some(capability) = retained[release] {
+                                    let _ = state.objects.release(capability.object());
+                                }
+                                release += 1;
+                            }
+                            return Err(error);
+                        }
+                    },
+                    Err(error) => {
+                        let mut release = 0usize;
+                        while release < retained.len() {
+                            if let Some(capability) = retained[release] {
+                                let _ = state.objects.release(capability.object());
+                            }
+                            release += 1;
+                        }
+                        return Err(error);
+                    }
                 }
-                return Err(error);
             }
+            index += 1;
         }
-        if let Some(capability) = fourth {
-            if let Err(error) = state.objects.retain(capability.object()) {
-                let _ = state.objects.release(first.object());
-                if let Some(second) = second {
-                    let _ = state.objects.release(second.object());
-                }
-                if let Some(third) = third {
-                    let _ = state.objects.release(third.object());
-                }
-                return Err(error);
-            }
-        }
-        (first, second, third, fourth)
-    };
+    }
     let caps_lock = CAPS.get(child).ok_or(Error::NotFound)?;
     let mut caps = caps_lock.lock();
     let mut objects = OBJECTS.lock();
     let state = objects.as_mut().ok_or(Error::Internal)?;
     let mut result = Ok(());
-    let capabilities = [Some(first), second, third, fourth];
-    for capability in capabilities.iter().flatten() {
-        let rights = capability
-            .rights()
-            .without(Rights::MANAGE)
-            .without(Rights::TRANSFER);
-        if let Err(error) = caps.install(
-            &mut state.objects,
-            capability.object(),
-            rights,
-            capability.badge(),
-        ) {
-            result = Err(error);
-            break;
+    let mut index = 0usize;
+    while index < retained.len() {
+        if let Some(capability) = retained[index] {
+            let rights = capability
+                .rights()
+                .without(Rights::MANAGE)
+                .without(Rights::TRANSFER);
+            if let Err(error) = caps.install(
+                &mut state.objects,
+                capability.object(),
+                rights,
+                capability.badge(),
+            ) {
+                result = Err(error);
+                break;
+            }
         }
+        index += 1;
     }
-    for capability in capabilities.iter().flatten() {
-        let _ = state.objects.release_report(capability.object());
+    index = 0usize;
+    while index < retained.len() {
+        if let Some(capability) = retained[index] {
+            let _ = state.objects.release_report(capability.object());
+        }
+        index += 1;
     }
     result
 }
@@ -1676,6 +1669,18 @@ pub fn spawn_child(
     cap2: Option<Handle>,
     cap3: Option<Handle>,
 ) -> SysResult<Handle> {
+    spawn_child_caps(
+        parent,
+        name,
+        [cap0, cap1, cap2, cap3, None, None, None, None],
+    )
+}
+
+pub fn spawn_child_caps(
+    parent: usize,
+    name: &[u8],
+    handles: [Option<Handle>; 8],
+) -> SysResult<Handle> {
     let (address_space, entry) = load_named_image(name)?;
     let child = match create_process() {
         Some(child) => child,
@@ -1684,7 +1689,7 @@ pub fn spawn_child(
             return Err(Error::OutOfMemory);
         }
     };
-    if let Err(error) = install_initial_caps(parent, child, [cap0, cap1, cap2, cap3]) {
+    if let Err(error) = install_initial_caps(parent, child, handles) {
         destroy_process(child);
         crate::arch::destroy_user_address_space(address_space);
         return Err(error);

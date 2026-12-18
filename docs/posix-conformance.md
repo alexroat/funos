@@ -28,7 +28,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | Native process create/wait | I | Kernel `spawn`/`wait`; native shell `run` (ADR-0020). |
-| C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_wait`/`funos_release` (non-POSIX names); no argv, one active POSIX state (ADR-0082). |
+| C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_spawn_caps`/`funos_wait`/`funos_release` (non-POSIX names); argv via fifth cap for C-shell launches, no fork, one shared POSIX state (ADR-0082, ADR-0083). |
 | fork | N | No kernel address-space clone or POSIX fork. |
 | exec from POSIX/C | N | Native shell has `exec`; C image layout/argv/process server not available. |
 | exit/_exit | P | C `_exit` native syscall; no atexit/exit status conventions beyond kernel code. |
@@ -43,7 +43,7 @@ bring-up bridge with listed limits; **N** not implemented.
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| C compiler wrapper | P | `tools/funos-cc` (clang + rust-lld + user linker script), static arm64 (ADR-0078). |
+| C compiler wrapper | P | `tools/funos-cc` (clang + rust-lld + compact C linker script, `--strip-all`), static arm64 (ADR-0078, ADR-0083). |
 | crt0/startup | P | `_start` → `main` → `_exit`; no argv/env, no constructors, no TLS. |
 | libc I/O | P | console read/write, file open/read/write/close, chdir/getcwd, mkdir/unlink/rmdir, string functions; no stdio/printf, malloc, errno, locale. |
 | Directories | P | `opendir/readdir/closedir`; no `struct stat`, no seek/tell on directories. |
@@ -55,8 +55,8 @@ bring-up bridge with listed limits; **N** not implemented.
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| POSIX shell | P | Minimal C shell (`run sh`) with builtins echo/pwd/cd/ls/cat/mkdir/rmdir/rm/run/exit; no pipes, redirection, scripts, environment, argv for external images, job control (ADR-0082). |
-| Base utilities | P | Built-in implementations only; no standalone utilities. |
+| POSIX shell | P | Minimal C shell (`run sh`) with builtins echo/pwd/cd/ls/cat/mkdir/rmdir/rm/run/exit; `run <image> [args...]` passes argv to C images; no pipes, redirection, scripts, environment, job control (ADR-0082, ADR-0083). |
+| Base utilities | P | Built-in implementations plus the `echoargs` C demonstration; no general standalone utilities. |
 | Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
 | Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. |
 | Source-level compatibility | P | Applications must be compiled with `funos-cc` and adapted; no Linux binary/syscall ABI. |
@@ -67,8 +67,8 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-file-smoke`: C `open/read/write/close` of `cfile`, persisted in host image.
 - `posix-stdin-smoke`: C `read(0)` from console.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
-- `posix-shell-smoke`: C shell builtins, `opendir/readdir`, `run hello`, wait/release.
-- Full CI: **72.80 s incremental, 149 smoke OK, 0 warnings, 105 host tests**.
+- `posix-shell-smoke`: C shell builtins, `opendir/readdir`, `run hello`, `run echoargs one two` argv, wait/release.
+- Full rebuild after kernel ABI change: **209.48 s**; incremental follow-up: **72.92 s**, 149 smoke OK, 0 warnings, 105 host tests.
 
 The matrix will be revised before any declared conformance subset; entries are
 kept honest and may be downgraded when a limit is discovered.

@@ -18,7 +18,7 @@ use funos_abi::{
     SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_RECV_CAP,
     SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE,
     SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE,
-    SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_WAIT,
+    SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -173,6 +173,48 @@ fn spawn(process: usize, args: [usize; 6]) -> isize {
         cap1,
         cap2,
         cap3,
+    ))
+}
+
+fn spawn_caps(process: usize, args: [usize; 6]) -> isize {
+    let pointer = args[0] as u64;
+    let length = args[1];
+    if length == 0 || length > 16 {
+        return Error::InvalidArgument.as_wire();
+    }
+    let mut name = [0u8; 16];
+    if !crate::arch::copy_from_user_current(pointer, &mut name[..length]) {
+        return Error::InvalidAddress.as_wire();
+    }
+    let count = args[3];
+    if count == 0 || count > 8 {
+        return Error::InvalidArgument.as_wire();
+    }
+    let mut raw = [0u8; 32];
+    if !crate::arch::copy_from_user_current(args[2] as u64, &mut raw[..count * 4]) {
+        return Error::InvalidAddress.as_wire();
+    }
+    let mut handles = [None; 8];
+    let mut index = 0usize;
+    while index < count {
+        let value = (raw[index * 4] as u32)
+            | ((raw[index * 4 + 1] as u32) << 8)
+            | ((raw[index * 4 + 2] as u32) << 16)
+            | ((raw[index * 4 + 3] as u32) << 24);
+        handles[index] = if value == 0 {
+            None
+        } else {
+            Some(Handle::from_raw(value))
+        };
+        index += 1;
+    }
+    if handles[0].is_none() {
+        return Error::InvalidArgument.as_wire();
+    }
+    handle_result(crate::process::spawn_child_caps(
+        process,
+        &name[..length],
+        handles,
     ))
 }
 
@@ -351,6 +393,7 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         }
         SYSCALL_NOTIFICATION_WAIT => Some(notification_wait(process, args)),
         SYSCALL_SPAWN => Some(spawn(process, args)),
+        SYSCALL_SPAWN_CAPS => Some(spawn_caps(process, args)),
         SYSCALL_WAIT => Some(wait(process, args)),
         SYSCALL_CONSOLE_READ => Some(console_read()),
         SYSCALL_EXEC => Some(Error::NotSupported.as_wire()),
@@ -385,6 +428,7 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_NOTIFICATION_SIGNAL
         | SYSCALL_NOTIFICATION_WAIT
         | SYSCALL_SPAWN
+        | SYSCALL_SPAWN_CAPS
         | SYSCALL_WAIT
         | SYSCALL_CONSOLE_READ
         | SYSCALL_EXEC

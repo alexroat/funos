@@ -51,10 +51,13 @@ open/read/write/close descriptor table (ADR-0077), a first C toolchain
 goes through the POSIX personality/VFS service (ADR-0080), C `read(0)` is
 available, and cwd/chdir plus mkdir/unlink/rmdir are available for the active
 C child (ADR-0081). A minimal C shell with builtins (`echo`, `pwd`, `cd`, `ls`, `cat`, `mkdir`,
-`rmdir`, `rm`, `run`, `exit`) and `opendir/readdir` is available; standalone
-utilities, argv, pipes/redirection/scripts, multi-process fd/cwd/stdio
-ownership, fork/exec/wait/signals, stat/fstat, permissions, the wider libc and
-the declared conformance subset remain to be built. The working status matrix is
+`rmdir`, `rm`, `run`, `exit`) and `opendir/readdir` is available. A fifth
+bootstrap capability now carries argv for C images launched by the C shell
+(`run <image> [args...]`), with `main(argc, argv)` and an `echoargs` example
+(ADR-0083). Standalone utilities beyond that, pipes/redirection/scripts,
+multi-process fd/cwd/stdio ownership, fork/exec/wait/signals, stat/fstat,
+permissions, the wider libc and the declared conformance subset remain to be
+built. The working status matrix is
 [docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
 claimed.
 

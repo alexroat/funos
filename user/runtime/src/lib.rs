@@ -14,6 +14,7 @@ pub const SYSCALL_CAP_REVOKE: u64 = 0x12;
 pub const SYSCALL_ENDPOINT_SEND: u64 = 0x13;
 pub const SYSCALL_ENDPOINT_RECV: u64 = 0x14;
 pub const SYSCALL_SPAWN: u64 = 0x15;
+pub const SYSCALL_SPAWN_CAPS: u64 = 0x29;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
@@ -65,6 +66,10 @@ pub const BOOTSTRAP_CAP0: u32 = 0x8001;
 pub const BOOTSTRAP_CAP1: u32 = 0x8002;
 pub const BOOTSTRAP_CAP2: u32 = 0x8003;
 pub const BOOTSTRAP_CAP3: u32 = 0x8004;
+pub const BOOTSTRAP_CAP4: u32 = 0x8005;
+pub const BOOTSTRAP_CAP5: u32 = 0x8006;
+pub const BOOTSTRAP_CAP6: u32 = 0x8007;
+pub const BOOTSTRAP_CAP7: u32 = 0x8008;
 
 pub const SHARED_TEST_MAGIC: u64 = 0x5348_4d31;
 
@@ -740,6 +745,30 @@ pub fn spawn(name: &[u8], cap0: u32, cap1: u32, cap2: u32, cap3: u32) -> SysResu
             cap1 as u64,
             cap2 as u64,
             cap3 as u64,
+        )
+    };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn spawn_caps(name: &[u8], caps: &[u32]) -> SysResult<u32> {
+    if name.is_empty() || name.len() > 16 || caps.is_empty() || caps.len() > 8 {
+        return Err(ERROR_INVALID_ARGUMENT);
+    }
+    let mut handles = [0u32; 8];
+    let mut index = 0usize;
+    while index < caps.len() {
+        handles[index] = caps[index];
+        index += 1;
+    }
+    let value = unsafe {
+        syscall6(
+            SYSCALL_SPAWN_CAPS,
+            name.as_ptr() as u64,
+            name.len() as u64,
+            handles.as_ptr() as u64,
+            caps.len() as u64,
+            0,
+            0,
         )
     };
     decode(value).map(|value| value as u32)
