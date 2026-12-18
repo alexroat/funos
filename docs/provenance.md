@@ -99,8 +99,21 @@ multiplier of 4, and that the separate BAR1 is MSI-X. QEMU/SeaBIOS assigns the
 BARs; the kernel reads them rather than assigning them. No QEMU, SeaBIOS,
 Linux, or other device-model code is copied. The x86_64 QMP visual test uses
 `-vga none` so the virtio-gpu scanout is the QMP screendump console. The
-x86_64 completion path is a funos polling transport; no MSI-X/IOAPIC code is
-imported.
+x86_64 completion path is a funos PCI INTx transport through the legacy 8259
+PIC, with shared-line spurious-wake handling; no MSI-X or IOAPIC code is
+imported. The PIC remap/EOI/unmask helpers are written from the Intel 8259A
+programming interface, and the PCI Interrupt Line/Command semantics are from
+the PCI Local Bus specification. QMP Shift chords are test-runner code using
+QEMU's `send-key` qcode/chord interface; no host code is imported.
+
+The device-manager request/reply protocol (DeviceDirectory transfer, count
+message, per-device Device capability transfer) is project code built on the
+existing funos endpoint capability syscalls. The terminal scrollback ring and
+PageUp/PageDown view logic are project code; the eight-screen ring is stored in
+BSS because the user stack is one 4 KiB page. The x86_64 exec path is a port of
+the existing funos arm64 SYSCALL_EXEC semantics onto the x86_64 interrupt-frame
+and address-space APIs; no external loader or libc is used. Mouse/compositor,
+Unicode, MSI/IOAPIC, and a restartable device manager remain future work.
 
 ## Build-time tools (not vendored)
 

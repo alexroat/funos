@@ -885,7 +885,7 @@ Observed markers (QEMU/TCG, one vCPU):
   no multi-screen scrollback navigation, mouse, resize, compositor, or Unicode;
   QMP `keys` does not synthesize Shift/uppercase. See ADR-0055.
 
-## M4a.7 x86_64 visual-stack evidence (2026-12-18)
+## M4a.7 x86_64 visual-stack evidence (historical, 2026-12-18; polling superseded below)
 
 - `make ci`: exit 0 in 56 s (incremental final run), 0 warnings, 105 host tests
   (26 ABI + 79 kernel-core), all four kernel builds, 133 `funos-smoke: OK`
@@ -910,6 +910,32 @@ Observed markers (QEMU/TCG, one vCPU):
   ASCII, no mouse/resize/compositor, no multi-screen scrollback, init remains
   the device manager, x86_64 exec-smoke absent; some SMP/AP smokes arm64-only.
   M4a is accepted by ADR-0057. See ADR-0056.
+
+## M4a post-acceptance remediation evidence (2026-12-18)
+
+- `make ci`: exit 0 in 178 s (full rebuild after the kernel import change),
+  0 warnings, 105 host tests (26 ABI + 79 kernel-core), four kernel builds,
+  136 `funos-smoke: OK` results.
+- x86_64 virtio-pci normal completion uses PCI INTx via the 8259 PIC, not
+  polling. x86_64 display/input report `irq ok`; init reports
+  `funos-init: device irq path ok`. QMP display (4-pixel), input, terminal
+  (Shifted transcript + 640x480 screendump), and scrollback targets pass. The
+  GPU/input INTx line is shared; display/input tolerate spurious wakes.
+- Separate device managing: arm64 and x86_64 init-smoke assert
+  `funos-init: device manager started` and `funos-dmanager: ready` before
+  `funos-init: device probe done`. The manager owns the DeviceDirectory and
+  exclusive claims; init retains mapping/probe policy.
+- Terminal scrollback: arm64 and x86_64 `m4a-terminal-scrollback-smoke` each
+  fill more than one screen with repeated `help` output, then QMP PageUp/PageDown
+  exercise the history view and emit `scrollback up`/`scrollback down` markers.
+- Shift: QMP chords send Shift for uppercase/symbols. `m4a-terminal-smoke`
+  types `echo Hello, World!` and verifies the transcript line; both
+  architectures pass.
+- x86_64 exec: `exec-smoke-x86_64` replaces the shell image with the child,
+  prints `funos-child: hello`, shell exit=7, and task exit codes 7/0.
+- Limits: no MSI-X/IOAPIC, one-shot (not restartable) manager, eight-screen
+  history, no mouse/compositor/Unicode/multi-terminal, and some SMP/AP smokes
+  remain arm64-only. M4a remains accepted (ADR-0057).
 
 ## Next metrics to add
 

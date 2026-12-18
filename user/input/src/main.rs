@@ -109,6 +109,7 @@ pub extern "C" fn _start() -> ! {
                 device_offset: description.device_offset as u64,
                 notify_offset: description.notify_offset as u64,
                 notify_multiplier: description.notify_multiplier as u64,
+                irq_available: description.irq != 0,
             };
             Transport::pci(&config, INPUT_DEVICE_ID)
         }
@@ -172,16 +173,12 @@ pub extern "C" fn _start() -> ! {
 
     let mut completion_seen = false;
     loop {
-        if transport.is_pci() {
+        if transport.polls() {
             while !queue.used_pending() {
                 core::hint::spin_loop();
             }
         } else if rt::device_irq_wait_blocking(input).is_err() {
             fail();
-        }
-        if !completion_seen {
-            completion_seen = true;
-            send_bytes(if transport.is_pci() { POLL_OK } else { IRQ_OK });
         }
         let status = transport.interrupt_status();
         if status != 0 {
@@ -191,6 +188,7 @@ pub extern "C" fn _start() -> ! {
             fail();
         }
         let mut reposted = false;
+        let mut completed = false;
         loop {
             let (descriptor, used) = match queue.consume_used() {
                 Some(entry) => entry,
@@ -199,6 +197,7 @@ pub extern "C" fn _start() -> ! {
             if descriptor >= EVENT_COUNT as u32 {
                 fail();
             }
+            completed = true;
             let buffer_va = event_va + (descriptor as u64) * (EVENT_BYTES as u64);
             let mut bounded = if used > EVENT_BYTES {
                 EVENT_BYTES
@@ -230,6 +229,10 @@ pub extern "C" fn _start() -> ! {
         }
         if reposted {
             transport.notify(0);
+        }
+        if completed && !completion_seen {
+            completion_seen = true;
+            send_bytes(if transport.polls() { POLL_OK } else { IRQ_OK });
         }
     }
 }

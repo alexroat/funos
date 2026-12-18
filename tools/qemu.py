@@ -306,20 +306,62 @@ def _qcode_for_char(char):
         "'": "apostrophe",
         "[": "bracket_left",
         "]": "bracket_right",
+        "\\": "backslash",
+        "`": "grave_accent",
     }.get(char)
+
+
+_SHIFTED_CHARS = {
+    "!": "1",
+    "@": "2",
+    "#": "3",
+    "$": "4",
+    "%": "5",
+    "^": "6",
+    "&": "7",
+    "*": "8",
+    "(": "9",
+    ")": "0",
+    "_": "-",
+    "+": "=",
+    "{": "[",
+    "}": "]",
+    "|": "\\",
+    ":": ";",
+    '"': "'",
+    "<": ",",
+    ">": ".",
+    "?": "/",
+    "~": "`",
+}
+
+
+def _key_for_char(char):
+    """Return (qcode, shift) for one transcript character, or None."""
+    if "A" <= char <= "Z":
+        return char.lower(), True
+    if char in _SHIFTED_CHARS:
+        qcode = _qcode_for_char(_SHIFTED_CHARS[char])
+        return (qcode, True) if qcode is not None else None
+    qcode = _qcode_for_char(char)
+    return (qcode, False) if qcode is not None else None
 
 
 def qmp_send_keys(socket_path, text):
     for char in text:
-        qcode = _qcode_for_char(char)
-        if qcode is None:
+        key = _key_for_char(char)
+        if key is None:
             return False, "unsupported terminal test key {:r}".format(char)
+        qcode, shift = key
+        keys = [{"type": "qcode", "data": qcode}]
+        if shift:
+            keys.insert(0, {"type": "qcode", "data": "shift"})
         ok, reason = qmp_execute(
             socket_path,
             {
                 "execute": "send-key",
                 "arguments": {
-                    "keys": [{"type": "qcode", "data": qcode}],
+                    "keys": keys,
                     "hold-time": 10,
                 },
             },

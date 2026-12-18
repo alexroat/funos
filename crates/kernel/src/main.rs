@@ -25,7 +25,10 @@
 mod arch;
 mod boot;
 mod console;
-#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+#[cfg(all(
+    feature = "task-smoke",
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 mod device_irq;
 #[cfg(feature = "task-smoke")]
 mod initrd;

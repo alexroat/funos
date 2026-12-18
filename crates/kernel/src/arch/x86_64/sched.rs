@@ -104,6 +104,64 @@ fn io_wait() {
     outb(0x80, 0);
 }
 
+fn inb(port: u16) -> u8 {
+    let value: u8;
+    // SAFETY: port I/O is the intended x86 mechanism for the PIC devices.
+    unsafe {
+        asm!(
+            "in al, dx",
+            in("dx") port,
+            lateout("al") value,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    value
+}
+
+/// Unmask one legacy PIC IRQ line. Slave-PIC lines also unmask the master
+/// cascade line (IRQ2); the kernel uses the PIC for the 100 Hz timer and for
+/// PCI INTx routing before a general IOAPIC/MSI framework exists.
+pub fn pic_unmask_irq(irq: u32) -> bool {
+    if irq >= 16 {
+        return false;
+    }
+    if irq >= 8 {
+        let master = inb(PIC1_DATA);
+        outb(PIC1_DATA, master & !0x04);
+        let slave = inb(PIC2_DATA);
+        outb(PIC2_DATA, slave & !(1u8 << (irq - 8)));
+    } else {
+        let mask = inb(PIC1_DATA);
+        outb(PIC1_DATA, mask & !(1u8 << irq));
+    }
+    true
+}
+
+/// Mask one legacy PIC IRQ line. The master cascade line is left as-is; it
+/// cannot generate an interrupt unless a slave line is unmasked.
+pub fn pic_mask_irq(irq: u32) -> bool {
+    if irq >= 16 {
+        return false;
+    }
+    if irq >= 8 {
+        let mask = inb(PIC2_DATA);
+        outb(PIC2_DATA, mask | (1u8 << (irq - 8)));
+    } else {
+        let mask = inb(PIC1_DATA);
+        outb(PIC1_DATA, mask | (1u8 << irq));
+    }
+    true
+}
+
+/// Acknowledge a legacy PIC interrupt. Slave interrupts require EOI to both
+/// PICs; the caller also acknowledges the local APIC ExtINT delivery.
+pub fn pic_eoi(irq: u32) {
+    if irq >= 8 {
+        outb(PIC2_CMD, 0x20);
+    }
+    outb(PIC1_CMD, 0x20);
+}
+
 fn init_pic() {
     // Remap the two 8259 PICs to vectors 0x20..0x2f, then unmask only IRQ0.
     outb(PIC1_CMD, 0x11);

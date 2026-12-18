@@ -18,12 +18,19 @@ static FAILED: &[u8] = b"funos-terminal: failed\n";
 static OUT_PREFIX: &[u8] = b"funos-terminal: out ";
 static PROMPT_MARK: &[u8] = b"funos-terminal: prompt\n";
 static PROMPT: &[u8] = b"funos> ";
+static SCROLL_UP: &[u8] = b"funos-terminal: scrollback up\n";
+static SCROLL_DOWN: &[u8] = b"funos-terminal: scrollback down\n";
 
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
 const COLS: usize = 80;
 const ROWS: usize = 30;
 const LINE_BYTES: usize = 128;
+const HISTORY_ROWS: usize = ROWS * 8;
+
+// The terminal process is single-threaded and has a small fixed user stack, so
+// the multi-screen scrollback buffer lives in BSS rather than on the stack.
+static mut HISTORY: [u8; COLS * HISTORY_ROWS] = [0u8; COLS * HISTORY_ROWS];
 
 const PIXEL_BLACK: u32 = 0xFF00_0000;
 const PIXEL_WHITE: u32 = 0xFFFF_FFFF;
@@ -124,7 +131,40 @@ fn key_to_ascii(code: u16, shift: bool) -> Option<u8> {
         _ => 0,
     };
     if digit != 0 {
-        return Some(digit);
+        if !shift {
+            return Some(digit);
+        }
+        return Some(match digit {
+            b'1' => b'!',
+            b'2' => b'@',
+            b'3' => b'#',
+            b'4' => b'$',
+            b'5' => b'%',
+            b'6' => b'^',
+            b'7' => b'&',
+            b'8' => b'*',
+            b'9' => b'(',
+            b'0' => b')',
+            _ => return None,
+        });
+    }
+    if shift {
+        if let Some(shifted) = match code {
+            12 => Some(b'_'),
+            13 => Some(b'+'),
+            51 => Some(b'<'),
+            52 => Some(b'>'),
+            53 => Some(b'?'),
+            39 => Some(b':'),
+            40 => Some(b'"'),
+            26 => Some(b'{'),
+            27 => Some(b'}'),
+            43 => Some(b'|'),
+            41 => Some(b'~'),
+            _ => None,
+        } {
+            return Some(shifted);
+        }
     }
     match code {
         57 => Some(b' '),
@@ -137,6 +177,10 @@ fn key_to_ascii(code: u16, shift: bool) -> Option<u8> {
         53 => Some(b'/'),
         39 => Some(b';'),
         40 => Some(b'\''),
+        26 => Some(b'['),
+        27 => Some(b']'),
+        43 => Some(b'\\'),
+        41 => Some(b'`'),
         _ => None,
     }
 }
@@ -157,10 +201,17 @@ struct Terminal {
     dirty_x1: u32,
     dirty_y1: u32,
     shift: bool,
+    history: &'static mut [u8; COLS * HISTORY_ROWS],
+    history_start: usize,
+    history_count: usize,
+    scroll_offset: usize,
 }
 
 impl Terminal {
     fn new(surface: u64) -> Terminal {
+        // SAFETY: the terminal service is single-threaded and owns HISTORY for
+        // its entire lifetime.
+        let history = unsafe { &mut *core::ptr::addr_of_mut!(HISTORY) };
         Terminal {
             surface,
             width: WIDTH,
@@ -177,6 +228,10 @@ impl Terminal {
             dirty_x1: 0,
             dirty_y1: 0,
             shift: false,
+            history,
+            history_start: 0,
+            history_count: 0,
+            scroll_offset: 0,
         }
     }
 
@@ -230,8 +285,7 @@ impl Terminal {
         self.mark_rect(0, 0, self.width, self.height);
     }
 
-    fn draw_cell_plain(&mut self, x: usize, y: usize) {
-        let character = self.grid[y * COLS + x];
+    fn draw_cell_char(&mut self, x: usize, y: usize, character: u8) {
         let glyph = &font8x16::FONT8X16[glyph_index(character)];
         let base_x = (x as u32) * 8;
         let base_y = (y as u32) * 16;
@@ -251,6 +305,11 @@ impl Terminal {
             row += 1;
         }
         self.mark_cell(x, y);
+    }
+
+    fn draw_cell_plain(&mut self, x: usize, y: usize) {
+        let character = self.grid[y * COLS + x];
+        self.draw_cell_char(x, y, character);
     }
 
     fn draw_cursor_bar(&mut self) {
@@ -274,7 +333,91 @@ impl Terminal {
         self.draw_cell_plain(x, y);
     }
 
+    fn push_history_row(&mut self) {
+        let slot = (self.history_start + self.history_count) % HISTORY_ROWS;
+        let destination = slot * COLS;
+        let mut column = 0usize;
+        while column < COLS {
+            self.history[destination + column] = self.grid[column];
+            column += 1;
+        }
+        if self.history_count < HISTORY_ROWS {
+            self.history_count += 1;
+        } else {
+            self.history_start = (self.history_start + 1) % HISTORY_ROWS;
+        }
+    }
+
+    fn history_char(&self, index: usize, column: usize) -> u8 {
+        if index >= self.history_count {
+            return b' ';
+        }
+        let slot = (self.history_start + index) % HISTORY_ROWS;
+        self.history[slot * COLS + column]
+    }
+
+    /// Render either the live screen (offset 0) or a scrollback view built from
+    /// the saved rows plus the live grid. Used for paging and after returning
+    /// from a history view; normal live output remains incremental.
+    fn render_screen(&mut self) {
+        self.clear_surface();
+        let start = self.history_count.saturating_sub(self.scroll_offset);
+        let mut y = 0usize;
+        while y < ROWS {
+            let global = start + y;
+            let mut x = 0usize;
+            while x < COLS {
+                let character = if global < self.history_count {
+                    self.history_char(global, x)
+                } else {
+                    let live = global - self.history_count;
+                    if live < ROWS {
+                        self.grid[live * COLS + x]
+                    } else {
+                        b' '
+                    }
+                };
+                self.draw_cell_char(x, y, character);
+                x += 1;
+            }
+            y += 1;
+        }
+        if self.scroll_offset == 0 {
+            self.draw_cursor_bar();
+        }
+    }
+
+    fn snap_to_live(&mut self) {
+        if self.scroll_offset != 0 {
+            self.scroll_offset = 0;
+            self.render_screen();
+        }
+    }
+
+    fn page_up(&mut self) {
+        let next = if self.scroll_offset + ROWS < self.history_count {
+            self.scroll_offset + ROWS
+        } else {
+            self.history_count
+        };
+        if next != self.scroll_offset {
+            self.scroll_offset = next;
+            self.render_screen();
+            send_bytes(SCROLL_UP);
+        }
+    }
+
+    fn page_down(&mut self) {
+        let next = self.scroll_offset.saturating_sub(ROWS);
+        if next != self.scroll_offset {
+            self.scroll_offset = next;
+            self.render_screen();
+            send_bytes(SCROLL_DOWN);
+        }
+    }
+
     fn scroll(&mut self) {
+        self.push_history_row();
         let mut row = 1usize;
         while row < ROWS {
             let source = row * COLS;
@@ -293,16 +436,7 @@ impl Terminal {
             column += 1;
         }
         self.cursor_y = ROWS - 1;
-        self.clear_surface();
-        let mut y = 0usize;
-        while y < ROWS {
-            let mut x = 0usize;
-            while x < COLS {
-                self.draw_cell_plain(x, y);
-                x += 1;
-            }
-            y += 1;
-        }
+        self.render_screen();
     }
 
     fn advance_cursor(&mut self) {
@@ -344,6 +478,7 @@ impl Terminal {
     }
 
     fn output_byte(&mut self, byte: u8) {
+        self.snap_to_live();
         match byte {
             b'\n' => {
                 self.erase_cursor_bar();
@@ -401,6 +536,16 @@ impl Terminal {
     }
 
     fn key(&mut self, code: u16, value: u32, shell_input: u32) {
+        if value != 0 {
+            if code == 104 {
+                self.page_up();
+                return;
+            }
+            if code == 109 {
+                self.page_down();
+                return;
+            }
+        }
         if code == 42 || code == 54 {
             self.shift = value != 0;
             return;
@@ -408,6 +553,7 @@ impl Terminal {
         if value == 0 {
             return;
         }
+        self.snap_to_live();
         if let Some(byte) = key_to_ascii(code, self.shift) {
             let _ = rt::endpoint_send_blocking(shell_input, &rt::input_message(byte));
         }

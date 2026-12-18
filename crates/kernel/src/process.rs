@@ -378,7 +378,7 @@ fn cleanup_object_locked(state: &mut ObjectState, info: ObjectInfo) -> Option<us
             None
         }
         ObjectKind::Device if payload < MAX_DEVICES => {
-            #[cfg(target_arch = "aarch64")]
+            #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
             crate::device_irq::release(payload);
             state.device_claims &= !(1u32 << payload);
             None
@@ -1164,7 +1164,7 @@ pub fn device_claim(process: usize, handle: Handle, index: usize) -> SysResult<H
     if state.device_claims & bit != 0 {
         return Err(Error::AlreadyExists);
     }
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     {
         if !crate::device_irq::claim(index, state.devices[index].irq) {
             return Err(Error::InvalidArgument);
@@ -1180,7 +1180,7 @@ pub fn device_claim(process: usize, handle: Handle, index: usize) -> SysResult<H
     );
     if result.is_err() {
         state.device_claims &= !bit;
-        #[cfg(target_arch = "aarch64")]
+        #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
         crate::device_irq::release(index);
     }
     result
@@ -1230,7 +1230,7 @@ pub fn device_map(process: usize, handle: Handle) -> SysResult<u64> {
 }
 
 pub fn device_irq_wait(process: usize, handle: Handle, block: bool) -> SysResult<Blockable<()>> {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     {
         let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
         let caps = caps_lock.lock();
@@ -1253,30 +1253,6 @@ pub fn device_irq_wait(process: usize, handle: Handle, block: bool) -> SysResult
         };
         crate::device_irq::wait(index, cpu, waiter)
     }
-    #[cfg(target_arch = "x86_64")]
-    {
-        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
-        let caps = caps_lock.lock();
-        let objects = OBJECTS.lock();
-        let state = objects.as_ref().ok_or(Error::Internal)?;
-        let capability = caps.lookup(handle, Rights::WAIT)?;
-        let info = state.objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::Device {
-            return Err(Error::InvalidHandle);
-        }
-        let index = info.object();
-        if index >= state.device_count || index >= MAX_DEVICES {
-            return Err(Error::InvalidArgument);
-        }
-        // The x86_64 M4a.7 slice uses the virtio-pci polling transport and has
-        // no PCI/MSI interrupt route yet. A blocking wait would never be woken;
-        // reject it instead of parking the caller forever.
-        if block {
-            Err(Error::NotSupported)
-        } else {
-            Err(Error::WouldBlock)
-        }
-    }
     #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
         let _ = (process, handle, block);
@@ -1285,7 +1261,7 @@ pub fn device_irq_wait(process: usize, handle: Handle, block: bool) -> SysResult
 }
 
 pub fn device_irq_ack(process: usize, handle: Handle) -> SysResult<()> {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     {
         let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
         let caps = caps_lock.lock();
@@ -1301,23 +1277,6 @@ pub fn device_irq_ack(process: usize, handle: Handle) -> SysResult<()> {
             return Err(Error::InvalidArgument);
         }
         crate::device_irq::ack(index)
-    }
-    #[cfg(target_arch = "x86_64")]
-    {
-        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
-        let caps = caps_lock.lock();
-        let objects = OBJECTS.lock();
-        let state = objects.as_ref().ok_or(Error::Internal)?;
-        let capability = caps.lookup(handle, Rights::WAIT)?;
-        let info = state.objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::Device {
-            return Err(Error::InvalidHandle);
-        }
-        let index = info.object();
-        if index >= state.device_count || index >= MAX_DEVICES {
-            return Err(Error::InvalidArgument);
-        }
-        Ok(())
     }
     #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {

@@ -254,17 +254,21 @@ pub struct PciConfig {
     pub device_offset: u64,
     pub notify_offset: u64,
     pub notify_multiplier: u64,
+    /// True when the kernel exposes a usable per-device interrupt route
+    /// (GIC SPI on arm64, legacy PIC INTx on x86_64). If false, the service
+    /// falls back to polling.
+    pub irq_available: bool,
 }
 
-/// Modern virtio-pci transport (BAR regions mapped by the kernel). Completion
-/// is polled by the caller because this first x86_64 slice has no PCI/MSI
-/// interrupt route.
+/// Modern virtio-pci transport (BAR regions mapped by the kernel). INTx is the
+/// interrupt source for this transport; MSI-X is not enabled.
 pub struct Pci {
     common_base: u64,
     isr_base: u64,
     device_base: u64,
     notify_base: u64,
     notify_multiplier: u64,
+    irq_available: bool,
 }
 
 impl Pci {
@@ -276,6 +280,7 @@ impl Pci {
             device_base: config.base.wrapping_add(config.device_offset),
             notify_base: config.base.wrapping_add(config.notify_offset),
             notify_multiplier: config.notify_multiplier,
+            irq_available: config.irq_available,
         }
     }
 
@@ -489,6 +494,15 @@ impl Transport {
 
     pub fn is_pci(&self) -> bool {
         matches!(self, Transport::Pci(_))
+    }
+
+    /// True when this transport has no usable interrupt source and the
+    /// service must poll the used ring.
+    pub fn polls(&self) -> bool {
+        match self {
+            Transport::Mmio(_) => false,
+            Transport::Pci(pci) => !pci.irq_available,
+        }
     }
 }
 

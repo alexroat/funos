@@ -37,7 +37,12 @@ static DEVICE_IRQS: IrqLock<[IrqEntry; MAX_DEVICES]> = IrqLock::new([IrqEntry::n
 /// Reserve the GIC SPI for a claimed Device object. The SPI stays disabled
 /// until a driver waits for it.
 pub fn claim(index: usize, intid: u32) -> bool {
+    #[cfg(target_arch = "aarch64")]
     if intid < 32 || intid >= 1020 {
+        return false;
+    }
+    #[cfg(target_arch = "x86_64")]
+    if intid >= 16 {
         return false;
     }
     let mut table = DEVICE_IRQS.lock();
@@ -48,8 +53,15 @@ pub fn claim(index: usize, intid: u32) -> bool {
     if entry.active {
         return false;
     }
-    crate::arch::disable_device_spi(intid);
-    crate::arch::clear_device_spi_pending(intid);
+    #[cfg(target_arch = "aarch64")]
+    {
+        crate::arch::disable_device_spi(intid);
+        crate::arch::clear_device_spi_pending(intid);
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        crate::arch::pic_mask_irq(intid);
+    }
     *entry = IrqEntry {
         active: true,
         intid,
@@ -71,8 +83,15 @@ pub fn release(index: usize) {
             return;
         }
         let intid = entry.intid;
-        crate::arch::disable_device_spi(intid);
-        crate::arch::clear_device_spi_pending(intid);
+        #[cfg(target_arch = "aarch64")]
+        {
+            crate::arch::disable_device_spi(intid);
+            crate::arch::clear_device_spi_pending(intid);
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            crate::arch::pic_mask_irq(intid);
+        }
         let waiter = entry.waiter.take();
         *entry = IrqEntry::new();
         waiter
@@ -86,6 +105,7 @@ pub fn release(index: usize) {
 /// enabled only while a waiter is registered. A non-blocking call reports
 /// `WouldBlock` when no event is pending.
 pub fn wait(index: usize, cpu: usize, waiter: Option<ThreadId>) -> SysResult<Blockable<()>> {
+    let _ = cpu;
     let mut table = DEVICE_IRQS.lock();
     let entry = table.get_mut(index).ok_or(Error::NotFound)?;
     if !entry.active {
@@ -102,7 +122,10 @@ pub fn wait(index: usize, cpu: usize, waiter: Option<ThreadId>) -> SysResult<Blo
             }
             let intid = entry.intid;
             entry.waiter = Some(thread);
+            #[cfg(target_arch = "aarch64")]
             crate::arch::enable_device_spi(intid, cpu);
+            #[cfg(target_arch = "x86_64")]
+            crate::arch::pic_unmask_irq(intid);
             Ok(Blockable::Blocked)
         }
         None => Err(Error::WouldBlock),
@@ -119,8 +142,18 @@ pub fn ack(index: usize) -> SysResult<()> {
         return Err(Error::NotFound);
     }
     let intid = entry.intid;
-    crate::arch::clear_device_spi_pending(intid);
-    crate::arch::disable_device_spi(intid);
+    #[cfg(target_arch = "aarch64")]
+    {
+        crate::arch::clear_device_spi_pending(intid);
+        crate::arch::disable_device_spi(intid);
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        // PCI INTx lines can be shared. Leave the line enabled after an ack so
+        // another device's registered waiter is not starved; the PIC handler
+        // masks again on the next delivery.
+        let _ = crate::arch::pic_unmask_irq(intid);
+    }
     Ok(())
 }
 
@@ -128,6 +161,7 @@ pub fn ack(index: usize) -> SysResult<()> {
 /// been acknowledged/EOI'd by the arch entry. Mask this SPI, mark the device
 /// pending, and wake its waiter. Returns true when the SPI belongs to a claimed
 /// device.
+#[cfg(target_arch = "aarch64")]
 pub fn handle_spi(intid: u32) -> bool {
     let mut table = DEVICE_IRQS.lock();
     for entry in table.iter_mut() {
@@ -143,8 +177,30 @@ pub fn handle_spi(intid: u32) -> bool {
     false
 }
 
+/// Called from the x86_64 PIC dispatch path for a legacy PCI INTx line. The
+/// PIC has already been acknowledged/EOI'd by the arch entry. Mask this line,
+/// mark the device pending, and wake its waiter. Returns true when the line
+/// belongs to a claimed device.
+#[cfg(target_arch = "x86_64")]
+pub fn handle_irq_line(irq: u32) -> bool {
+    let mut table = DEVICE_IRQS.lock();
+    let mut handled = false;
+    for entry in table.iter_mut() {
+        if entry.active && entry.intid == irq {
+            crate::arch::pic_mask_irq(irq);
+            entry.pending = true;
+            handled = true;
+            if let Some(waiter) = entry.waiter.take() {
+                let _ = crate::sched::wake_thread(waiter);
+            }
+        }
+    }
+    handled
+}
+
 /// Self-test helper: enable a claimed SPI, read back the distributor enable and
 /// target state, then restore the disabled/cleared state.
+#[cfg(target_arch = "aarch64")]
 pub fn test_gic(index: usize, cpu: usize) -> bool {
     let intid = {
         let table = DEVICE_IRQS.lock();
@@ -178,5 +234,12 @@ pub fn inject_for_test(index: usize) -> bool {
             _ => return false,
         }
     };
-    handle_spi(intid)
+    #[cfg(target_arch = "aarch64")]
+    {
+        handle_spi(intid)
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        handle_irq_line(intid)
+    }
 }

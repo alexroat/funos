@@ -1,0 +1,29 @@
+[
+  {
+    "expect": "funos-terminal: ready",
+    "keys": "help\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\necho scroll-ready\n"
+  },
+  {
+    "expect": "funos-terminal: out scroll-ready",
+    "qmp": {
+      "execute": "send-key",
+      "arguments": {
+        "keys": [{"type": "qcode", "data": "pgup"}],
+        "hold-time": 10
+      }
+    }
+  },
+  {
+    "expect": "funos-terminal: scrollback up",
+    "qmp": {
+      "execute": "send-key",
+      "arguments": {
+        "keys": [{"type": "qcode", "data": "pgdn"}],
+        "hold-time": 10
+      }
+    }
+  },
+  {
+    "expect": "funos-terminal: scrollback down"
+  }
+]

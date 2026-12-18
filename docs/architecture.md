@@ -244,9 +244,13 @@ M4a.6 adds a terminal service and visual shell: display shares a surface
 capability and a private damage endpoint, terminal owns glyph rendering and
 key-to-text mapping, and the shell only receives send-only terminal handles
 (ADR-0055). M4a.7 adds the x86_64 user boot path, PCI discovery, a modern
-virtio-pci transport and the same visual services on x86_64; completion is
-polled because no general PCI/MSI framework exists yet (ADR-0056). M4a is
-accepted by ADR-0057.
+virtio-pci transport and the same visual services on x86_64 (ADR-0056); M4a is
+accepted by ADR-0057. Post-acceptance remediation replaces x86_64 polling with
+PCI INTx through the legacy PIC (ADR-0058), moves DeviceDirectory/claim
+ownership to a separate device-manager service (ADR-0059), adds a terminal
+scrollback ring and QMP Shift input (ADR-0060), and ports native exec plus
+exec-smoke to x86_64 (ADR-0061). A general MSI/IOAPIC framework, a restartable
+manager, mouse/compositor/Unicode, and multiple terminals remain future work.
 
 ## Multicore model
 
@@ -563,3 +567,7 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0055: M4a.6 terminal service, surface/damage handoff and visual shell.
 - ADR-0056: M4a.7 x86_64 user boot and virtio-pci visual port.
 - ADR-0057: M4a acceptance review (accepted; M4b not started).
+- ADR-0058: x86_64 PCI INTx/PIC completion and shared-line device IRQs.
+- ADR-0059: separate user-space device-manager service.
+- ADR-0060: terminal scrollback and QMP Shift chords.
+- ADR-0061: x86_64 native exec and exec-smoke.

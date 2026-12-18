@@ -4,8 +4,8 @@
 //! kernel boot. The kernel reads the assigned modern virtio BAR and the
 //! vendor-specific capability offsets; it does not assign BARs itself. The
 //! user-space display/input services program the transport through the mapped
-//! BAR. Interrupt delivery is not implemented in this slice: the services use
-//! the polling virtio-pci transport.
+//! BAR. The legacy PCI interrupt line is routed through the 8259 PIC; MSI-X
+//! and a general IOAPIC framework remain future work.
 
 use core::arch::asm;
 
@@ -82,11 +82,9 @@ struct VirtioCaps {
 fn parse_caps(bus: u8, device: u8, function: u8) -> Option<VirtioCaps> {
     let status = read16(bus, device, function, 0x06);
     if status & 0x10 == 0 {
-        crate::console::print(format_args!("funos: pci caps status={:#x}\n", status));
         return None;
     }
     let mut pointer = read8(bus, device, function, PCI_CAPABILITIES_POINTER) & !3;
-    crate::console::print(format_args!("funos: pci caps ptr={:#x}\n", pointer));
     let mut caps = VirtioCaps {
         bar: 0,
         common: None,
@@ -184,7 +182,7 @@ pub fn discover(info: &mut BootInfo) {
                                         device,
                                         function,
                                         PCI_COMMAND,
-                                        command | 0x6,
+                                        (command & !0x0400) | 0x0006,
                                     );
                                     let mut entry = DeviceInfo::new(
                                         DeviceKind::VirtioPci,

@@ -72,6 +72,9 @@ pub const MSG_INPUT_EVENT: u32 = 3;
 pub const MSG_DISPLAY_SURFACE: u32 = 4;
 pub const MSG_DISPLAY_DAMAGE_ENDPOINT: u32 = 5;
 pub const MSG_DISPLAY_DAMAGE: u32 = 6;
+pub const MSG_DEVICE_MANAGER_DIRECTORY: u32 = 7;
+pub const MSG_DEVICE_MANAGER_COUNT: u32 = 8;
+pub const MSG_DEVICE_MANAGER_DEVICE: u32 = 9;
 
 pub type SysResult<T> = Result<T, i64>;
 

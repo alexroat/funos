@@ -10,8 +10,8 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use funos_abi::{
-    SYSCALL_ERROR, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE, USER_SPACE_BASE_64,
-    USER_SPACE_END_64, USER_STACK_TOP_64,
+    SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE,
+    USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_TOP_64,
 };
 #[cfg(feature = "task-smoke")]
 use funos_kernel_core::elf::{parse_elf64, ElfImage, PF_W, PF_X};
@@ -101,6 +101,22 @@ extern "C" {
     fn x86_64_isr_unhandled();
     #[cfg(feature = "sched-smoke")]
     fn x86_64_isr_ipi();
+    #[cfg(feature = "task-smoke")]
+    fn x86_64_isr_pic8();
+    #[cfg(feature = "task-smoke")]
+    fn x86_64_isr_pic9();
+    #[cfg(feature = "task-smoke")]
+    fn x86_64_isr_pic10();
+    #[cfg(feature = "task-smoke")]
+    fn x86_64_isr_pic11();
+    #[cfg(feature = "task-smoke")]
+    fn x86_64_isr_pic12();
+    #[cfg(feature = "task-smoke")]
+    fn x86_64_isr_pic13();
+    #[cfg(feature = "task-smoke")]
+    fn x86_64_isr_pic14();
+    #[cfg(feature = "task-smoke")]
+    fn x86_64_isr_pic15();
     fn x86_64_enter_user(root: u64, entry: u64, stack_top: u64);
     #[cfg(feature = "sched-smoke")]
     fn x86_64_load_ap_gdt(pointer: *const TablePointer);
@@ -401,6 +417,17 @@ pub(crate) fn init_idt() {
             IDT[0x20] = IdtEntry::new(x86_64_isr_timer as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
             IDT[0x21] = IdtEntry::new(x86_64_isr_ipi as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
         }
+        #[cfg(feature = "task-smoke")]
+        {
+            IDT[0x28] = IdtEntry::new(x86_64_isr_pic8 as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+            IDT[0x29] = IdtEntry::new(x86_64_isr_pic9 as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+            IDT[0x2a] = IdtEntry::new(x86_64_isr_pic10 as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+            IDT[0x2b] = IdtEntry::new(x86_64_isr_pic11 as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+            IDT[0x2c] = IdtEntry::new(x86_64_isr_pic12 as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+            IDT[0x2d] = IdtEntry::new(x86_64_isr_pic13 as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+            IDT[0x2e] = IdtEntry::new(x86_64_isr_pic14 as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+            IDT[0x2f] = IdtEntry::new(x86_64_isr_pic15 as usize as u64, KERNEL_CODE_SELECTOR, 0, 0);
+        }
     }
 
     let idt_pointer = TablePointer {
@@ -472,7 +499,85 @@ fn syscall_write(frame: &mut InterruptFrame) {
     frame.rax = length;
 }
 
+/// Replace the current image with a named initrd image while keeping the
+/// process, capability table, thread, and kernel stack. The new address space
+/// becomes active before the old private tree is released.
+#[cfg(feature = "task-smoke")]
+fn x86_64_exec(frame: &mut InterruptFrame) -> *mut InterruptFrame {
+    let length = frame.rsi as usize;
+    if length == 0 || length > 16 {
+        frame.rax = funos_abi::Error::InvalidArgument.as_wire() as u64;
+        return frame as *mut InterruptFrame;
+    }
+    let mut name = [0u8; 16];
+    if !mmu::copy_from_user_current(frame.rdi, &mut name[..length]) {
+        frame.rax = funos_abi::Error::InvalidAddress.as_wire() as u64;
+        return frame as *mut InterruptFrame;
+    }
+    let (root, entry) = match crate::process::load_named_image(&name[..length]) {
+        Ok(image) => image,
+        Err(error) => {
+            frame.rax = error.as_wire() as u64;
+            return frame as *mut InterruptFrame;
+        }
+    };
+    let old_root = match crate::sched::current_address_space() {
+        Some(root) => root,
+        None => {
+            crate::arch::destroy_user_address_space(root);
+            frame.rax = funos_abi::Error::Internal.as_wire() as u64;
+            return frame as *mut InterruptFrame;
+        }
+    };
+    if !crate::sched::set_current_address_space(root) {
+        crate::arch::destroy_user_address_space(root);
+        frame.rax = funos_abi::Error::Internal.as_wire() as u64;
+        return frame as *mut InterruptFrame;
+    }
+    frame.r15 = 0;
+    frame.r14 = 0;
+    frame.r13 = 0;
+    frame.r12 = 0;
+    frame.r11 = 0;
+    frame.r10 = 0;
+    frame.r9 = 0;
+    frame.r8 = 0;
+    frame.rdi = 0;
+    frame.rsi = 0;
+    frame.rbp = 0;
+    frame.rbx = 0;
+    frame.rdx = 0;
+    frame.rcx = 0;
+    frame.rax = 0;
+    frame.vector = 0;
+    frame.error = 0;
+    frame.rip = entry;
+    frame.cs = 0x23;
+    frame.rflags = 0x202;
+    frame.rsp = USER_STACK_TOP_64;
+    frame.ss = 0x1b;
+    mmu::switch_root(root as u64);
+    if let Some(process) = crate::sched::current_process() {
+        crate::process::detach_mapped_buffers(process);
+    }
+    if old_root != 0 {
+        crate::arch::destroy_user_address_space(old_root);
+    }
+    frame as *mut InterruptFrame
+}
+
 fn syscall_dispatch(frame: &mut InterruptFrame) -> *mut InterruptFrame {
+    if frame.rax as u32 == SYSCALL_EXEC {
+        #[cfg(feature = "task-smoke")]
+        {
+            return x86_64_exec(frame);
+        }
+        #[cfg(not(feature = "task-smoke"))]
+        {
+            frame.rax = SYSCALL_ERROR;
+            return frame as *mut InterruptFrame;
+        }
+    }
     match frame.rax as u32 {
         SYSCALL_WRITE => syscall_write(frame),
         _ => {
@@ -533,6 +638,14 @@ pub extern "C" fn x86_64_interrupt_dispatch(frame: *mut InterruptFrame) -> *mut 
     if selected.vector == 0x21 {
         super::apic::eoi();
         return crate::smp::handle_ipi(frame as usize) as *mut InterruptFrame;
+    }
+    #[cfg(feature = "task-smoke")]
+    if (0x28..=0x2f).contains(&selected.vector) {
+        let irq = (selected.vector - 0x20) as u32;
+        crate::device_irq::handle_irq_line(irq);
+        super::sched::pic_eoi(irq);
+        super::apic::eoi();
+        return frame;
     }
     if selected.vector == 0x80 {
         if selected.rax as u32 == SYSCALL_EXIT {

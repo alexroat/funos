@@ -85,7 +85,7 @@ starts.
 | QMP screendump/key injection + deterministic transcript | Met on arm64 and x86_64 |
 | all four targets build and boot | Met in CI |
 | docs/ADRs/metrics updated | Met |
-| visual stack ported to x86_64 | Met; virtio-pci with polling completion |
+| visual stack ported to x86_64 | Met; virtio-pci (polling at acceptance; INTx/PIC in ADR-0058) |
 
 **M4a is accepted.** M4b storage work may start; it was not started in this
 round.
@@ -122,3 +122,20 @@ round.
   key-injection transcripts for both.
 - No M4b storage, network, POSIX, or kernel framebuffer work is part of this
   acceptance.
+
+## Post-acceptance remediation (2026-12-18)
+
+The acceptance remains valid; the following post-acceptance changes address
+the main accepted limitations:
+
+1. **x86_64 completion:** PCI INTx through the legacy 8259 PIC replaces normal
+   polling, with shared-line handling for the QEMU GPU/input line (ADR-0058).
+   MSI-X/IOAPIC remains future work.
+2. **Device manager:** A separate `device-manager` service owns the
+   DeviceDirectory and exclusive claims; init retains mapping/probing/class
+   policy. It is one-shot, not restartable (ADR-0059).
+3. **Terminal UI:** Eight-screen scrollback with PageUp/PageDown and QMP Shift
+   chords for uppercase/punctuation (ADR-0060). Mouse/compositor/Unicode and
+   multi-terminal remain out of scope.
+4. **x86_64 exec:** Native `SYSCALL_EXEC` and `exec-smoke-x86_64` (ADR-0061).
+5. **M4a status:** M4a remains accepted; M4b storage has not started.

@@ -200,6 +200,55 @@ x86_64_isr_31:
     push 31
     jmp x86_64_isr_common
 
+
+.global x86_64_isr_pic8
+x86_64_isr_pic8:
+    push 0
+    push 0x28
+    jmp x86_64_isr_common
+
+.global x86_64_isr_pic9
+x86_64_isr_pic9:
+    push 0
+    push 0x29
+    jmp x86_64_isr_common
+
+.global x86_64_isr_pic10
+x86_64_isr_pic10:
+    push 0
+    push 0x2a
+    jmp x86_64_isr_common
+
+.global x86_64_isr_pic11
+x86_64_isr_pic11:
+    push 0
+    push 0x2b
+    jmp x86_64_isr_common
+
+.global x86_64_isr_pic12
+x86_64_isr_pic12:
+    push 0
+    push 0x2c
+    jmp x86_64_isr_common
+
+.global x86_64_isr_pic13
+x86_64_isr_pic13:
+    push 0
+    push 0x2d
+    jmp x86_64_isr_common
+
+.global x86_64_isr_pic14
+x86_64_isr_pic14:
+    push 0
+    push 0x2e
+    jmp x86_64_isr_common
+
+.global x86_64_isr_pic15
+x86_64_isr_pic15:
+    push 0
+    push 0x2f
+    jmp x86_64_isr_common
+
 .global x86_64_isr_80
 x86_64_isr_80:
     push 0

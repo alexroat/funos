@@ -4,7 +4,10 @@ Status: **complete and accepted** (2026-12-18, ADR-0057). M4a.1 through M4a.7
 are complete: arm64 QEMU virt with real device-tree discovery, the full visual
 stack, and the x86_64 virtio-pci port. The reference target is arm64 QEMU virt
 (ADR-0014). The acceptance in ADR-0008 is met on arm64 and the visual stack is
-boot-validated on x86_64. M4a is accepted; M4b storage has not started.
+boot-validated on x86_64. M4a is accepted. Post-acceptance remediation is also
+complete: x86_64 PCI INTx/PIC completion, a separate device-manager service,
+terminal scrollback and QMP Shift, and x86_64 native exec/exec-smoke
+(ADR-0058..0061). M4b storage has not started.
 
 ## Fixed constraints
 
@@ -235,6 +238,28 @@ boot-validated on x86_64. M4a is accepted; M4b storage has not started.
   init is the device manager; x86_64 has no exec-smoke and some SMP/AP smokes
   remain arm64-only.
 
+### M4a post-acceptance remediation (complete 2026-12-18)
+
+- **x86_64 interrupts:** PCI scan clears Interrupt Disable; legacy PIC vectors
+  0x28..0x2f and PIC EOI are wired into the device-IRQ state. The qemu GPU/input
+  line is shared, so drivers tolerate spurious wakes; ack leaves the line
+  enabled for the other waiter. No MSI-X/IOAPIC yet (ADR-0058).
+- **Separate manager:** the `device-manager` service receives the DeviceDirectory
+  over a request endpoint, claims every device, sends a count and Device caps on
+  a reply endpoint, and exits. Init retains probing/mapping/IRQ tests and class
+  policy. One-shot, not restartable (ADR-0059).
+- **Terminal UI:** eight-screen scrollback ring in BSS, PageUp/PageDown with
+  markers, live snap on output/typing; QMP Shift chords and shifted terminal
+  mapping; Shifted terminal-smoke command and dedicated scrollback smoke on both
+  architectures (ADR-0060).
+- **x86_64 exec:** native `SYSCALL_EXEC` image replacement, x86_64 execstress
+  image/initrd, and exec-smoke coverage (ADR-0061).
+- **Evidence:** `make ci` exit 0 in 178 s (full rebuild), 0 warnings, 105 host
+  tests, four kernel builds, 136 smoke OK results. M4a remains accepted; the
+  remediation addresses the main accepted limitations while mouse, compositor,
+  Unicode, multi-terminal, a restartable manager, and MSI/IOAPIC stay out of
+  scope.
+
 ### M4a acceptance review (complete 2026-12-18)
 
 - ADR-0057 accepts M4a after checking the ADR-0008 visual-stack requirements,
@@ -265,3 +290,6 @@ boot-validated on x86_64. M4a is accepted; M4b storage has not started.
   polling completion, and the x86_64 visual stack resolved by ADR-0056 (M4a.7).
 - M4a acceptance review resolved by ADR-0057; M4a is accepted and M4b storage
   is not started.
+- Post-acceptance remediation resolved by ADR-0058 (x86_64 PCI INTx/PIC),
+  ADR-0059 (separate one-shot device manager), ADR-0060 (terminal scrollback
+  and QMP Shift), and ADR-0061 (x86_64 exec/exec-smoke).

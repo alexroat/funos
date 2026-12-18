@@ -71,6 +71,7 @@ CONSOLE_IMAGE_ARM64 := out/arm64/console.elf
 SHELL_IMAGE_ARM64 := out/arm64/shell.elf
 SHARED_IMAGE_ARM64 := out/arm64/shared.elf
 NOTIFIER_IMAGE_ARM64 := out/arm64/notifier.elf
+DEVICE_MANAGER_IMAGE_ARM64 := out/arm64/device-manager.elf
 EXECSTRESS_IMAGE_ARM64 := out/arm64/execstress.elf
 DISPLAY_IMAGE_ARM64 := out/arm64/display.elf
 INPUT_IMAGE_ARM64 := out/arm64/input.elf
@@ -83,6 +84,8 @@ CONSOLE_IMAGE_X86_64 := out/x86_64/console.elf
 SHELL_IMAGE_X86_64 := out/x86_64/shell.elf
 SHARED_IMAGE_X86_64 := out/x86_64/shared.elf
 NOTIFIER_IMAGE_X86_64 := out/x86_64/notifier.elf
+DEVICE_MANAGER_IMAGE_X86_64 := out/x86_64/device-manager.elf
+EXECSTRESS_IMAGE_X86_64 := out/x86_64/execstress.elf
 DISPLAY_IMAGE_X86_64 := out/x86_64/display.elf
 INPUT_IMAGE_X86_64 := out/x86_64/input.elf
 TERMINAL_IMAGE_X86_64 := out/x86_64/terminal.elf
@@ -99,7 +102,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 init-image-x86_64 initrd-image-x86_64 init-smoke-build-x86_64 init-smoke-x86_64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-probe-smoke-x86_64 m4a-display-smoke m4a-display-smoke-arm64 m4a-display-smoke-x86_64 m4a-input-smoke m4a-input-smoke-arm64 m4a-input-smoke-x86_64 m4a-terminal-smoke m4a-terminal-smoke-arm64 m4a-terminal-smoke-x86_64 shell-smoke-x86_64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 init-image-x86_64 initrd-image-x86_64 init-smoke-build-x86_64 init-smoke-x86_64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-probe-smoke-x86_64 m4a-display-smoke m4a-display-smoke-arm64 m4a-display-smoke-x86_64 m4a-input-smoke m4a-input-smoke-arm64 m4a-input-smoke-x86_64 m4a-terminal-smoke m4a-terminal-smoke-arm64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-arm64 m4a-terminal-scrollback-smoke-x86_64 exec-smoke-x86_64 shell-smoke-x86_64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -554,6 +557,8 @@ ap-init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos: smp online=2" --expect "funos: smp ap_timers=1" \
 	        --expect "funos-init: shared memory ok" \
 	        --expect "funos-init: capability transfer ok" \
+	        --expect "funos-init: device manager started" \
+	        --expect "funos-dmanager: ready" \
 	        --expect "funos-init: device probe done" \
 	        --expect "funos-init: device irq path ok" \
 	        --expect "funos-init: dma buffer mapping ok" \
@@ -566,9 +571,9 @@ $(SMP_SMOKE_RUN_TARGETS): smp-smoke-%: build-%
 	@$(PYTHON) tools/qemu.py --target $* --kernel out/$*/funos-kernel \
 	        --smoke --smp 4 --expect "funos: cpus=4" --expect "funos: cpu[3] id=0x3"
 
-init-image-arm64: $(INIT_IMAGE_ARM64)
+init-image-arm64: $(INIT_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64)
 
-init-image-x86_64: $(INIT_IMAGE_X86_64) $(CHILD_IMAGE_X86_64) $(CONSOLE_IMAGE_X86_64) $(SHELL_IMAGE_X86_64) $(SHARED_IMAGE_X86_64) $(NOTIFIER_IMAGE_X86_64) $(DISPLAY_IMAGE_X86_64) $(INPUT_IMAGE_X86_64) $(TERMINAL_IMAGE_X86_64)
+init-image-x86_64: $(INIT_IMAGE_X86_64) $(CHILD_IMAGE_X86_64) $(CONSOLE_IMAGE_X86_64) $(SHELL_IMAGE_X86_64) $(SHARED_IMAGE_X86_64) $(NOTIFIER_IMAGE_X86_64) $(DEVICE_MANAGER_IMAGE_X86_64) $(EXECSTRESS_IMAGE_X86_64) $(DISPLAY_IMAGE_X86_64) $(INPUT_IMAGE_X86_64) $(TERMINAL_IMAGE_X86_64)
 
 initrd-image-x86_64: $(INITRD_IMAGE_X86_64)
 
@@ -593,6 +598,8 @@ $(eval $(call build_x86_64_user,console,console-service,funos-console-service))
 $(eval $(call build_x86_64_user,shell,shell,funos-shell))
 $(eval $(call build_x86_64_user,shared,shared,funos-shared))
 $(eval $(call build_x86_64_user,notifier,notifier,funos-notifier))
+$(eval $(call build_x86_64_user,device-manager,device-manager,funos-device-manager))
+$(eval $(call build_x86_64_user,execstress,execstress,funos-execstress))
 
 $(DISPLAY_IMAGE_X86_64): target/sysroot/x86_64-user-funos/.stamp targets/x86_64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
@@ -629,11 +636,13 @@ $(TERMINAL_IMAGE_X86_64): target/sysroot/x86_64-user-funos/.stamp targets/x86_64
 	        --target-dir $(ROOT)/target/build/user-terminal-x86_64; \
 	    cp $(ROOT)/target/build/user-terminal-x86_64/x86_64-user-funos/release/funos-terminal-service $(ROOT)/out/x86_64/terminal.elf
 
-$(INITRD_IMAGE_X86_64): $(INIT_IMAGE_X86_64) $(CHILD_IMAGE_X86_64) $(CONSOLE_IMAGE_X86_64) $(SHELL_IMAGE_X86_64) $(SHARED_IMAGE_X86_64) $(NOTIFIER_IMAGE_X86_64) $(DISPLAY_IMAGE_X86_64) $(INPUT_IMAGE_X86_64) $(TERMINAL_IMAGE_X86_64) tools/make_initrd.py
+$(INITRD_IMAGE_X86_64): $(INIT_IMAGE_X86_64) $(CHILD_IMAGE_X86_64) $(CONSOLE_IMAGE_X86_64) $(SHELL_IMAGE_X86_64) $(SHARED_IMAGE_X86_64) $(NOTIFIER_IMAGE_X86_64) $(DEVICE_MANAGER_IMAGE_X86_64) $(EXECSTRESS_IMAGE_X86_64) $(DISPLAY_IMAGE_X86_64) $(INPUT_IMAGE_X86_64) $(TERMINAL_IMAGE_X86_64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/x86_64/initrd.img \
 	        init=$(ROOT)/out/x86_64/init.elf child=$(ROOT)/out/x86_64/child.elf \
 	        console=$(ROOT)/out/x86_64/console.elf shell=$(ROOT)/out/x86_64/shell.elf \
 	        shared=$(ROOT)/out/x86_64/shared.elf notifier=$(ROOT)/out/x86_64/notifier.elf \
+	        device-manager=$(ROOT)/out/x86_64/device-manager.elf \
+	        execstress=$(ROOT)/out/x86_64/execstress.elf \
 	        display=$(ROOT)/out/x86_64/display.elf input=$(ROOT)/out/x86_64/input.elf \
 	        terminal=$(ROOT)/out/x86_64/terminal.elf
 
@@ -662,6 +671,8 @@ init-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "funos-init: spawned child" \
 	        --expect "funos-init: notification wait ok" \
 	        --expect "funos-init: capability transfer ok" \
+	        --expect "funos-init: device manager started" \
+	        --expect "funos-dmanager: ready" \
 	        --expect "funos-init: device probe done" \
 	        --expect "funos-init: dma buffer mapping ok" \
 	        --expect "funos-init: surface mapping ok" \
@@ -691,7 +702,7 @@ m4a-probe-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "funos: devices=2 virtio_mmio=0" \
 	        --expect "funos-init: gpu device found" \
 	        --expect "funos-init: input device found" \
-	        --expect "funos-init: device polling path ok" \
+	        --expect "funos-init: device irq path ok" \
 	        --expect "funos-init: dma buffer mapping ok" \
 	        --expect "funos-init: surface mapping ok" \
 	        --expect "funos-init: display started" \
@@ -699,7 +710,7 @@ m4a-probe-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "funos-init: terminal started" \
 	        --expect "funos-display: start" \
 	        --expect "funos-display: virtio pci ok" \
-	        --expect "funos-display: poll ok" \
+	        --expect "funos-display: irq ok" \
 	        --expect "funos-display: test pattern ready" \
 	        --expect "funos-display: surface shared" \
 	        --expect "funos-input: start" \
@@ -714,12 +725,12 @@ m4a-display-smoke-x86_64: init-smoke-build-x86_64
 	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
 	        --smoke --gpu-only --initrd out/x86_64/initrd.img --timeout 20 \
 	        --expect "funos-init: gpu device found" \
-	        --expect "funos-init: device polling path ok" \
+	        --expect "funos-init: device irq path ok" \
 	        --expect "funos-init: display started" \
 	        --expect "funos-display: start" \
 	        --expect "funos-display: virtio pci ok" \
 	        --expect "funos-display: queue ok" \
-	        --expect "funos-display: poll ok" \
+	        --expect "funos-display: irq ok" \
 	        --expect "funos-display: display info 640x480" \
 	        --expect "funos-display: resource ok" \
 	        --expect "funos-display: backing ok" \
@@ -745,7 +756,7 @@ m4a-input-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "funos-input: virtio pci ok" \
 	        --expect "funos-input: queue ok" \
 	        --expect "funos-input: ready" \
-	        --expect "funos-input: poll ok" \
+	        --expect "funos-input: irq ok" \
 	        --expect "funos-input: key type=1 code=30 value=1" \
 	        --expect "funos-input: key type=1 code=30 value=0"
 
@@ -765,7 +776,9 @@ m4a-terminal-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "funos-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit" \
 	        --expect "funos-terminal: out funos> echo hi" \
 	        --expect "funos-terminal: out hi" \
-	        --require-regex '(?s)(?:.*funos-terminal: prompt){3}' \
+	        --expect "funos-terminal: out funos> echo Hello, World!" \
+	        --expect "funos-terminal: out Hello, World!" \
+	        --require-regex '(?s)(?:.*funos-terminal: prompt){4}' \
 	        --qmp-screendump out/x86_64/terminal.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 2,0,ffffff \
@@ -893,11 +906,24 @@ $(TERMINAL_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld
 	        --target-dir $(ROOT)/target/build/user-terminal-arm64; \
 	    cp $(ROOT)/target/build/user-terminal-arm64/arm64-funos/release/funos-terminal-service $(ROOT)/out/arm64/terminal.elf
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) tools/make_initrd.py
+$(DEVICE_MANAGER_IMAGE_ARM64): target/sysroot/arm64-funos/.stamp targets/arm64-user.ld \
+                    user/runtime/Cargo.toml user/runtime/src/lib.rs \
+                    user/device-manager/Cargo.toml user/device-manager/src/main.rs
+	@mkdir -p out/arm64 target/build/user-device-manager-arm64
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    cd $(ROOT)/user/device-manager && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --target $(ROOT)/targets/arm64-funos.json \
+	        --target-dir $(ROOT)/target/build/user-device-manager-arm64; \
+	    cp $(ROOT)/target/build/user-device-manager-arm64/arm64-funos/release/funos-device-manager $(ROOT)/out/arm64/device-manager.elf
+
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
 	        shared=$(ROOT)/out/arm64/shared.elf notifier=$(ROOT)/out/arm64/notifier.elf \
+	        device-manager=$(ROOT)/out/arm64/device-manager.elf \
 	        execstress=$(ROOT)/out/arm64/execstress.elf display=$(ROOT)/out/arm64/display.elf \
 	        input=$(ROOT)/out/arm64/input.elf terminal=$(ROOT)/out/arm64/terminal.elf
 
@@ -977,7 +1003,9 @@ m4a-terminal-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit" \
 	        --expect "funos-terminal: out funos> echo hi" \
 	        --expect "funos-terminal: out hi" \
-	        --require-regex '(?s)(?:.*funos-terminal: prompt){3}' \
+	        --expect "funos-terminal: out funos> echo Hello, World!" \
+	        --expect "funos-terminal: out Hello, World!" \
+	        --require-regex '(?s)(?:.*funos-terminal: prompt){4}' \
 	        --qmp-screendump out/arm64/terminal.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 2,0,ffffff \
@@ -1011,6 +1039,8 @@ init-smoke-arm64: init-smoke-build-arm64
 	        --expect "funos-init: spawned child" \
 	        --expect "funos-init: notification wait ok" \
 	        --expect "funos-init: capability transfer ok" \
+	        --expect "funos-init: device manager started" \
+	        --expect "funos-dmanager: ready" \
 	        --expect "funos-init: device probe done" \
 	        --expect "funos-init: device irq path ok" \
 	        --expect "funos-init: dma buffer mapping ok" \
@@ -1036,6 +1066,38 @@ shell-smoke-arm64: init-smoke-build-arm64
 	        --expect "hello-shell" --expect "exit 7" \
 	        --expect "funos-shell: bye" --expect "funos-init: shell exit=42" \
 	        --expect "funos: task exit code=42" --expect "funos: task exit code=0"
+
+exec-smoke-x86_64: init-smoke-build-x86_64
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	        --smoke --initrd out/x86_64/initrd.img --script tools/exec-smoke.json \
+	        --timeout 15 \
+	        --expect "funos: boot OK" --expect "funos: init starting" \
+	        --expect "funos-init: services started" --expect "funos-console: ready" \
+	        --expect "funos-shell: ready" --expect "funos-child: hello" \
+	        --expect "funos-init: shell exit=7" --expect "funos: task exit code=7" \
+	        --expect "funos: task exit code=0"
+
+m4a-terminal-scrollback-smoke: m4a-terminal-scrollback-smoke-arm64
+
+m4a-terminal-scrollback-smoke-arm64: init-smoke-build-arm64
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/funos-kernel-init-smoke \
+	        --smoke --visual --initrd out/arm64/initrd.img --timeout 30 \
+	        --script tools/scrollback-smoke.json \
+	        --expect "funos-init: device manager started" \
+	        --expect "funos-dmanager: ready" \
+	        --expect "funos-terminal: out scroll-ready" \
+	        --expect "funos-terminal: scrollback up" \
+	        --expect "funos-terminal: scrollback down"
+
+m4a-terminal-scrollback-smoke-x86_64: init-smoke-build-x86_64
+	@$(PYTHON) tools/qemu.py --target x86_64 --kernel out/x86_64/funos-kernel-init-smoke \
+	        --smoke --visual --initrd out/x86_64/initrd.img --timeout 30 \
+	        --script tools/scrollback-smoke.json \
+	        --expect "funos-init: device manager started" \
+	        --expect "funos-dmanager: ready" \
+	        --expect "funos-terminal: out scroll-ready" \
+	        --expect "funos-terminal: scrollback up" \
+	        --expect "funos-terminal: scrollback down"
 
 exec-smoke: exec-smoke-arm64
 
@@ -1165,7 +1227,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke init-smoke-x86_64 shell-smoke-x86_64 m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
 
 clean:
 	rm -rf target out

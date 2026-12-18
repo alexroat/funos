@@ -245,6 +245,8 @@ pub use x86_64::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::sched::{pic_mask_irq, pic_unmask_irq};
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub use x86_64::sched::{sched_activate, sched_build_user_context};
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::sched::{

@@ -115,11 +115,11 @@ fn header(address: u64, command: u32) {
     write_u32(address, 0, command);
 }
 
-/// Wait for a used-ring entry. Arm virtio-mmio uses the device IRQ; the
-/// x86_64 virtio-pci polling slice spins on the used index because no PCI/MSI
-/// interrupt route exists yet.
+/// Wait for a used-ring entry. Both transports use a kernel Device interrupt
+/// wait when an interrupt route is available; polling is only a fallback for a
+/// transport reported without an IRQ source.
 fn wait_completion(transport: &Transport, queue: &VirtQueue, gpu: u32) -> bool {
-    if transport.is_pci() {
+    if transport.polls() {
         let mut spins = 0u64;
         while !queue.used_pending() {
             spins += 1;
@@ -130,7 +130,24 @@ fn wait_completion(transport: &Transport, queue: &VirtQueue, gpu: u32) -> bool {
         }
         true
     } else {
-        rt::device_irq_wait_blocking(gpu).is_ok()
+        loop {
+            if rt::device_irq_wait_blocking(gpu).is_err() {
+                return false;
+            }
+            if queue.used_pending() {
+                return true;
+            }
+            // Legacy PCI INTx lines can be shared with another device. A wake
+            // for that device does not complete the GPU command: clear any GPU
+            // status we can see, acknowledge the shared line, and re-arm.
+            let status = transport.interrupt_status();
+            if status != 0 {
+                transport.interrupt_ack(status);
+            }
+            if rt::device_irq_ack(gpu).is_err() {
+                return false;
+            }
+        }
     }
 }
 
@@ -169,7 +186,7 @@ fn send_command(
     }
     if !*completion_seen {
         *completion_seen = true;
-        send_bytes(if transport.is_pci() { POLL_OK } else { IRQ_OK });
+        send_bytes(if transport.polls() { POLL_OK } else { IRQ_OK });
     }
     let status = transport.interrupt_status();
     if status != 0 {
@@ -316,6 +333,7 @@ pub extern "C" fn _start() -> ! {
                 device_offset: description.device_offset as u64,
                 notify_offset: description.notify_offset as u64,
                 notify_multiplier: description.notify_multiplier as u64,
+                irq_available: description.irq != 0,
             };
             Transport::pci(&config, GPU_DEVICE_ID)
         }

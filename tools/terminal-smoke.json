@@ -6,5 +6,9 @@
   {
     "expect": "funos-terminal: out commands: help, echo <text>, run <image>, exec <image>, exit",
     "keys": "echo hi\n"
+  },
+  {
+    "expect": "funos-terminal: out hi",
+    "keys": "echo Hello, World!\n"
   }
 ]

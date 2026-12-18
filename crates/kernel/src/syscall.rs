@@ -657,7 +657,7 @@ pub fn self_test() {
             Ok(handle) => handle,
             Err(_) => panic!("funos: device self-test: claim failed"),
         };
-        #[cfg(target_arch = "aarch64")]
+        #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
         {
             if !crate::device_irq::inject_for_test(0) {
                 panic!("funos: device irq self-test: injection failed");
@@ -671,6 +671,9 @@ pub fn self_test() {
             if !matches!(crate::process::device_irq_ack(process, device), Ok(())) {
                 panic!("funos: device irq self-test: ack failed");
             }
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
             // The scheduler initializes the GIC after the boot self-tests.
             // Initialize the distributor/CPU interface here so the SPI
             // register check exercises real GIC configuration; sched::start

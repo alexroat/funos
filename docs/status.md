@@ -36,7 +36,10 @@ M4a.3b1 (DMA/surface buffers), M4a.3b2 (per-device GIC IRQ delivery),
 M4a.4 (modern VirtIO MMIO transport, virtio-gpu 2D and display service),
 M4a.5 (virtio-input and input service), M4a.6 (terminal service, embedded
 bitmap font and visual shell), and M4a.7 (x86_64 user boot, virtio-pci and
-visual stack) are complete; M4a is accepted (ADR-0057). M4b storage is next
+visual stack) are complete; M4a is accepted (ADR-0057). Post-acceptance M4a
+remediation is complete: x86_64 PCI INTx/PIC completion (ADR-0058), a separate
+device-manager service (ADR-0059), terminal scrollback and QMP Shift
+(ADR-0060), and x86_64 native exec/exec-smoke (ADR-0061). M4b storage is next
 and has not started.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
@@ -48,11 +51,13 @@ CI. There is now per-device GIC SPI delivery for claimed Device capabilities on
 arm64 (M4a.3b2), a user-space virtio-gpu 2D display service with QMP-verified
 640x480 scanout (M4a.4), a virtio-input keyboard service receiving QMP-injected
 keys (M4a.5), a terminal service with a native visual shell (M4a.6), and the
-same visual stack on x86_64 through virtio-pci with polling completion
-(M4a.7), but still no general MSI/PCI interrupt framework, kernel framebuffer,
-device-driver framework, filesystem, networking, or POSIX layer. M4a is
-accepted by ADR-0057; M4b storage has not started. The reopened M3.5 gate is
-closed green by ADR-0046.
+same visual stack on x86_64 through virtio-pci (M4a.7), now with PCI INTx/PIC
+interrupt completion (ADR-0058), but still no general MSI/IOAPIC framework,
+kernel framebuffer, device-driver framework, filesystem, networking, or POSIX
+layer. The device manager is a separate service (ADR-0059); terminal scrollback
+and QMP Shift are present (ADR-0060), and x86_64 exec/exec-smoke is present
+(ADR-0061). M4a is accepted and the remediation is complete; M4b storage has
+not started. The reopened M3.5 gate is closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
 
@@ -363,12 +368,15 @@ closed green by ADR-0046.
 - Evidence: `make ci` exit 0 in 56 s (incremental final run), 0 warnings, 105
   host tests, all four kernel builds, 133 smoke OK results. See ADR-0056 and
   ADR-0057.
-- Limits: x86_64 completion is polled; no general PCI/MSI/IOAPIC interrupt
-  framework, hotplug, IOMMU, legacy I/O BAR, MSI-X, or kernel BAR assignment.
-  One 640x480 surface/terminal, ASCII glyphs, no mouse/resize/compositor, and
-  no multi-screen scrollback history remain. Init is the device manager
-  (ADR-0050); a separate restartable manager is future work. x86_64 has no
-  exec-smoke; some SMP/AP smokes remain arm64-only.
+- Limits at M4a.7: x86_64 completion was polled; no general
+  PCI/MSI/IOAPIC interrupt framework, hotplug, IOMMU, legacy I/O BAR, MSI-X, or
+  kernel BAR assignment. One 640x480 surface/terminal, ASCII glyphs, no
+  mouse/resize/compositor, and no multi-screen scrollback history. Init was the
+  device manager; x86_64 had no exec-smoke; some SMP/AP smokes remain
+  arm64-only. Post-acceptance: INTx/PIC replaces polling (ADR-0058), the device
+  manager is separate (ADR-0059), scrollback/Shift are present (ADR-0060), and
+  x86_64 exec-smoke is present (ADR-0061). A restartable manager, mouse,
+  compositor, Unicode, and MSI/IOAPIC remain future work.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -1220,7 +1228,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 56 s (incremental); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with key sequences, transcript and 640x480 2-pixel screendump, x86_64 `init-smoke`/`shell-smoke` and the x86_64 M4a probe/display/input/terminal QMP targets, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 178 s (full rebuild after kernel import change); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with Shifted key sequences, transcript and 640x480 2-pixel screendump, QMP scrollback tests with PageUp/PageDown markers on both architectures, x86_64 `init-smoke`/`shell-smoke`/`exec-smoke` and the x86_64 M4a probe/display/input/terminal QMP targets, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1352,8 +1360,10 @@ ADR-0046. M4a is complete and accepted (ADR-0057): M4a.1, M4a.2, M4a.3a, M4a.3b1
 (DMA/surface buffers), M4a.3b2 (per-device GIC IRQ delivery), M4a.4 (modern
 VirtIO MMIO transport, virtio-gpu 2D and display service), M4a.5 (virtio-input
 and input service), M4a.6 (terminal service, bitmap font and visual shell), and
-M4a.7 (x86_64 user boot, virtio-pci and visual stack) are complete. M4b storage
-is next and has not started. See `docs/m4a-plan.md`.
+M4a.7 (x86_64 user boot, virtio-pci and visual stack) are complete. The
+post-acceptance remediation (INTx/PIC, separate device manager, scrollback/QMP
+Shift, x86_64 exec-smoke) is also complete (ADR-0058..0061). M4b storage is
+next and has not started. See `docs/m4a-plan.md`.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture. arm64 M4a device mappings are explicit Device-nGnRnE; the
@@ -1467,3 +1477,4 @@ boundary
 - 2026-12-18: M4a.5 virtio-input/input service: 8-buffer `MultiQueue`, keyboard Device cap handoff to a separate input service, live keyboard IRQ, raw EV_KEY markers and `MSG_INPUT_EVENT` endpoint, QMP runner script actions and `send-key`, and `m4a-input-smoke`. `make ci` passed in 31 s (incremental) with 105 host tests, 0 warnings, and 126 smoke OK results.
 - 2026-12-18: M4a.6 terminal service/visual shell: surface cap + private damage endpoint handoff, 8x16 public-domain-derived font, terminal service, send-only shell output cap, QMP key sequences and deterministic transcript, and `m4a-terminal-smoke` with QMP screendump. Fixed the partial-transfer guest offset bug. `make ci` passed in 33 s (incremental) with 105 host tests, 0 warnings, and 127 smoke OK results.
 - 2026-12-18: M4a.7 x86_64 user boot/virtio-pci: dedicated x86_64 user target/linker/initrd, `int 0x80` runtime ABI, ELF loader/init-smoke, PCI scan and DeviceDescription, 8-page device window/uncached BAR mapping, polling virtio-pci transport, x86_64 init/shell/M4a QMP targets. `make ci` passed in 56 s (incremental) with 105 host tests, 0 warnings, and 133 smoke OK results. M4a accepted by ADR-0057.
+- 2026-12-18: M4a post-acceptance remediation: PCI INTx/PIC shared-line interrupts on x86_64, separate one-shot device-manager service, eight-screen terminal scrollback and PageUp/PageDown markers, QMP Shift chords and shifted terminal input, x86_64 native exec and exec-smoke. `make ci` passed in 178 s (full rebuild) with 105 host tests, 0 warnings, and 136 smoke OK results. See ADR-0058..0061.

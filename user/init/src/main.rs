@@ -1,8 +1,10 @@
-//! M4a init supervisor and bootstrap device manager.
+//! M4a init supervisor.
 //!
-//! It verifies spawn/wait, probes the virtio-mmio transports through the
-//! DeviceDirectory, hands the GPU Device capability to the display service, and
-//! starts the console/shell services with endpoint capabilities.
+//! It verifies spawn/wait, delegates DeviceDirectory ownership and exclusive
+//! device claims to a separate device-manager service, probes/maps the
+//! transferred Device capabilities, hands the GPU Device capability to the
+//! display service, and starts the console/shell services with endpoint
+//! capabilities.
 
 #![no_std]
 #![no_main]
@@ -34,9 +36,16 @@ static DMA_BUFFER_OK: &[u8] = b"funos-init: dma buffer mapping ok\n";
 static SURFACE_OK: &[u8] = b"funos-init: surface mapping ok\n";
 static BUFFER_FAILED: &[u8] = b"funos-init: dma/surface mapping failed\n";
 static DEVICE_IRQ_OK: &[u8] = b"funos-init: device irq path ok\n";
-static DEVICE_POLL_OK: &[u8] = b"funos-init: device polling path ok\n";
 static DISPLAY_NAME: &[u8] = b"display";
 static DISPLAY_STARTED: &[u8] = b"funos-init: display started\n";
+static DEVICE_MANAGER_NAME: &[u8] = b"device-manager";
+static DEVICE_MANAGER_STARTED: &[u8] = b"funos-init: device manager started\n";
+static DEVICE_MANAGER_WAIT_FAILED: &[u8] = b"funos-init: device manager wait failed\n";
+static DEVICE_MANAGER_SEND_FAILED: &[u8] = b"funos-init: device manager send failed\n";
+static DEVICE_MANAGER_COUNT_FAILED: &[u8] = b"funos-init: device manager count failed\n";
+static DEVICE_MANAGER_COUNT_TAG: &[u8] = b"funos-init: device manager count tag\n";
+static DEVICE_MANAGER_CAP_FAILED: &[u8] = b"funos-init: device manager cap failed\n";
+static DEVICE_MANAGER_EXIT: &[u8] = b"funos-init: device manager exit\n";
 static INPUT_NAME: &[u8] = b"input";
 static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
 static TERMINAL_NAME: &[u8] = b"terminal";
@@ -96,14 +105,41 @@ struct Devices {
 }
 
 fn probe_devices() -> Option<Devices> {
-    let directory = rt::BOOTSTRAP_CAP0;
-    let count = match rt::device_count(directory) {
-        Ok(count) => count,
+    let manager_requests = match rt::endpoint_create() {
+        Ok(handle) => handle,
         Err(_) => {
             let _ = rt::write(DEVICE_PROBE_FAILED);
             return None;
         }
     };
+    let manager_replies = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(DEVICE_PROBE_FAILED);
+            return None;
+        }
+    };
+    let manager = spawn_required(DEVICE_MANAGER_NAME, manager_requests, manager_replies);
+    let _ = rt::write(DEVICE_MANAGER_STARTED);
+    let directory_message = rt::Message::new(rt::MSG_DEVICE_MANAGER_DIRECTORY);
+    if rt::endpoint_send_cap_blocking(manager_requests, &directory_message, rt::BOOTSTRAP_CAP0)
+        .is_err()
+    {
+        let _ = rt::write(DEVICE_MANAGER_SEND_FAILED);
+        return None;
+    }
+    let count_message = match rt::endpoint_recv_blocking(manager_replies) {
+        Ok(message) => message,
+        Err(_) => {
+            let _ = rt::write(DEVICE_MANAGER_COUNT_FAILED);
+            return None;
+        }
+    };
+    if count_message.tag != rt::MSG_DEVICE_MANAGER_COUNT {
+        let _ = rt::write(DEVICE_MANAGER_COUNT_TAG);
+        return None;
+    }
+    let count = count_message.words[0];
     let probe_endpoint = match rt::endpoint_create() {
         Ok(handle) => handle,
         Err(_) => {
@@ -115,16 +151,20 @@ fn probe_devices() -> Option<Devices> {
     let mut input = 0u32;
     let mut probed = false;
     let mut irq_tested = false;
-    let mut pci_seen = false;
     let mut index = 0u32;
     while index < count {
-        let handle = match rt::device_claim(directory, index) {
-            Ok(handle) => handle,
-            Err(_) => {
-                let _ = rt::write(DEVICE_PROBE_FAILED);
+        let received = match rt::endpoint_recv_cap_blocking(manager_replies) {
+            Ok(received) if received.message.tag == rt::MSG_DEVICE_MANAGER_DEVICE => received,
+            _ => {
+                let _ = rt::write(DEVICE_MANAGER_CAP_FAILED);
                 return None;
             }
         };
+        let handle = received.capability;
+        if handle == 0 {
+            let _ = rt::write(DEVICE_MANAGER_CAP_FAILED);
+            return None;
+        }
         let address = match rt::device_map(handle) {
             Ok(address) => address,
             Err(_) => {
@@ -141,9 +181,6 @@ fn probe_devices() -> Option<Devices> {
                 return None;
             }
         };
-        if description.kind == rt::DEVICE_KIND_VIRTIO_PCI {
-            pci_seen = true;
-        }
         if !probed {
             // A device MMIO page must not be accepted as an ordinary user
             // syscall buffer. The kernel's normal-memory page check must reject
@@ -161,7 +198,8 @@ fn probe_devices() -> Option<Devices> {
         if !irq_tested {
             // Exercise the user wait/ack path without arming a real interrupt:
             // no event is pending yet, so a non-blocking wait must return
-            // WouldBlock, and ack must clear the still-disabled SPI state.
+            // WouldBlock, and ack must clear the still-disabled interrupt
+            // state on both GIC and legacy-PIC targets.
             if !matches!(
                 rt::device_irq_wait(handle, false),
                 Err(rt::ERROR_WOULD_BLOCK)
@@ -201,12 +239,22 @@ fn probe_devices() -> Option<Devices> {
     // Keep the GPU and input Device capabilities; the caller hands the GPU to
     // the display service and retains the input capability for M4a.5.
     let _ = rt::cap_revoke(probe_endpoint);
+    let _ = rt::cap_revoke(manager_requests);
+    let _ = rt::cap_revoke(manager_replies);
+    match rt::wait_blocking(manager) {
+        Ok(0) => {}
+        Ok(_) => {
+            let _ = rt::write(DEVICE_MANAGER_EXIT);
+            return None;
+        }
+        Err(_) => {
+            let _ = rt::write(DEVICE_MANAGER_WAIT_FAILED);
+            return None;
+        }
+    }
+    let _ = rt::cap_revoke(manager);
     if irq_tested {
-        let _ = rt::write(if pci_seen {
-            DEVICE_POLL_OK
-        } else {
-            DEVICE_IRQ_OK
-        });
+        let _ = rt::write(DEVICE_IRQ_OK);
     }
     let _ = rt::write(DEVICE_PROBE_DONE);
     Some(Devices { gpu, input })

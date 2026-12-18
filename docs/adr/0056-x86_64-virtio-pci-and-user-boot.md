@@ -86,9 +86,10 @@ PCI/MSI/IOAPIC interrupt framework yet.
 
 ## Limits
 
-- x86_64 virtio-pci has no hardware interrupt path; completion is polled. A
-  general PCI/MSI/IOAPIC framework remains future work. This is an accepted
-  M4a performance limitation and does not change the capability boundary.
+- At M4a.7, x86_64 virtio-pci had no hardware interrupt path; completion was
+  polled. Follow-up: ADR-0058 adds PCI INTx/PIC completion with shared-line
+  handling; polling remains only as a fallback for devices without an IRQ route.
+  A general PCI/MSI/IOAPIC framework remains future work.
 - No PCI BAR assignment by the kernel, no hotplug, no IOMMU, and no bridge
   configuration beyond the bus scan; QEMU/SeaBIOS must assign the modern BARs.
 - The x86_64 visual slice is QEMU `pc`/modern BAR4 only. Legacy virtio-pci I/O

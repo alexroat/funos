@@ -7,7 +7,9 @@ virtio-mmio discovery), M4a.2 (endpoint capability transport), M4a.3a
 (device directory/capabilities/MMIO), M4a.3b1 (DMA/surface buffers),
 M4a.3b2 (per-device GIC IRQ delivery), M4a.4 (VirtIO MMIO and display), M4a.5
 (virtio-input/input), M4a.6 (terminal/visual shell), and M4a.7 (x86_64 user
-boot/virtio-pci/visual) are complete; see `docs/m4a-plan.md`.
+boot/virtio-pci/visual) are complete; post-acceptance remediation (x86_64
+PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift,
+x86_64 exec-smoke) is complete (ADR-0058..0061); see `docs/m4a-plan.md`.
 
 ## Acceptance
 

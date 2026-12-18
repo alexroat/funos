@@ -88,3 +88,5 @@ only that device's MMIO window without putting a driver in the kernel.
   display and input services.
 - The device manager is still the init service. Splitting it into a separate
   restartable device-manager service belongs with the driver/service work.
+  Follow-up: ADR-0059 split DeviceDirectory/claim ownership into a separate
+  one-shot `device-manager` service; a restartable manager remains future work.
