@@ -26,7 +26,7 @@ rules, and the current transitional limits. It is part of the M3.5 gate's
 | `RUNQUEUES[cpu]` | `IrqLock<RunQueue>` | Per-CPU ready queues, round-robin cursors, current thread, idle thread, ticks, need-resched | Per-CPU lock. Taken only after `THREADS` when both are required. Never followed by `THREADS`, `PROCESSES`, `CAPS`, or `OBJECTS`. |
 | `CONSOLE_LOCK` | `IrqLock<()>` | Serial console output | Leaf lock. Used from thread and interrupt context. |
 | `FRAME_ALLOCATOR` | `IrqLock<FrameAllocator>` | Physical frame free list | Leaf lock. Frame zeroing happens after the allocator lock is released; reclaim frees frames under it. |
-| `tlb::LOCK` | `SpinLock<()>` | One in-flight TLB shootdown request | Independent of the scheduler and process/capability/object locks. The timer hook performs shootdowns before `preempt`/`activate`. Target CPUs never take it. Waiters poll pending TLB IPIs while spinning. |
+| `tlb::LOCK` | `SpinLock<()>` | One in-flight TLB shootdown request | The initiator masks local interrupts for the whole request; waiting initiators poll pending TLB IPIs. Target CPUs never take it. Independent of the scheduler and process/capability/object locks. |
 | `PENDING` | `PendingIpis` atomics | Pending IPI bits per CPU/kind | Lock-free. |
 | Per-CPU state | Atomics / banked registers | Online/timer state, IRQ stacks, current hardware id | No shared lock. |
 | x86 TSS/GDT | Per-CPU static data | TSS descriptors, ESP0/RSP0, IST1, TSS selector in TR | One TSS per CPU; BSP builds descriptors before SIPI; APs load their own TR. |
@@ -61,7 +61,9 @@ Rules in force:
    process/object -> scheduler edge.
 4. No process/capability/object path prints while its locks are held.
    Debug/evidence prints happen after the locks are released.
-5. The TLB shootdown lock is never taken while `THREADS`, a run-queue lock,
+5. The TLB shootdown initiator masks local interrupts for the whole request and
+   waits while holding the request lock; waiting initiators poll pending TLB
+   IPIs. The TLB lock is never taken while `THREADS`, a run-queue lock,
    `PROCESSES`, `CAPS`, or `OBJECTS` is held. The local test hook runs after the
    timer tick but before `preempt`/`activate`, while the target address space is
    still active. Target handlers are lock-free with respect to the scheduler and
@@ -93,10 +95,11 @@ still serialize on the object-domain lock. Per-object endpoint/notification
 locks are a future scalability item, not part of the reopened objective's
 process/capability/object split.
 
-The TLB stress uses CPU0 as a single initiator. The global shootdown lock's
-concurrent-initiator polling path is the next hardening item (M3.5j). Until
-then, the lock serializes requests and target CPUs are lock-free with respect
-to it.
+M3.5j fixed the GICv2 IAR source-CPUID bug on arm64 and arm32 and added
+`smp-tlb-multi-smoke`, where every online CPU initiates concurrent shootdowns.
+The TLB request lock remains a global per-request lock; concurrent initiators
+serialize while one request is in flight. Target CPUs are lock-free with
+respect to it.
 
 ## Evidence
 
@@ -107,7 +110,11 @@ to it.
   run on all four targets under `task-smoke`.
 - Kernel stress: `make smp-sched-smoke`, `make smp-tlb-smoke`,
   `make smp-ipc-smoke` (all-target cross-core notification wakeup),
-  `smp-exec-smoke`, `smp-user-smoke`, `smp-irq-tlb-smoke`, and the `ap-smoke` /
-  `task-*` matrices.
-- `make ci`: exit 0 in 80 s, 0 warnings, 99 host tests, all four kernel builds,
-  and the full smoke/SMP matrix.
+  `smp-exec-smoke`, `smp-user-smoke`, `smp-irq-tlb-smoke`,
+  `smp-tlb-multi-smoke` (all online CPUs initiate; all four targets at 2/4
+  vCPUs), and the `ap-smoke` / `task-*` matrices.
+- The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
+  interrupt ID before dispatch; the source CPUID is not part of the ID
+  (ADR-0045).
+- `make ci`: exit 0 in 120 s, 0 warnings, 99 host tests, all four kernel builds,
+  and the full smoke/SMP matrix. The reopened M3.5 gate is closed by ADR-0046.

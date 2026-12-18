@@ -226,8 +226,9 @@ stress with target AP workers under timer and reschedule-IPI load. **M3.5 was re
 multi-initiator TLB hardening. M3.5h has split the global scheduler lock into
 `THREADS` plus per-CPU run queues (ADR-0043); M3.5i has removed the global
 `KERNEL` lock and introduced `PROCESSES`, per-process `CAPS`, and `OBJECTS`
-locks (ADR-0044). Concurrent TLB hardening remains. M4a is blocked until the
-reopened gate is green.
+locks (ADR-0044). M3.5j fixed the GICv2 IAR source-CPUID handling and added
+multi-initiator TLB stress (ADR-0045). ADR-0046 closes the reopened gate GREEN;
+M4a is unblocked and no M4a code has been started.
 
 ## Multicore model
 
@@ -509,3 +510,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0042: M3.5 reopened for full lock split and TLB concurrency.
 - ADR-0043: scheduler lock split.
 - ADR-0044: process/capability/object lock split.
+- ADR-0045: GICv2 SGI source-CPUID mask and multi-initiator TLB stress.
+- ADR-0046: M3.5 reopened gate review and closure.

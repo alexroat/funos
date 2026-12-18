@@ -5,6 +5,11 @@
 //! online CPU, and waits until each target has invalidated its own TLB and
 //! acknowledged. The target side never takes the scheduler lock: it only reads
 //! the request and calls the architecture invalidation routine.
+//!
+//! The request masks local interrupts for its whole critical section. Waiting
+//! initiators poll the pending TLB IPI while spinning for the global request
+//! lock, so timer/reschedule interrupts cannot preempt a holder and leave every
+//! other initiator spinning forever.
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -65,7 +70,11 @@ pub fn shootdown(root: usize, vaddr: usize, length: usize) -> ShootdownStats {
             }
         }
     };
-    let _guard = acquire();
+    // Disable interrupts before taking the request lock. A preempting timer or
+    // reschedule IPI must not switch away while this CPU owns the global TLB
+    // request state; waiters poll TLB IPIs explicitly in `acquire`.
+    let flags = crate::arch::interrupts_disable();
+    let guard = acquire();
     let old = SEQUENCE.load(Ordering::Relaxed);
     let mut sequence = old.wrapping_add(1);
     if sequence == 0 {
@@ -96,11 +105,16 @@ pub fn shootdown(root: usize, vaddr: usize, length: usize) -> ShootdownStats {
     while ACKS.load(Ordering::Acquire) < online {
         core::hint::spin_loop();
     }
-    ShootdownStats {
+    let stats = ShootdownStats {
         acks: ACKS.load(Ordering::Acquire),
         matched: MATCHED.load(Ordering::Acquire),
         matched_mask: MATCH_MASK.load(Ordering::Acquire),
-    }
+    };
+    // Release the request lock before restoring the caller's interrupt state.
+    // A newly posted TLB IPI stays pending until interrupts are unmasked.
+    drop(guard);
+    crate::arch::interrupts_restore(flags);
+    stats
 }
 
 /// Handle a TLB shootdown request on the executing CPU.

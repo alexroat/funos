@@ -1,9 +1,9 @@
 # M3 implementation plan
 
 Status: M3 objective complete (2026-12-17); process-owned address spaces, service
-restart, and non-arm64 user loaders are deferred hardening. M3.5 SMP gate is in
-progress (M3.5a, M3.5b, M3.5c1, M3.5c2, M3.5c3, M3.5d1, M3.5d2, M3.5e1, M3.5e2, M3.5f1, M3.5f2a, M3.5f2b, M3.5f2c, M3.5f2d, M3.5f2e, M3.5f2f, and the gate review complete; M3.5 is green; see
-`docs/m35-plan.md`) and remains before M4a. Started 2026-12-17; M3.0 (native ABI and capability-table
+restart, and non-arm64 user loaders are deferred hardening. The M3.5 SMP gate is
+CLOSED GREEN per ADR-0046 after the ADR-0042 reopening (M3.5h/i/j complete); see
+`docs/m35-plan.md`. M4a is unblocked; no M4a code has been started. Started 2026-12-17; M3.0 (native ABI and capability-table
 model), M3.1a (global object table), M3.1b1 (explicit blocking/wait queues),
 M3.1b2a (thread table / run-queue split), M3.1b2b (thread identity and
 kernel-stack reclaim), M3.2a (native IPC message/capability-space/object
@@ -118,7 +118,8 @@ board support.
 - **Post-M3 hardening (deferred):** process-owned address spaces, service
   restart policy, non-arm64 user loaders/console services, timeouts/reply
   ordering, and a non-polling serial input path. The M3 objective list is
-  complete; M3.5 SMP gate remains before M4a.
+  complete; the M3.5 SMP gate is closed GREEN by ADR-0046 (M4a next, no M4a
+  code started).
 - **M3.3b2c Process-ownership and service hardening:** move address-space
   ownership onto the process, service restart policy, init manifest, and
   non-arm64 user loaders.
@@ -142,7 +143,7 @@ board support.
 - Measure and record IPC round-trip, context-switch, syscall, service restart,
   and shell command timings. QEMU TCG is correctness evidence, not a performance
   baseline.
-- M3.5 gate was reopened by ADR-0042 for the full lock split and multi-initiator TLB hardening; M4a is blocked until the reopened gate is green.
+- M3.5 gate was reopened by ADR-0042 for the full lock split and multi-initiator TLB hardening; ADR-0046 closes it GREEN. M4a is unblocked; no M4a code started.
 
 ## Design constraints
 

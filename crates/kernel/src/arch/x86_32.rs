@@ -223,6 +223,12 @@ pub fn run_smp_irq_tlb_smoke() {
     crate::sched::run_smp_irq_tlb_smoke()
 }
 
+/// Cross-core concurrent-initiator TLB stress path.
+#[cfg(feature = "smp-tlb-multi-smoke")]
+pub fn run_smp_tlb_multi_smoke() {
+    crate::sched::run_smp_tlb_multi_smoke()
+}
+
 /// M2.5 feature-gated user-task exit/fault smoke path.
 #[cfg(feature = "task-smoke")]
 pub fn run_task_smoke() {

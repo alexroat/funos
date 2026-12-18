@@ -1,6 +1,6 @@
 # ADR-0042: Reopen M3.5 for full lock split and TLB concurrency
 
-- Status: Accepted (2026-12-18)
+- Status: Accepted (2026-12-18); gate status closed by ADR-0046
 - Date: 2026-12-18
 - Scope: reopen the M3.5 SMP gate after the initial closure
 - Supersedes: the gate-green status recorded by ADR-0041 (ADR-0041 remains the
@@ -37,4 +37,4 @@ required workstreams are:
 - The gate is not green at this commit. The previous ADR-0041 evidence remains
   valid for the functionality it recorded, but its gate-closure decision is
   superseded for the lock and TLB criteria.
-- M4a remains blocked until a new gate review records closure.
+- M4a remained blocked until ADR-0046 recorded the reopened gate closure.

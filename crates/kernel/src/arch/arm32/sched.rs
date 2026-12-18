@@ -298,11 +298,13 @@ extern "C" {
 
 /// Timer IRQ path from the IRQ entry. Returns the frame to resume.
 pub fn timer_interrupt(frame: usize) -> usize {
-    let intid = read32(GICC_BASE + GICC_IAR);
-    if intid == GIC_SPURIOUS {
+    let raw = read32(GICC_BASE + GICC_IAR);
+    if raw == GIC_SPURIOUS {
         return frame;
     }
-    write32(GICC_BASE + GICC_EOIR, intid);
+    write32(GICC_BASE + GICC_EOIR, raw);
+    // GICv2 GICC_IAR includes the source CPUID in bits [12:10] for SGIs.
+    let intid = raw & 0x3ff;
     if intid == TIMER_IRQ {
         timer_rearm();
         if let Some(index) = crate::percpu::current_index() {

@@ -117,15 +117,17 @@ pub fn start_local_timer() {
     }
 }
 
-/// Acknowledge the current GIC interrupt, returning its ID. Spurious reads
-/// are returned without an EOI write.
+/// Acknowledge the current GIC interrupt and return the interrupt ID.
+/// GICv2 GICC_IAR includes the source CPUID in bits [12:10] for SGIs, so the
+/// raw value is written to EOIR but dispatch must compare only the 10-bit
+/// interrupt ID. Spurious reads are returned without an EOI write.
 pub fn acknowledge_irq() -> u32 {
-    let intid = read32(GICC_BASE + GICC_IAR);
-    if intid == GIC_SPURIOUS {
-        return intid;
+    let raw = read32(GICC_BASE + GICC_IAR);
+    if raw == GIC_SPURIOUS {
+        return raw;
     }
-    write32(GICC_BASE + GICC_EOIR, intid);
-    intid
+    write32(GICC_BASE + GICC_EOIR, raw);
+    raw & 0x3ff
 }
 
 /// Rearm this CPU's local timer after acknowledging its PPI.

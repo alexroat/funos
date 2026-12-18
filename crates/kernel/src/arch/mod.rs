@@ -34,6 +34,8 @@ pub use arm32::run_smp_ipc_smoke;
 pub use arm32::run_smp_irq_tlb_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "arm"))]
 pub use arm32::run_smp_sched_smoke;
+#[cfg(all(feature = "smp-tlb-multi-smoke", target_arch = "arm"))]
+pub use arm32::run_smp_tlb_multi_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "arm"))]
 pub use arm32::run_smp_user_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "arm"))]
@@ -95,6 +97,8 @@ pub use arm64::run_smp_ipc_smoke;
 pub use arm64::run_smp_irq_tlb_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
 pub use arm64::run_smp_sched_smoke;
+#[cfg(all(feature = "smp-tlb-multi-smoke", target_arch = "aarch64"))]
+pub use arm64::run_smp_tlb_multi_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "aarch64"))]
 pub use arm64::run_smp_user_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "aarch64"))]
@@ -150,6 +154,8 @@ pub use x86_32::run_smp_ipc_smoke;
 pub use x86_32::run_smp_irq_tlb_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86"))]
 pub use x86_32::run_smp_sched_smoke;
+#[cfg(all(feature = "smp-tlb-multi-smoke", target_arch = "x86"))]
+pub use x86_32::run_smp_tlb_multi_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "x86"))]
 pub use x86_32::run_smp_user_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "x86"))]
@@ -203,6 +209,8 @@ pub use x86_64::run_smp_ipc_smoke;
 pub use x86_64::run_smp_irq_tlb_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_smp_sched_smoke;
+#[cfg(all(feature = "smp-tlb-multi-smoke", target_arch = "x86_64"))]
+pub use x86_64::run_smp_tlb_multi_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "x86_64"))]
 pub use x86_64::run_smp_user_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "x86_64"))]

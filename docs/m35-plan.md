@@ -1,10 +1,9 @@
 # M3.5 SMP gate plan
 
-Status: **REOPENED (2026-12-18)** per ADR-0042. The initial ADR-0041 closure
-accepted the global locks; the reopened gate must remove the temporary global
-`SCHEDULER`/`KERNEL` locks and harden multi-initiator TLB shootdown. M3.5h
-removed `SCHEDULER` and M3.5i removed `KERNEL`; multi-initiator TLB hardening
-(M3.5j) remains. M4a is blocked until the reopened gate is green.
+Status: **CLOSED GREEN (2026-12-18)** per ADR-0046. The ADR-0042 reopening is
+complete: M3.5h removed `SCHEDULER`, M3.5i removed `KERNEL`, and M3.5j fixed and
+stressed concurrent TLB initiators. M4a is unblocked; no M4a code has been
+started.
 
 ## Acceptance
 
@@ -15,7 +14,8 @@ parallel spawn/exec/exit, shared-memory/TLB and IRQ cases; `-smp 1` still
 passes. The original "no permanent big kernel lock" criterion (ADR-0009/0028)
 was deferred by ADR-0041; ADR-0042 reopened it. M3.5h removed `SCHEDULER` and
 M3.5i removed `KERNEL`, leaving documented narrower process/capability/object
-and thread-table domain locks. Concurrent TLB initiator hardening remains.
+and thread-table domain locks. M3.5j completed concurrent TLB initiator
+hardening; ADR-0046 closes the gate GREEN.
 
 ## Increments
 
@@ -56,8 +56,10 @@ and thread-table domain locks. Concurrent TLB initiator hardening remains.
 - **M3.5i Process/capability/object lock split (complete 2026-12-18):**
   `KERNEL` removed; `PROCESSES`, per-process `CAPS`, and `OBJECTS` locks with
   documented ordering. See ADR-0044.
-- **M3.5j Concurrent TLB shootdown initiator hardening and stress (next).**
-- **M3.5k Reopened gate review.**
+- **M3.5j Concurrent TLB initiator hardening and stress (complete 2026-12-18):**
+  GICv2 IAR source CPUID mask and all-CPU `smp-tlb-multi-smoke`. See ADR-0045.
+- **M3.5k Reopened gate review (complete 2026-12-18):** M3.5 is GREEN per
+  ADR-0046; M4a is unblocked and no M4a code has been started.
 
 ## Evidence
 
@@ -123,3 +125,7 @@ and thread-table domain locks. Concurrent TLB initiator hardening remains.
   with 96 host tests.
 - M3.5i: process/capability/object lock split; task self-tests and full SMP
   matrix passed. `make ci` passed in 80 s with 99 host tests and 0 warnings.
+- M3.5j: GICv2 IAR source-CPUID fix and all-CPU TLB stress on all four targets;
+  `make smp-tlb-multi-smoke` passes 2/4 vCPUs; `make ci` passed in 120 s with
+  99 host tests and 0 warnings.
+- M3.5k: reopened gate review (ADR-0046); M3.5 is GREEN; M4a unblocked.

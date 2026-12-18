@@ -31,8 +31,8 @@ const THREAD_STACK_PAGES: usize = 4;
 const KERNEL_THREADS: usize = 64;
 
 // Lock order: THREADS -> RUNQUEUES[cpu]. No path takes a run-queue lock and
-// then the thread-table lock. The global KERNEL lock (process/object tables)
-// may nest outside THREADS when it calls wake_thread.
+// then the thread-table lock. Process/capability/object locks may nest outside
+// THREADS when they call wake_thread.
 static THREADS: IrqLock<ThreadTable<KERNEL_THREADS>> = IrqLock::new(ThreadTable::new());
 static RUNQUEUES: [IrqLock<RunQueue>; MAX_CPUS] = [
     IrqLock::new(RunQueue::new()),
@@ -909,6 +909,134 @@ pub fn run_smp_irq_tlb_smoke() -> ! {
         panic!("smp irq tlb: failed to create waiter");
     }
     crate::console::print(format_args!("funos: smp irq tlb stress starting\n"));
+    start_cpu(0)
+}
+
+#[cfg(feature = "smp-tlb-multi-smoke")]
+const SMP_TLB_MULTI_ROUNDS: usize = 64;
+#[cfg(feature = "smp-tlb-multi-smoke")]
+static SMP_TLB_MULTI_READY: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "smp-tlb-multi-smoke")]
+static SMP_TLB_MULTI_DONE: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "smp-tlb-multi-smoke")]
+static SMP_TLB_MULTI_FAILURES: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "smp-tlb-multi-smoke")]
+static SMP_TLB_MULTI_ACKS: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "smp-tlb-multi-smoke")]
+static SMP_TLB_MULTI_MATCHED: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "smp-tlb-multi-smoke")]
+static SMP_TLB_MULTI_SHOOTS: AtomicUsize = AtomicUsize::new(0);
+
+/// Every online CPU concurrently initiates cross-core TLB shootdowns. The
+/// initiator threads do not mask interrupts around the request: the shootdown
+/// path owns that mask, so a timer or reschedule IPI cannot preempt a holder
+/// of the global TLB request lock.
+#[cfg(feature = "smp-tlb-multi-smoke")]
+extern "C" fn smp_tlb_multi_initiator(cpu: usize) {
+    let root = crate::arch::tlb_current_root();
+    let online = crate::percpu::online_count();
+    let mut ok = root != 0 && online >= 2;
+    SMP_TLB_MULTI_READY.fetch_add(1, Ordering::AcqRel);
+    while SMP_TLB_MULTI_READY.load(Ordering::Acquire) < online {
+        core::hint::spin_loop();
+    }
+    let mut round = 0usize;
+    while ok && round < SMP_TLB_MULTI_ROUNDS {
+        let stats = tlb_shootdown(root, 0x1000, 4096);
+        SMP_TLB_MULTI_ACKS.fetch_add(stats.acks, Ordering::AcqRel);
+        SMP_TLB_MULTI_MATCHED.fetch_add(stats.matched, Ordering::AcqRel);
+        if stats.acks != online || stats.matched != online {
+            ok = false;
+            break;
+        }
+        SMP_TLB_MULTI_SHOOTS.fetch_add(1, Ordering::AcqRel);
+        if online > 1 {
+            let target = (cpu + 1 + (round % (online - 1))) % online;
+            let _ = crate::smp::send_reschedule_ipi(target);
+        }
+        round += 1;
+    }
+    if !ok {
+        SMP_TLB_MULTI_FAILURES.fetch_add(1, Ordering::AcqRel);
+    }
+    SMP_TLB_MULTI_DONE.fetch_add(1, Ordering::AcqRel);
+}
+
+#[cfg(feature = "smp-tlb-multi-smoke")]
+extern "C" fn smp_tlb_multi_waiter(workers: usize) {
+    while SMP_TLB_MULTI_DONE.load(Ordering::Acquire) < workers {
+        core::hint::spin_loop();
+    }
+    let expected = SMP_TLB_MULTI_ROUNDS * workers;
+    let shoots = SMP_TLB_MULTI_SHOOTS.load(Ordering::Acquire);
+    let acks = SMP_TLB_MULTI_ACKS.load(Ordering::Acquire);
+    let matched = SMP_TLB_MULTI_MATCHED.load(Ordering::Acquire);
+    if SMP_TLB_MULTI_FAILURES.load(Ordering::Acquire) != 0
+        || shoots != expected
+        || acks != expected * workers
+        || matched != expected * workers
+    {
+        crate::console::print(format_args!(
+            "funos: smp tlb multi stress failed failures={} shoots={}/{} acks={} matched={}\n",
+            SMP_TLB_MULTI_FAILURES.load(Ordering::Acquire),
+            shoots,
+            expected,
+            acks,
+            matched
+        ));
+        return;
+    }
+    crate::console::print(format_args!(
+        "funos: smp tlb multi stress ok rounds={} cpus={} initiators={} shoots={} ipi={}\n",
+        SMP_TLB_MULTI_ROUNDS,
+        workers,
+        workers,
+        shoots,
+        crate::smp::reschedule_ipi_count()
+    ));
+}
+
+#[cfg(feature = "smp-tlb-multi-smoke")]
+pub fn run_smp_tlb_multi_smoke() -> ! {
+    crate::arch::sched_prepare();
+    let online = crate::percpu::online_count();
+    if online < 2 {
+        panic!("smp tlb multi: requires at least two online CPUs");
+    }
+    if crate::arch::tlb_current_root() == 0 {
+        panic!("smp tlb multi: kernel root unavailable");
+    }
+    let mut cpu = 0usize;
+    while cpu < MAX_CPUS {
+        if crate::percpu::is_online(cpu)
+            && create_thread_on(
+                cpu,
+                ThreadKind::Kernel,
+                1,
+                smp_tlb_multi_initiator as usize,
+                cpu,
+            )
+            .is_none()
+        {
+            panic!("smp tlb multi: failed to create initiator");
+        }
+        cpu += 1;
+    }
+    if create_thread_on(0, ThreadKind::Idle, PRIORITY_IDLE, smp_idle as usize, 0).is_none() {
+        panic!("smp tlb multi: failed to create CPU0 idle thread");
+    }
+    if create_thread_on(
+        0,
+        ThreadKind::Kernel,
+        2,
+        smp_tlb_multi_waiter as usize,
+        online,
+    )
+    .is_none()
+    {
+        panic!("smp tlb multi: failed to create waiter");
+    }
+    crate::console::print(format_args!("funos: smp tlb multi stress starting\n"));
     start_cpu(0)
 }
 

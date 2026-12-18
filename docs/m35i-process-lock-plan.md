@@ -66,5 +66,6 @@ future scalability item and are not required by the reopened objective.
   process, shared-memory, and VM self-tests all passed.
 - `make ci`: exit 0 in 80 s, 0 warnings, full 2/4-vCPU SMP matrix on x86_32,
   x86_64, arm32, and arm64.
-- Remaining: M3.5j concurrent TLB shootdown initiator hardening, then the
-  reopened M3.5 gate review; M4a remains blocked.
+- M3.5j completed concurrent TLB initiator hardening (ADR-0045); ADR-0046
+  closes the reopened M3.5 gate GREEN. M4a is unblocked; no M4a code has been
+  started.

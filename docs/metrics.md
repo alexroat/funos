@@ -714,6 +714,31 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: `PROCESSES`/`OBJECTS` remain global domain locks and endpoint IPC
   serializes on `OBJECTS`; concurrent TLB initiators (M3.5j) remain.
 
+## M3.5j multi-initiator TLB evidence (2026-12-18)
+
+- GICv2 `GICC_IAR` source-CPUID bug fixed on arm64 and arm32: raw IAR is
+  written to `GICC_EOIR`; dispatch uses `raw & 0x3ff`.
+- `smp-tlb-multi-smoke`: every online CPU initiates concurrently; 64 rounds per
+  initiator; reschedule-IPI load; exact ACK/matched totals required.
+- All four targets at 2/4 vCPUs: 8 success lines in the final CI (2-vCPU
+  `shoots=128`, 4-vCPU `shoots=256`).
+- `make ci`: exit 0 in 120 s, 0 warnings, 99 host tests.
+- Limits: TLB request lock remains global per-request; no per-object endpoint
+  locks. See ADR-0045.
+
+## M3.5 reopened gate closure (2026-12-18)
+
+- ADR-0046 closes the ADR-0042 reopened gate GREEN after M3.5h (scheduler lock
+  split), M3.5i (process/capability/object lock split), and M3.5j
+  (multi-initiator TLB hardening).
+- Final `make ci`: exit 0 in 120 s, 0 warnings, 99 host tests (23 ABI + 76
+  kernel-core), four kernel builds, and the complete smoke/SMP matrix.
+- `make smp-tlb-multi-smoke`: all four targets at 2/4 vCPUs; eight success
+  lines.
+- `make task-smoke`: capability, IPC, process, shared-memory, and VM self-tests
+  pass on all four targets.
+- M3.5 is GREEN; M4a is unblocked and no M4a code has been started.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

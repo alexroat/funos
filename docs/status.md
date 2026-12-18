@@ -9,7 +9,7 @@ M0/M1/M2 and the **M3 objective list are complete**. M3 delivered the native
 handle/error/object ABI, capability tables, endpoints, notifications, shared
 memory, blocking waits, initrd/static ELF loading, spawn/exec/wait, a minimal
 native runtime, a separate user-space console service, and a native serial
-shell. **M3.5 SMP gate is REOPENED (ADR-0042); the ADR-0041 closure is superseded**: M3.5a (CPU topology discovery and the
+shell. **M3.5 SMP gate is CLOSED GREEN (ADR-0046); the ADR-0042 reopening is complete**: M3.5a (CPU topology discovery and the
 2/4-vCPU QEMU matrix), M3.5b (per-CPU online state and arm64 PSCI AP bring-up),
 M3.5c1 (per-CPU timer/GIC and AP IRQ foundation), M3.5c2 (per-CPU scheduler and
 current-thread state), and M3.5c3 (reschedule IPI and idle-target wakeup) are
@@ -27,10 +27,10 @@ notification wakeup of a blocked user thread. The arm32 four-vCPU instability
 was a shared IRQ-mode stack and is fixed with per-CPU IRQ stacks. Per-AP x86
 TSS, a cross-CPU user-mode smoke, a parallel initrd loader/exec/exit stress,
 cross-target blocking IPC, and repeated IRQ/TLB stress are complete. The gate
-was initially closed by ADR-0041, but **M3.5 is now REOPENED by ADR-0042**.
-The scheduler split (M3.5h) and the process/capability/object split (M3.5i) are
-complete; multi-initiator TLB shootdown hardening (M3.5j) remains. M4a is
-blocked until the reopened gate is green.
+was initially closed by ADR-0041, reopened by ADR-0042, and is now **CLOSED
+GREEN by ADR-0046**. The scheduler split (M3.5h), process/capability/object
+split (M3.5i), and multi-initiator TLB hardening (M3.5j) are complete. M4a is
+unblocked; no M4a code has been started.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -38,8 +38,8 @@ guard/pointer faults, local TLB shootdown, stress) remain complete on all four
 targets. The reference target is arm64 QEMU virt (ADR-0014); validation order
 is arm64 -> x86_64 -> arm32 -> x86_32, while all four targets keep booting in
 CI. There is still no general interrupt framework, device-driver framework,
-filesystem, networking, framebuffer, or POSIX layer. The local `make ci` pipeline
-passes; this does not by itself close the reopened M3.5 gate.
+filesystem, networking, framebuffer, or POSIX layer. The reopened M3.5 gate
+is closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
 
@@ -55,9 +55,9 @@ passes; this does not by itself close the reopened M3.5 gate.
 - Host tests: 96 (23 ABI + 73 kernel-core). Full SMP suite (`smp-sched`,
   `smp-tlb`, `smp-ipc`, `smp-user`, `smp-exec`, `smp-irq-tlb`) passes on all
   four targets at 2/4 vCPUs. `make ci`: exit 0 in 116 s, 0 warnings.
-- `THREADS` remains a global narrower lock; M3.5i completed the
-  process/capability/object split, and concurrent TLB hardening (M3.5j)
-  remains.
+- `THREADS` remains a global narrower lock. M3.5i completed the
+  process/capability/object split and M3.5j completed concurrent TLB
+  hardening; the gate is closed by ADR-0046.
 
 ## M3.5i: process/capability/object lock split (complete 2026-12-18)
 
@@ -83,10 +83,26 @@ passes; this does not by itself close the reopened M3.5 gate.
   SMP matrix passes at 2/4 vCPUs. `make ci`: exit 0 in 80 s, 0 warnings.
 - Limits: `PROCESSES` and `OBJECTS` are global domain locks and `THREADS` is
   the approved narrower global lock; endpoint/notification operations serialize
-  on `OBJECTS`. Multi-initiator TLB hardening (M3.5j) remains. See ADR-0044 and
-  `docs/m35i-process-lock-plan.md`.
+  on `OBJECTS`. Multi-initiator TLB hardening was completed by M3.5j. See
+  ADR-0044 and `docs/m35i-process-lock-plan.md`.
 
-## M3.5 reopened work (in progress, 2026-12-18)
+## M3.5j: concurrent TLB initiators (complete 2026-12-18)
+
+- Root cause: GICv2 `GICC_IAR` carries the SGI source CPUID in bits [12:10].
+  The arm64/arm32 paths compared the raw IAR value with the 10-bit SGI ID, so
+  SGIs from CPU1..3 were acknowledged but dispatch fell through. The
+  CPU0-only stress masked the bug; x86 vectors have no source CPUID field.
+- Fix: arm64 and arm32 write the raw IAR value to `GICC_EOIR` and dispatch on
+  `raw & 0x3ff`. `tlb::shootdown` masks local interrupts for the whole request
+  while waiting initiators poll TLB IPIs; the multi-initiator test calls the
+  API without external masking. See ADR-0045.
+- New `smp-tlb-multi-smoke`: every online CPU initiates; the barrier admits all
+  online CPUs; 64 kernel-root shootdowns per initiator with reschedule-IPI load;
+  exact ACK and matched totals are checked. All four targets pass at 2/4 vCPUs.
+- `make ci`: exit 0 in 120 s, 0 warnings, 99 host tests. The final CI contains
+  eight multi-initiator success lines across the four targets.
+
+## M3.5 reopened work (complete 2026-12-18)
 
 - **Scope (ADR-0042):** remove the temporary global `SCHEDULER` and `KERNEL`
   locks, harden concurrent TLB shootdown initiators, then re-run the full
@@ -97,13 +113,15 @@ passes; this does not by itself close the reopened M3.5 gate.
 - **M3.5i process/capability/object lock split (complete 2026-12-18):**
   `KERNEL` removed; `PROCESSES`, per-process `CAPS`, and `OBJECTS` locks in
   place with documented ordering. See ADR-0044.
-- **Next increment:** M3.5j concurrent TLB shootdown initiator hardening and
-  stress.
-- M4a is blocked again until the reopened gate is green.
+- **M3.5j concurrent TLB initiator hardening (complete 2026-12-18):** GICv2
+  IAR source CPUID mask on arm64/arm32 and all-CPU `smp-tlb-multi-smoke`
+  stress. See ADR-0045.
+- **M3.5k reopened gate review (complete 2026-12-18):** M3.5 is GREEN per
+  ADR-0046. M4a is unblocked; no M4a code has been started.
 
-## M3.5 gate closure (historical; superseded by ADR-0042 on 2026-12-18)
+## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
-- **Gate GREEN at that time; now reopened.** The objective is satisfied with evidence on all four targets:
+- **Gate GREEN at that time; reopened by ADR-0042 and finally closed GREEN by ADR-0046.** The objective is satisfied with evidence on all four targets:
   2-4 vCPU boot/AP bring-up, per-CPU scheduler/timer/stacks, cross-core
   notification wakeup, TLB shootdown and stress, atomic refcount tests,
   documented locking, parallel initrd loader/exec/exit stress, and repeated
@@ -951,7 +969,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 80 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 99 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 120 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 99 host tests, four kernel builds, four smoke tests, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1077,8 +1095,8 @@ M3.0, M3.1a, M3.1b1, M3.1b2a, M3.1b2b, M3.2a, M3.2b, M3.2c1, M3.2c2, M3.3a,
 M3.3b1, M3.3b2a, M3.3b2b, M3.3b3/M3.4a, M3.2c3a, and M3.2c3b are complete.
 The M3 objective list is complete. Deferred hardening: process-owned address
 spaces, service restart, non-arm64 user loaders/console services, timeouts/
-reply ordering, and a non-polling serial input path. M3.5 remains the gate
-before M4a.
+reply ordering, and a non-polling serial input path. M3.5 is closed GREEN by
+ADR-0046; M4a is next (no M4a code started).
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -1178,3 +1196,5 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5h scheduler lock split: `THREADS` plus per-CPU `RUNQUEUES`, lock order `KERNEL -> THREADS -> RUNQUEUES[cpu]`. `make ci` passed in 116 s with 96 host tests.
 - 2026-12-18: M3.5i preparation: release-report primitives for object/capability teardown and documented process/capability/object lock design. `make ci` passed in 125 s with 99 host tests.
 - 2026-12-18: M3.5i process/capability/object lock split: `KERNEL` removed; `PROCESSES`, per-process `CAPS`, and `OBJECTS` locks added with documented ordering, per-process wait queues, and final-reference object cleanup. `make ci` passed in 80 s with 99 host tests and 0 warnings.
+- 2026-12-18: M3.5j concurrent TLB initiators: fixed GICv2 IAR source CPUID handling on arm64/arm32, added `smp-tlb-multi-smoke` for every online CPU at 2/4 vCPUs on all four targets, and kept the TLB request IRQ-safe. `make ci` passed in 120 s with 99 host tests and 0 warnings.
+- 2026-12-18: Reopened M3.5 gate review complete (ADR-0046): scheduler, process/capability/object, and TLB criteria evidenced on all four targets; M3.5 is GREEN. M4a is unblocked; no M4a code started.

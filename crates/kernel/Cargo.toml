@@ -51,5 +51,7 @@ smp-user-smoke = ["task-smoke"]
 smp-exec-smoke = ["task-smoke"]
 # Test-only: repeated cross-core IRQ/TLB stress on all online CPUs.
 smp-irq-tlb-smoke = ["smp-sched-smoke"]
+# Test-only: every online CPU concurrently initiates TLB shootdowns.
+smp-tlb-multi-smoke = ["smp-sched-smoke"]
 # Test-only: load the init ELF from the arm64 initrd boot module.
 init-smoke = ["task-smoke"]
