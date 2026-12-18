@@ -5,7 +5,7 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Current status: M0/M1/M2 and the M3 objective list are complete. M3.5 SMP gate is GREEN (ADR-0041): M3.5a CPU topology, M3.5b arm64 PSCI AP bring-up, M3.5c1 per-CPU timer/AP IRQ, M3.5c2 per-CPU scheduler, M3.5c3 reschedule IPI, M3.5d1 x86_64 AP bring-up, M3.5d2 x86_64 per-CPU timer/scheduler/IPI, M3.5e1 arm32/x86_32 AP bring-up, M3.5e2 all-target per-CPU timers/schedulers/IPIs, M3.5f1 cross-core TLB shootdown, M3.5f2a arm32 per-CPU IRQ stacks, M3.5f2b arm64 cross-core notification wakeup/locking inventory, M3.5f2c per-AP x86 TSS/multi-CPU user mode, M3.5f2d parallel loader/exec/exit stress, M3.5f2e cross-target blocking IPC, and M3.5f2f repeated cross-core IRQ/TLB stress are complete. **The M3.5 SMP gate is GREEN; M4a may proceed, but no M4a code has been started.**
+**Current status: M0/M1/M2 and the M3 objective list are complete. M3.5 SMP gate is REOPENED (ADR-0042): M3.5a CPU topology, M3.5b arm64 PSCI AP bring-up, M3.5c1 per-CPU timer/AP IRQ, M3.5c2 per-CPU scheduler, M3.5c3 reschedule IPI, M3.5d1 x86_64 AP bring-up, M3.5d2 x86_64 per-CPU timer/scheduler/IPI, M3.5e1 arm32/x86_32 AP bring-up, M3.5e2 all-target per-CPU timers/schedulers/IPIs, M3.5f1 cross-core TLB shootdown, M3.5f2a arm32 per-CPU IRQ stacks, M3.5f2b arm64 cross-core notification wakeup/locking inventory, M3.5f2c per-AP x86 TSS/multi-CPU user mode, M3.5f2d parallel loader/exec/exit stress, M3.5f2e cross-target blocking IPC, and M3.5f2f repeated cross-core IRQ/TLB stress are complete. **M3.5 was reopened by ADR-0042 to complete the full lock split and multi-initiator TLB hardening; M4a is blocked again until the reopened gate is green.**
 All four targets boot headless QEMU to a serial boot summary, the smoke tests
 pass, and the panic path is tested. M2.2 installs W^X kernel page tables on all
 four targets. M2.3 has feature-gated user-mode test paths on all four targets
@@ -209,8 +209,8 @@ console is the way to observe a boot.
   `smp-ipc-smoke`.
 - M3.5f2f repeated cross-core IRQ/TLB stress: 64 CPU0 TLB shootdowns with AP
   workers under timer and reschedule-IPI load, all-target 2/4 smoke.
-- M3.5 gate review: objective-to-evidence review complete, final `make ci` in
-  27 s with 0 warnings and 95 host tests; **gate green**.
+- M3.5 gate review: initial closure recorded in ADR-0041, then **reopened by
+  ADR-0042** for the full lock split and multi-initiator TLB hardening.
 - M2.5 user-task termination, pointer hardening, multi-task address-space
   isolation, user-mode timer preemption, and local TLB shootdown on all four
   targets: scheduled user tasks, user interrupt frames, `exit`/fault

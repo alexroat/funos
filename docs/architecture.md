@@ -222,10 +222,8 @@ runs one user thread on every online CPU. M3.5f2d adds an arm64 initrd stress
 that runs two processes per CPU through `exec("child")` and exit. M3.5f2e
 enables blocking waits on all four targets and gives arm32 a full SVC trap
 frame for cross-core wakeups. M3.5f2f adds a repeated cross-core IRQ/TLB
-stress with target AP workers under timer and reschedule-IPI load. **The M3.5
-SMP gate is GREEN**; the scheduler lock split and multi-initiator TLB polling
-stress are post-gate scalability work. M4a may proceed; no M4a code has been
-started.
+stress with target AP workers under timer and reschedule-IPI load. **M3.5 was reopened by ADR-0042** to complete the full lock split and
+multi-initiator TLB hardening. M4a is blocked until the reopened gate is green.
 
 ## Multicore model
 

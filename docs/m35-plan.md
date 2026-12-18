@@ -1,7 +1,9 @@
 # M3.5 SMP gate plan
 
-Status: complete — **gate GREEN (2026-12-18)** per ADR-0041. M3 objective list
-and M3.5 are complete; M4a may begin but has not been started in this session.
+Status: **REOPENED (2026-12-18)** per ADR-0042. The initial ADR-0041 closure
+accepted the global locks; the reopened gate must remove the temporary global
+`SCHEDULER`/`KERNEL` locks and harden multi-initiator TLB shootdown. M4a is
+blocked until the reopened gate is green.
 
 ## Acceptance
 

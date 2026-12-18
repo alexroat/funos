@@ -142,7 +142,7 @@ board support.
 - Measure and record IPC round-trip, context-switch, syscall, service restart,
   and shell command timings. QEMU TCG is correctness evidence, not a performance
   baseline.
-- M3.5 gate is GREEN (ADR-0041); M4a device-service work may begin but has not been started in this session.
+- M3.5 gate was reopened by ADR-0042 for the full lock split and multi-initiator TLB hardening; M4a is blocked until the reopened gate is green.
 
 ## Design constraints
 

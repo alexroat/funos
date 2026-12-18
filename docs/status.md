@@ -9,7 +9,7 @@ M0/M1/M2 and the **M3 objective list are complete**. M3 delivered the native
 handle/error/object ABI, capability tables, endpoints, notifications, shared
 memory, blocking waits, initrd/static ELF loading, spawn/exec/wait, a minimal
 native runtime, a separate user-space console service, and a native serial
-shell. **M3.5 SMP gate is GREEN (ADR-0041)**: M3.5a (CPU topology discovery and the
+shell. **M3.5 SMP gate is REOPENED (ADR-0042); the ADR-0041 closure is superseded**: M3.5a (CPU topology discovery and the
 2/4-vCPU QEMU matrix), M3.5b (per-CPU online state and arm64 PSCI AP bring-up),
 M3.5c1 (per-CPU timer/GIC and AP IRQ foundation), M3.5c2 (per-CPU scheduler and
 current-thread state), and M3.5c3 (reschedule IPI and idle-target wakeup) are
@@ -27,7 +27,10 @@ notification wakeup of a blocked user thread. The arm32 four-vCPU instability
 was a shared IRQ-mode stack and is fixed with per-CPU IRQ stacks. Per-AP x86
 TSS, a cross-CPU user-mode smoke, a parallel initrd loader/exec/exit stress,
 cross-target blocking IPC, and repeated IRQ/TLB stress are complete. The gate
-is GREEN; M4a may proceed, but no M4a code has been started.
+was initially closed by ADR-0041, but **M3.5 is now REOPENED by ADR-0042** to
+remove the temporary global `KERNEL`/`SCHEDULER` locks and to harden
+multi-initiator TLB shootdown. M4a is blocked again until the reopened gate is
+green.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -38,9 +41,17 @@ CI. There is still no general interrupt framework, device-driver framework,
 filesystem, networking, framebuffer, or POSIX layer. The local `make ci` gate
 is green.
 
-## M3.5 gate closure (complete 2026-12-18)
+## M3.5 reopened work (in progress, 2026-12-18)
 
-- **Gate GREEN.** The objective is satisfied with evidence on all four targets:
+- **Scope (ADR-0042):** remove the temporary global `SCHEDULER` and `KERNEL`
+  locks, harden concurrent TLB shootdown initiators, then re-run the full
+  four-target matrix and gate review.
+- **Current increment:** M3.5h scheduler lock split.
+- M4a is blocked again until the reopened gate is green.
+
+## M3.5 gate closure (historical; superseded by ADR-0042 on 2026-12-18)
+
+- **Gate GREEN at that time; now reopened.** The objective is satisfied with evidence on all four targets:
   2-4 vCPU boot/AP bring-up, per-CPU scheduler/timer/stacks, cross-core
   notification wakeup, TLB shootdown and stress, atomic refcount tests,
   documented locking, parallel initrd loader/exec/exit stress, and repeated
