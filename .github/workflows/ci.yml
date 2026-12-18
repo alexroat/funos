@@ -1,8 +1,10 @@
 name: ci
 
+# Local gate: run `make ci` on the development machine. Automatic GitHub
+# Actions triggers are intentionally disabled because hosted CI minutes are not
+# available; use workflow_dispatch only for an explicit manual run.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   all-targets:
