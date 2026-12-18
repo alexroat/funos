@@ -30,12 +30,46 @@ impl ReceivedMessage {
     }
 }
 
+/// A capability carried by one queued message. The object reference is owned
+/// by the endpoint queue until the receiver installs it in a capability table.
+/// Values are raw so this portable model does not depend on kernel object types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapTransfer {
+    object: u32,
+    rights: u32,
+    badge: u32,
+}
+
+impl CapTransfer {
+    pub const fn new(object: u32, rights: u32, badge: u32) -> CapTransfer {
+        CapTransfer {
+            object,
+            rights,
+            badge,
+        }
+    }
+
+    pub const fn object(self) -> u32 {
+        self.object
+    }
+
+    pub const fn rights(self) -> u32 {
+        self.rights
+    }
+
+    pub const fn badge(self) -> u32 {
+        self.badge
+    }
+}
+
 /// Bounded asynchronous message queue. `Q` is the number of queued messages;
 /// `W` is the number of waiters tracked per direction. Neither is an ABI
-/// constant.
+/// constant. A message may carry one capability; normal `try_recv` refuses a
+/// head message with a transfer so a queue reference cannot be silently lost.
 pub struct Endpoint<const Q: usize = 8, const W: usize = 8> {
     queue: [Message; Q],
     badges: [Badge; Q],
+    transfers: [Option<CapTransfer>; Q],
     head: usize,
     len: usize,
     senders: WaitQueue<W>,
@@ -47,6 +81,7 @@ impl<const Q: usize, const W: usize> Endpoint<Q, W> {
         Endpoint {
             queue: [Message::EMPTY; Q],
             badges: [Badge::NONE; Q],
+            transfers: [None; Q],
             head: 0,
             len: 0,
             senders: WaitQueue::new(),
@@ -67,17 +102,34 @@ impl<const Q: usize, const W: usize> Endpoint<Q, W> {
     }
 
     pub fn try_send(&mut self, message: Message, badge: Badge) -> SysResult<()> {
+        self.try_send_with_transfer(message, badge, None)
+    }
+
+    pub fn try_send_with_transfer(
+        &mut self,
+        message: Message,
+        badge: Badge,
+        transfer: Option<CapTransfer>,
+    ) -> SysResult<()> {
         if self.len == Q {
             return Err(Error::WouldBlock);
         }
         let index = (self.head + self.len) % Q;
         self.queue[index] = message;
         self.badges[index] = badge;
+        self.transfers[index] = transfer;
         self.len += 1;
         Ok(())
     }
 
     pub fn try_recv(&mut self) -> Option<ReceivedMessage> {
+        if self.head_has_transfer() {
+            return None;
+        }
+        self.try_recv_with_transfer().map(|(received, _)| received)
+    }
+
+    pub fn try_recv_with_transfer(&mut self) -> Option<(ReceivedMessage, Option<CapTransfer>)> {
         if self.len == 0 {
             return None;
         }
@@ -85,9 +137,29 @@ impl<const Q: usize, const W: usize> Endpoint<Q, W> {
             message: self.queue[self.head],
             sender_badge: self.badges[self.head],
         };
+        let transfer = self.transfers[self.head].take();
         self.head = (self.head + 1) % Q;
         self.len -= 1;
-        Some(received)
+        Some((received, transfer))
+    }
+
+    /// Inspect the head message without removing it. Used to install a
+    /// transferred capability before the message is dequeued.
+    pub fn peek_with_transfer(&self) -> Option<(ReceivedMessage, Option<CapTransfer>)> {
+        if self.len == 0 {
+            return None;
+        }
+        Some((
+            ReceivedMessage {
+                message: self.queue[self.head],
+                sender_badge: self.badges[self.head],
+            },
+            self.transfers[self.head],
+        ))
+    }
+
+    pub fn head_has_transfer(&self) -> bool {
+        self.len > 0 && self.transfers[self.head].is_some()
     }
 
     /// Enqueue a message and wake one receiver. A full endpoint returns
@@ -274,7 +346,7 @@ impl SharedMemory {
 
 #[cfg(test)]
 mod tests {
-    use super::{Endpoint, Notification, SharedMemory};
+    use super::{CapTransfer, Endpoint, Notification, SharedMemory};
     use crate::sched::{Scheduler, ThreadId, ThreadKind, ThreadState};
     use funos_abi::{Badge, Error, Message};
 
@@ -310,6 +382,27 @@ mod tests {
         assert_eq!(b.sender_badge(), Badge::new(20));
         assert!(endpoint.try_recv().is_none());
         assert!(endpoint.is_empty());
+    }
+
+    #[test]
+    fn endpoint_carries_one_capability_per_message() {
+        let mut endpoint = Endpoint::<3, 4>::new();
+        let transfer = CapTransfer::new(0x1234_0001, 0x15, 0x99);
+        endpoint
+            .try_send_with_transfer(Message::new(1), Badge::new(7), Some(transfer))
+            .unwrap();
+        endpoint.try_send(Message::new(2), Badge::NONE).unwrap();
+        assert!(endpoint.head_has_transfer());
+        assert!(endpoint.try_recv().is_none());
+        assert_eq!(endpoint.peek_with_transfer().unwrap().1, Some(transfer));
+        let (received, carried) = endpoint.try_recv_with_transfer().unwrap();
+        assert_eq!(received.message().tag, 1);
+        assert_eq!(received.sender_badge(), Badge::new(7));
+        assert_eq!(carried, Some(transfer));
+        let (received, carried) = endpoint.try_recv_with_transfer().unwrap();
+        assert_eq!(received.message().tag, 2);
+        assert_eq!(carried, None);
+        assert!(!endpoint.head_has_transfer());
     }
 
     #[test]

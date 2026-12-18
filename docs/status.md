@@ -30,7 +30,8 @@ cross-target blocking IPC, and repeated IRQ/TLB stress are complete. The gate
 was initially closed by ADR-0041, reopened by ADR-0042, and is now **CLOSED
 GREEN by ADR-0046**. The scheduler split (M3.5h), process/capability/object
 split (M3.5i), and multi-initiator TLB hardening (M3.5j) are complete. M4a is
-in progress; M4a.1 (boot handoff and virtio-mmio discovery) is complete.
+in progress; M4a.1 (boot handoff and virtio-mmio discovery) and M4a.2
+(endpoint capability transport) are complete; M4a.3 is next.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
 M2.3/M2.4/M2.5 (user mode, scheduler/timer preemption, task termination,
@@ -137,6 +138,32 @@ is closed green by ADR-0046.
 - Verification: `make ci` exit 0 in 133 s, 0 warnings, 100 host tests (24 ABI +
   76 kernel-core); arm64 init, shell, exec, SMP-exec, and AP-init tests pass on
   the real DTB. See ADR-0047 and `docs/m4a-plan.md`.
+
+## M4a.2: endpoint capability transport (complete 2026-12-18)
+
+- Endpoints carry at most one capability per message. `SYSCALL_ENDPOINT_SEND_CAP`
+  (`0x1b`) moves a capability out of the sender into the queued message;
+  `SYSCALL_ENDPOINT_RECV_CAP` (`0x1c`) installs it in the receiver. The sender
+  badge remains the receive result and the new capability handle is written to
+  user memory (zero means no attachment). A nonblocking full receiver table
+  leaves the message queued.
+- Normal `SYSCALL_ENDPOINT_RECV` returns `NotSupported` and leaves a
+  capability-bearing head message queued, so an old receiver cannot silently
+  drop a transferred object reference.
+- Endpoint, notification, and shared-memory creator capabilities include
+  `TRANSFER`; process, thread, and address-space capabilities are not
+  transferable. Self-transfer of the sending endpoint object is rejected.
+  Spawn bootstrap capabilities still strip `MANAGE`/`TRANSFER`.
+- Endpoint teardown drains queued capabilities and releases their object
+  references (including shared-memory frames) recursively. Multi-endpoint
+  reference cycles can leak bounded object references; see ADR-0048.
+- Tests: 103 host tests (24 ABI + 79 kernel-core); the kernel self-test and the
+  user init self-test cover transfer, refusal, handle use, and queued-cap
+  teardown. Init, shell, exec, and AP-init smokes require the new markers.
+- Found and fixed an x86_64 32 KiB boot-stack overflow when transfer metadata
+  grew `ObjectState`: all boot stacks are now 128 KiB (ADR-0049). Full `make ci`
+  passes in 143 s with 0 warnings and 103 host tests.
+- See ADR-0048 and ADR-0049.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -988,7 +1015,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 133 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 100 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 143 s (incremental full run); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 103 host tests, four kernel builds, four smoke tests with arm32/arm64 real-DTB device assertions, four panic-smoke tests, all-target `smp-smoke`, all-target `smp-sched-smoke`, all-target `smp-tlb-smoke`, all-target `smp-ipc-smoke`, all-target `smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`, all-target `smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1116,7 +1143,8 @@ The M3 objective list is complete. Deferred hardening: process-owned address
 spaces, service restart, non-arm64 user loaders/console services, timeouts/
 reply ordering, and a non-polling serial input path. M3.5 is closed GREEN by
 ADR-0046. M4a is in progress: M4a.1 (boot handoff and virtio-mmio discovery)
-is complete; M4a.2 (capability transport) is next. See `docs/m4a-plan.md`.
+and M4a.2 (endpoint capability transport) are complete; M4a.3 (device
+capabilities and resource graph) is next. See `docs/m4a-plan.md`.
 
 Still required before M3 service code hardens: fix the kernel virtual
 layout/KPTI posture and make MMIO mappings explicit Device mappings rather than
@@ -1219,3 +1247,4 @@ remain behind the M3.5 SMP gate; no service work outruns the security boundary
 - 2026-12-18: M3.5j concurrent TLB initiators: fixed GICv2 IAR source CPUID handling on arm64/arm32, added `smp-tlb-multi-smoke` for every online CPU at 2/4 vCPUs on all four targets, and kept the TLB request IRQ-safe. `make ci` passed in 120 s with 99 host tests and 0 warnings.
 - 2026-12-18: Reopened M3.5 gate review complete (ADR-0046): scheduler, process/capability/object, and TLB criteria evidenced on all four targets; M3.5 is GREEN. M4a is unblocked; no M4a code started.
 - 2026-12-18: M4a.1 boot handoff and virtio-mmio discovery: real QEMU arm64 DTB, initrd bootarg handoff, `BootInfo` device table (32 transports), and arm32/arm64 device smoke assertions. `make ci` passed in 133 s with 100 host tests and 0 warnings.
+- 2026-12-18: M4a.2 endpoint capability transport: one capability per queued message, send/recv-capability syscalls, normal-receive refusal, transfer whitelist, queued-cap teardown, kernel/user self-tests, and 128 KiB boot stacks after the x86_64 stack overflow finding. `make ci` passed in 143 s with 103 host tests and 0 warnings.

@@ -538,7 +538,8 @@ ap-init-smoke-arm64: init-smoke-build-arm64
 	        --smoke --initrd out/arm64/initrd.img --smp 2 --timeout 15 \
 	        --expect "funos: cpu 1 online" --expect "funos: cpu 1 timer ok" \
 	        --expect "funos: smp online=2" --expect "funos: smp ap_timers=1" \
-	        --expect "funos-init: shared memory ok" --expect "funos> "
+	        --expect "funos-init: shared memory ok" \
+	        --expect "funos-init: capability transfer ok" --expect "funos> "
 
 
 $(SMP_SMOKE_RUN_TARGETS): smp-smoke-%: build-%
@@ -657,11 +658,13 @@ init-smoke-arm64: init-smoke-build-arm64
 	        --smoke --initrd out/arm64/initrd.img \
 	        --expect "funos: capability self-test ok" \
 	        --expect "funos: ipc self-test ok" --expect "funos: vm self-test ok" \
+	        --expect "funos: capability-transfer self-test ok" \
 	        --expect "funos: process self-test ok" \
 	        --expect "funos: shared-memory self-test ok" --expect "funos: init starting" \
 	        --expect "funos-init: hello" --expect "funos-init: shared memory ok" \
 	        --expect "funos-init: spawned child" \
 	        --expect "funos-init: notification wait ok" \
+	        --expect "funos-init: capability transfer ok" \
 	        --expect "funos-child: hello" --expect "funos-init: child exit=7" \
 	        --expect "funos: task exit code=7" \
 	        --expect "funos-init: services started" \

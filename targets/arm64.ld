@@ -37,6 +37,8 @@ SECTIONS {
         *(.bss .bss.*)
         *(COMMON)
         . = ALIGN(16);
+        /* 128 KiB boot stack for BootInfo, lazy ObjectState initialization,
+         * and the boot self-tests. */
         __stack_bottom = .;
         . += 0x20000;
         __stack_top = .;

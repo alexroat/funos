@@ -47,8 +47,10 @@ SECTIONS {
         *(.bss .bss.*)
         *(COMMON)
         . = ALIGN(16);
+        /* 128 KiB boot stack, matching arm64. BootInfo and the lazy
+         * ObjectState initialization need substantial headroom. */
         __stack_bottom = .;
-        . += 0x8000;
+        . += 0x20000;
         __stack_top = .;
         __bss_end = .;
     } :text

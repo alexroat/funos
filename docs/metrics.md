@@ -750,6 +750,23 @@ Observed markers (QEMU/TCG, one vCPU):
 - Scope limit: discovery only; no device capability, MMIO mapping, IRQ
   delivery, DMA, or VirtIO driver yet. See ADR-0047 and `docs/m4a-plan.md`.
 
+## M4a.2 capability transport evidence (2026-12-18)
+
+- `make ci`: exit 0 in 143 s, 0 warnings, 103 host tests (24 ABI + 79
+  kernel-core), all four kernel builds, and the full smoke/SMP matrix.
+- Kernel self-test (`funos: capability-transfer self-test ok`) and user init
+  self-test (`funos-init: capability transfer ok`) run on all four targets;
+  init, shell, exec, and AP-init smokes require the user marker.
+- Host tests cover one-capability queue metadata, normal-receive refusal,
+  `CapabilitySpace::take`, and the transfer whitelist; the kernel self-test
+  verifies queued shared-memory frames are released only when the endpoint is
+  destroyed.
+- x86_64 boot stack finding: the 32 KiB stack overflowed when ObjectState grew;
+  all boot stacks are 128 KiB and the full matrix passes (ADR-0049).
+- Limits: one capability per message; endpoint/notification/shared-memory only;
+  process/thread/address-space capabilities are not transferable; endpoint
+  reference cycles are bounded but possible. See ADR-0048.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

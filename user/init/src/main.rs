@@ -24,6 +24,7 @@ static SHARED_OK: &[u8] = b"funos-init: shared memory ok\n";
 static SHARED_FAILED: &[u8] = b"funos-init: shared memory failed\n";
 static NOTIFIER_NAME: &[u8] = b"notifier";
 static NOTIFICATION_OK: &[u8] = b"funos-init: notification wait ok\n";
+static CAP_TRANSFER_OK: &[u8] = b"funos-init: capability transfer ok\n";
 static NOTIFICATION_FAILED: &[u8] = b"funos-init: notification wait failed\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
@@ -162,6 +163,75 @@ pub extern "C" fn _start() -> ! {
     let _ = rt::cap_revoke(notifier);
     let _ = rt::cap_revoke(notification);
     let _ = rt::write(NOTIFICATION_OK);
+
+    // M4a.2: move a notification capability through an endpoint, verify a
+    // normal receive refuses the capability-bearing message, then use the
+    // installed handle.
+    let transfer_endpoint = match rt::endpoint_create() {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(NOTIFICATION_FAILED);
+            rt::exit(6);
+        }
+    };
+    let transfer_note = match rt::notification_create() {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(NOTIFICATION_FAILED);
+            rt::exit(6);
+        }
+    };
+    let moved_note = match rt::cap_dup(
+        transfer_note,
+        rt::RIGHTS_WAIT | rt::RIGHTS_SIGNAL | rt::RIGHTS_TRANSFER,
+    ) {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(NOTIFICATION_FAILED);
+            rt::exit(6);
+        }
+    };
+    let transfer_message = rt::Message::new(0x4341_5000);
+    if rt::endpoint_send_cap(transfer_endpoint, &transfer_message, moved_note).is_err() {
+        let _ = rt::write(NOTIFICATION_FAILED);
+        rt::exit(6);
+    }
+    if !matches!(
+        rt::endpoint_recv(transfer_endpoint),
+        Err(rt::ERROR_NOT_SUPPORTED)
+    ) {
+        let _ = rt::write(NOTIFICATION_FAILED);
+        rt::exit(6);
+    }
+    let received = match rt::endpoint_recv_cap(transfer_endpoint) {
+        Ok(received) => received,
+        Err(_) => {
+            let _ = rt::write(NOTIFICATION_FAILED);
+            rt::exit(6);
+        }
+    };
+    if received.message.tag != 0x4341_5000
+        || received.sender_badge != 0
+        || received.capability == 0
+    {
+        let _ = rt::write(NOTIFICATION_FAILED);
+        rt::exit(6);
+    }
+    if rt::notification_signal(received.capability, 0b101).is_err() {
+        let _ = rt::write(NOTIFICATION_FAILED);
+        rt::exit(6);
+    }
+    if !matches!(
+        rt::notification_wait(received.capability, 0b101, true),
+        Ok(0b101)
+    ) {
+        let _ = rt::write(NOTIFICATION_FAILED);
+        rt::exit(6);
+    }
+    let _ = rt::cap_revoke(received.capability);
+    let _ = rt::cap_revoke(transfer_note);
+    let _ = rt::cap_revoke(transfer_endpoint);
+    let _ = rt::write(CAP_TRANSFER_OK);
 
     let output_endpoint = match rt::endpoint_create() {
         Ok(handle) => handle,

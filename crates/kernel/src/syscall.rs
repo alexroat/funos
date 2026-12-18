@@ -12,10 +12,10 @@
 use crate::process::Blockable;
 use funos_abi::{
     Badge, Error, Handle, Message, Rights, SysResult, SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE,
-    SYSCALL_CONSOLE_READ, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_SEND,
-    SYSCALL_EXEC, SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL,
-    SYSCALL_NOTIFICATION_WAIT, SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP, SYSCALL_SPAWN,
-    SYSCALL_WAIT,
+    SYSCALL_CONSOLE_READ, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV,
+    SYSCALL_ENDPOINT_RECV_CAP, SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC,
+    SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL, SYSCALL_NOTIFICATION_WAIT,
+    SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP, SYSCALL_SPAWN, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -78,6 +78,56 @@ fn endpoint_recv(process: usize, args: [usize; 6]) -> isize {
     }
     let bytes = received.message().to_bytes();
     if !crate::arch::copy_to_user_current(pointer, &bytes) {
+        return Error::InvalidAddress.as_wire();
+    }
+    badge as isize
+}
+
+fn endpoint_send_cap(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    let mut bytes = [0u8; 64];
+    if !crate::arch::copy_from_user_current(args[1] as u64, &mut bytes) {
+        return Error::InvalidAddress.as_wire();
+    }
+    let message = match Message::from_bytes(&bytes) {
+        Some(message) => message,
+        None => return Error::InvalidArgument.as_wire(),
+    };
+    let cap = Handle::from_raw(args[2] as u32);
+    let block = blocking_requested(args[3]);
+    match crate::process::endpoint_send_cap_blockable(process, handle, message, cap, block) {
+        Ok(Blockable::Ready(())) => 0,
+        Ok(Blockable::Blocked) => SYSCALL_BLOCKED,
+        Err(error) => error.as_wire(),
+    }
+}
+
+fn endpoint_recv_cap(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    let message_pointer = args[1] as u64;
+    let cap_pointer = args[2] as u64;
+    if !crate::arch::validate_user_write_current(message_pointer, core::mem::size_of::<Message>())
+        || !crate::arch::validate_user_write_current(cap_pointer, core::mem::size_of::<u32>())
+    {
+        return Error::InvalidAddress.as_wire();
+    }
+    let block = blocking_requested(args[3]);
+    let (received, new_handle) =
+        match crate::process::endpoint_recv_cap_blockable(process, handle, block) {
+            Ok(Blockable::Ready(received)) => received,
+            Ok(Blockable::Blocked) => return SYSCALL_BLOCKED,
+            Err(error) => return error.as_wire(),
+        };
+    let badge = received.sender_badge().value();
+    if badge > 0x7fff_ffff {
+        return Error::Overflow.as_wire();
+    }
+    let bytes = received.message().to_bytes();
+    if !crate::arch::copy_to_user_current(message_pointer, &bytes) {
+        return Error::InvalidAddress.as_wire();
+    }
+    let raw = new_handle.map(|handle| handle.raw()).unwrap_or(0);
+    if !crate::arch::copy_to_user_current(cap_pointer, &raw.to_le_bytes()) {
         return Error::InvalidAddress.as_wire();
     }
     badge as isize
@@ -182,6 +232,8 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         }
         SYSCALL_ENDPOINT_SEND => Some(endpoint_send(process, args)),
         SYSCALL_ENDPOINT_RECV => Some(endpoint_recv(process, args)),
+        SYSCALL_ENDPOINT_SEND_CAP => Some(endpoint_send_cap(process, args)),
+        SYSCALL_ENDPOINT_RECV_CAP => Some(endpoint_recv_cap(process, args)),
         SYSCALL_NOTIFICATION_CREATE => {
             Some(handle_result(crate::process::create_notification(process)))
         }
@@ -213,6 +265,8 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_CAP_REVOKE
         | SYSCALL_ENDPOINT_SEND
         | SYSCALL_ENDPOINT_RECV
+        | SYSCALL_ENDPOINT_SEND_CAP
+        | SYSCALL_ENDPOINT_RECV_CAP
         | SYSCALL_NOTIFICATION_CREATE
         | SYSCALL_NOTIFICATION_SIGNAL
         | SYSCALL_NOTIFICATION_WAIT
@@ -306,7 +360,7 @@ pub fn self_test() {
     let frames_before_shared = crate::memory::free_frame_count();
     let shared = match crate::process::create_shared_memory(process, 1) {
         Ok(handle) => handle,
-        Err(_) => panic!("funos: shared-memory self-test: create failed"),
+        Err(error) => panic!("funos: shared-memory self-test: create failed: {:?}", error),
     };
     if !matches!(crate::process::revoke_cap(process, shared), Ok(())) {
         panic!("funos: shared-memory self-test: revoke failed");
@@ -339,6 +393,150 @@ pub fn self_test() {
     }
     if !matches!(crate::process::revoke_cap(process, notification), Ok(())) {
         panic!("funos: IPC self-test: notification revoke failed");
+    }
+
+    // Capability transport: move a notification capability through an
+    // endpoint, use the installed handle, and verify normal receive refuses a
+    // capability-bearing message. Then verify endpoint teardown releases a
+    // queued shared-memory capability and its frame.
+    let transfer_endpoint = match crate::process::create_endpoint(process) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: capability-transfer self-test: endpoint create failed"),
+    };
+    let transfer_note = match crate::process::create_notification(process) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: capability-transfer self-test: notification create failed"),
+    };
+    let moved_note = match crate::process::duplicate_cap(
+        process,
+        transfer_note,
+        Rights::WAIT.union(Rights::SIGNAL).union(Rights::TRANSFER),
+    ) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: capability-transfer self-test: duplicate failed"),
+    };
+    let transfer_message = Message::new(0x5151);
+    if !matches!(
+        crate::process::endpoint_send_cap_blockable(
+            process,
+            transfer_endpoint,
+            transfer_message,
+            moved_note,
+            false,
+        ),
+        Ok(Blockable::Ready(()))
+    ) {
+        panic!("funos: capability-transfer self-test: send failed");
+    }
+    if !matches!(
+        crate::process::endpoint_recv(process, transfer_endpoint),
+        Err(Error::NotSupported)
+    ) {
+        panic!("funos: capability-transfer self-test: normal receive accepted a capability");
+    }
+    let (received, received_cap) =
+        match crate::process::endpoint_recv_cap_blockable(process, transfer_endpoint, false) {
+            Ok(Blockable::Ready(pair)) => pair,
+            _ => panic!("funos: capability-transfer self-test: receive failed"),
+        };
+    if received.message() != transfer_message || received.sender_badge() != Badge::NONE {
+        panic!("funos: capability-transfer self-test: message/badge mismatch");
+    }
+    let received_cap = match received_cap {
+        Some(handle) if handle.is_valid() => handle,
+        _ => panic!("funos: capability-transfer self-test: no installed handle"),
+    };
+    if !matches!(
+        crate::process::notification_signal(process, received_cap, 0b101),
+        Ok(0b101)
+    ) {
+        panic!("funos: capability-transfer self-test: transferred signal failed");
+    }
+    if !matches!(
+        crate::process::notification_take(process, received_cap, 0b101),
+        Ok(0b101)
+    ) {
+        panic!("funos: capability-transfer self-test: transferred wait failed");
+    }
+    if !matches!(
+        crate::process::endpoint_send_cap_blockable(
+            process,
+            transfer_endpoint,
+            Message::new(1),
+            transfer_endpoint,
+            false,
+        ),
+        Err(Error::InvalidArgument)
+    ) {
+        panic!("funos: capability-transfer self-test: self-transfer was accepted");
+    }
+    if !matches!(
+        crate::process::endpoint_send(process, transfer_endpoint, Message::new(0x5152)),
+        Ok(())
+    ) {
+        panic!("funos: capability-transfer self-test: plain send failed");
+    }
+    let (plain, no_cap) =
+        match crate::process::endpoint_recv_cap_blockable(process, transfer_endpoint, false) {
+            Ok(Blockable::Ready(pair)) => pair,
+            _ => panic!("funos: capability-transfer self-test: plain receive failed"),
+        };
+    if plain.message().tag != 0x5152 || no_cap.is_some() {
+        panic!("funos: capability-transfer self-test: plain message metadata mismatch");
+    }
+    for handle in [received_cap, transfer_note, transfer_endpoint] {
+        if !matches!(crate::process::revoke_cap(process, handle), Ok(())) {
+            panic!("funos: capability-transfer self-test: revoke failed");
+        }
+    }
+
+    let frames_before = crate::memory::free_frame_count();
+    let cleanup_endpoint = match crate::process::create_endpoint(process) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: capability-transfer self-test: cleanup endpoint failed"),
+    };
+    let cleanup_shared = match crate::process::create_shared_memory(process, 1) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: capability-transfer self-test: shared create failed"),
+    };
+    let frames_with_shared = crate::memory::free_frame_count();
+    let cleanup_moved = match crate::process::duplicate_cap(
+        process,
+        cleanup_shared,
+        Rights::MAP
+            .union(Rights::READ)
+            .union(Rights::WRITE)
+            .union(Rights::TRANSFER),
+    ) {
+        Ok(handle) => handle,
+        Err(_) => panic!("funos: capability-transfer self-test: shared duplicate failed"),
+    };
+    if !matches!(
+        crate::process::endpoint_send_cap_blockable(
+            process,
+            cleanup_endpoint,
+            Message::new(0x5252),
+            cleanup_moved,
+            false,
+        ),
+        Ok(Blockable::Ready(()))
+    ) {
+        panic!("funos: capability-transfer self-test: queued shared send failed");
+    }
+    if !matches!(crate::process::revoke_cap(process, cleanup_shared), Ok(())) {
+        panic!("funos: capability-transfer self-test: shared revoke failed");
+    }
+    if crate::memory::free_frame_count() != frames_with_shared {
+        panic!("funos: capability-transfer self-test: queued frame released early");
+    }
+    if !matches!(
+        crate::process::revoke_cap(process, cleanup_endpoint),
+        Ok(())
+    ) {
+        panic!("funos: capability-transfer self-test: cleanup endpoint revoke failed");
+    }
+    if crate::memory::free_frame_count() != frames_before {
+        panic!("funos: capability-transfer self-test: queued frame leaked");
     }
 
     let child = match crate::process::create_process() {
@@ -375,4 +573,5 @@ pub fn self_test() {
     crate::console::print(format_args!("funos: ipc self-test ok\n"));
     crate::console::print(format_args!("funos: process self-test ok\n"));
     crate::console::print(format_args!("funos: shared-memory self-test ok\n"));
+    crate::console::print(format_args!("funos: capability-transfer self-test ok\n"));
 }

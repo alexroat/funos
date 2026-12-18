@@ -130,6 +130,18 @@ pub enum ObjectKind {
     SharedMemory,
 }
 
+impl ObjectKind {
+    /// Only objects whose capabilities may cross an endpoint. Process/Thread/
+    /// AddressSpace handles stay with the holder that created or spawned them;
+    /// future Device/Surface kinds opt in through this list.
+    pub const fn is_transferable(self) -> bool {
+        matches!(
+            self,
+            ObjectKind::Endpoint | ObjectKind::Notification | ObjectKind::SharedMemory
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SlotState {
     Free,
@@ -389,6 +401,16 @@ mod tests {
         assert_eq!(table.lookup(id).unwrap().object(), 0x1000);
         table.release(id).unwrap();
         assert_eq!(table.lookup(id), Err(Error::StaleHandle));
+    }
+
+    #[test]
+    fn transfer_whitelist_excludes_process_and_thread_handles() {
+        assert!(ObjectKind::Endpoint.is_transferable());
+        assert!(ObjectKind::Notification.is_transferable());
+        assert!(ObjectKind::SharedMemory.is_transferable());
+        assert!(!ObjectKind::Process.is_transferable());
+        assert!(!ObjectKind::Thread.is_transferable());
+        assert!(!ObjectKind::AddressSpace.is_transferable());
     }
 
     #[test]

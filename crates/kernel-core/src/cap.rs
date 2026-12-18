@@ -288,6 +288,19 @@ impl<const N: usize> CapabilitySpace<N> {
         })
     }
 
+    /// Remove a capability without releasing its object reference. Used by
+    /// capability transfer: the caller moves the reference into an endpoint
+    /// queue and releases it later if the queue is destroyed.
+    pub fn take(&mut self, handle: Handle, required: Rights) -> SysResult<CapRef> {
+        let capability = self.table.lookup(handle, required)?;
+        let removed = self.table.revoke(handle)?;
+        Ok(CapRef {
+            object: ObjectId::from_raw(removed.object() as u32),
+            rights: capability.rights(),
+            badge: capability.badge(),
+        })
+    }
+
     /// Derive a capability with equal or reduced rights. The source must carry
     /// `DUPLICATE`; the badge is preserved so a client cannot spoof identity.
     pub fn duplicate<const O: usize>(
@@ -604,6 +617,32 @@ mod tests {
             )
             .unwrap();
         assert_eq!(third.raw(), 0x8001);
+    }
+
+    #[test]
+    fn take_moves_the_object_reference_out_of_the_table() {
+        let mut objects = ObjectTable::<8>::new();
+        let mut caps = CapabilitySpace::<8>::new();
+        let handle = caps
+            .create(
+                &mut objects,
+                ObjectKind::Endpoint,
+                1,
+                Rights::SEND.union(Rights::TRANSFER),
+                Badge::new(9),
+            )
+            .unwrap();
+        let taken = caps.take(handle, Rights::TRANSFER).unwrap();
+        assert_eq!(
+            objects.lookup(taken.object()).unwrap().kind(),
+            ObjectKind::Endpoint
+        );
+        assert_eq!(taken.badge(), Badge::new(9));
+        assert!(taken.rights().contains(Rights::SEND));
+        assert_eq!(caps.lookup(handle, Rights::EMPTY), Err(Error::StaleHandle));
+        assert!(objects.lookup(taken.object()).is_ok());
+        objects.release(taken.object()).unwrap();
+        assert!(objects.lookup(taken.object()).is_err());
     }
 
     #[test]

@@ -229,7 +229,8 @@ multi-initiator TLB hardening. M3.5h has split the global scheduler lock into
 locks (ADR-0044). M3.5j fixed the GICv2 IAR source-CPUID handling and added
 multi-initiator TLB stress (ADR-0045). ADR-0046 closes the reopened gate GREEN.
 M4a is in progress: M4a.1 retains QEMU's real arm64 DTB and records the 32
-virtio-mmio transports in `BootInfo` (ADR-0047).
+virtio-mmio transports in `BootInfo` (ADR-0047); M4a.2 adds endpoint capability
+transport (ADR-0048).
 
 ## Multicore model
 
@@ -289,7 +290,10 @@ Boot protocols:
 The x86_64 image enters long mode in early assembly after setting up identity
 page tables sufficient for the early kernel, then switches to the M2.2 W^X
 tables. ARM images enter with the MMU off and install their stage-1 mappings
-before `boot OK`. Kernel W^X is enforced on all four targets. Feature-gated
+before `boot OK`. All targets reserve a 128 KiB boot stack for BootInfo, lazy
+object-state initialization, and boot self-tests; the earlier 32 KiB x86/arm32
+stacks overflowed silently once M4a.2 grew the object state (ADR-0049). Kernel
+W^X is enforced on all four targets. Feature-gated
 M2 tests enter ring 3/EL0/USR with per-process mappings and guard pages on every
 target; the scheduler runs those user tasks, but there is no general init,
 process/ELF loader, or service model yet. The QEMU
@@ -364,10 +368,12 @@ targets. POSIX never receives device privileges and never loads its own drivers.
 M4a progress (2026-12-18): M4a.1 keeps the real QEMU arm64 device tree and
 records the discovered virtio-mmio transports (MMIO window, GIC INTID) in
 `BootInfo`; the initrd is handed off through `/chosen/bootargs` because QEMU's
-ELF direct boot does not add it to `/chosen`. This is discovery only. The next
-steps are capability transport, device capabilities, and the user-space
-device-manager/driver/display/input/terminal stack. No kernel video or keyboard
-driver is added.
+ELF direct boot does not add it to `/chosen`. M4a.2 adds endpoint capability
+transport: a message can carry one capability, and send/receive-capability
+syscalls move an object reference from sender to receiver with explicit rights,
+normal-receive refusal, and queued-reference teardown. The next step is device
+capabilities, followed by the user-space device-manager/driver/display/input/
+terminal stack. No kernel video or keyboard driver is added.
 
 ## Storage, network, and display direction
 
@@ -522,3 +528,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0045: GICv2 SGI source-CPUID mask and multi-initiator TLB stress.
 - ADR-0046: M3.5 reopened gate review and closure.
 - ADR-0047: M4a boot handoff and virtio-mmio discovery.
+- ADR-0048: M4a.2 endpoint capability transport.
+- ADR-0049: boot stack headroom for M4a object state.

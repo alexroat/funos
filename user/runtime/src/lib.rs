@@ -8,6 +8,7 @@
 pub const SYSCALL_WRITE: u64 = 1;
 pub const SYSCALL_EXIT: u64 = 2;
 pub const SYSCALL_ENDPOINT_CREATE: u64 = 0x10;
+pub const SYSCALL_CAP_DUP: u64 = 0x11;
 pub const SYSCALL_CAP_REVOKE: u64 = 0x12;
 pub const SYSCALL_ENDPOINT_SEND: u64 = 0x13;
 pub const SYSCALL_ENDPOINT_RECV: u64 = 0x14;
@@ -17,6 +18,8 @@ pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
 pub const SYSCALL_SHARED_CREATE: u64 = 0x19;
 pub const SYSCALL_SHARED_MAP: u64 = 0x1a;
+pub const SYSCALL_ENDPOINT_SEND_CAP: u64 = 0x1b;
+pub const SYSCALL_ENDPOINT_RECV_CAP: u64 = 0x1c;
 pub const SYSCALL_NOTIFICATION_CREATE: u64 = 0x20;
 pub const SYSCALL_NOTIFICATION_SIGNAL: u64 = 0x21;
 pub const SYSCALL_NOTIFICATION_WAIT: u64 = 0x22;
@@ -27,6 +30,19 @@ pub const FLAG_BLOCK: u64 = 1;
 /// Error wire values used by polling loops.
 pub const ERROR_INVALID_ARGUMENT: i64 = -1;
 pub const ERROR_WOULD_BLOCK: i64 = -8;
+pub const ERROR_NOT_SUPPORTED: i64 = -10;
+
+pub const RIGHTS_READ: u32 = 1 << 0;
+pub const RIGHTS_WRITE: u32 = 1 << 1;
+pub const RIGHTS_EXEC: u32 = 1 << 2;
+pub const RIGHTS_MAP: u32 = 1 << 3;
+pub const RIGHTS_SEND: u32 = 1 << 4;
+pub const RIGHTS_RECV: u32 = 1 << 5;
+pub const RIGHTS_WAIT: u32 = 1 << 6;
+pub const RIGHTS_SIGNAL: u32 = 1 << 7;
+pub const RIGHTS_DUPLICATE: u32 = 1 << 8;
+pub const RIGHTS_TRANSFER: u32 = 1 << 9;
+pub const RIGHTS_MANAGE: u32 = 1 << 10;
 
 /// Spawn with two initial capabilities places them at slots 1 and 2. A freshly
 /// spawned process has generation 1 in each slot, giving these fixed handles.
@@ -184,6 +200,11 @@ pub fn endpoint_create() -> SysResult<u32> {
     decode(value).map(|value| value as u32)
 }
 
+pub fn cap_dup(handle: u32, rights: u32) -> SysResult<u32> {
+    let value = unsafe { syscall3(SYSCALL_CAP_DUP, handle as u64, rights as u64, 0) };
+    decode(value).map(|value| value as u32)
+}
+
 pub fn cap_revoke(handle: u32) -> SysResult<()> {
     let value = unsafe { syscall3(SYSCALL_CAP_REVOKE, handle as u64, 0, 0) };
     decode(value).map(|_| ())
@@ -245,6 +266,82 @@ pub fn endpoint_recv_blocking(handle: u32) -> SysResult<Message> {
         };
         match decode(value) {
             Ok(_) => return Ok(message),
+            Err(ERROR_WOULD_BLOCK) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+pub fn endpoint_send_cap(handle: u32, message: &Message, cap: u32) -> SysResult<()> {
+    let value = unsafe {
+        syscall4(
+            SYSCALL_ENDPOINT_SEND_CAP,
+            handle as u64,
+            message as *const Message as u64,
+            cap as u64,
+            0,
+        )
+    };
+    decode(value).map(|_| ())
+}
+
+pub fn endpoint_send_cap_blocking(handle: u32, message: &Message, cap: u32) -> SysResult<()> {
+    loop {
+        let value = unsafe {
+            syscall4(
+                SYSCALL_ENDPOINT_SEND_CAP,
+                handle as u64,
+                message as *const Message as u64,
+                cap as u64,
+                FLAG_BLOCK,
+            )
+        };
+        match decode(value) {
+            Ok(_) => return Ok(()),
+            Err(ERROR_WOULD_BLOCK) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct ReceivedCap {
+    pub message: Message,
+    pub sender_badge: u32,
+    pub capability: u32,
+}
+
+fn recv_cap_once(handle: u32, flag: u64) -> SysResult<ReceivedCap> {
+    let mut message = Message::new(0);
+    let mut capability = 0u32;
+    let value = unsafe {
+        syscall4(
+            SYSCALL_ENDPOINT_RECV_CAP,
+            handle as u64,
+            &mut message as *mut Message as u64,
+            &mut capability as *mut u32 as u64,
+            flag,
+        )
+    };
+    let badge = match decode(value) {
+        Ok(badge) => badge as u32,
+        Err(error) => return Err(error),
+    };
+    Ok(ReceivedCap {
+        message,
+        sender_badge: badge,
+        capability,
+    })
+}
+
+pub fn endpoint_recv_cap(handle: u32) -> SysResult<ReceivedCap> {
+    recv_cap_once(handle, 0)
+}
+
+pub fn endpoint_recv_cap_blocking(handle: u32) -> SysResult<ReceivedCap> {
+    loop {
+        match recv_cap_once(handle, FLAG_BLOCK) {
+            Ok(received) => return Ok(received),
             Err(ERROR_WOULD_BLOCK) => continue,
             Err(error) => return Err(error),
         }

@@ -1,6 +1,7 @@
 # M4a plan - user-space visual stack
 
-Status: **in progress**. M4a.1 is complete (2026-12-18); the reference target
+Status: **in progress**. M4a.1 and M4a.2 are complete (2026-12-18); M4a.3 is
+next. The reference target
 is arm64 QEMU virt (ADR-0014), then the visual stack is ported to x86_64.
 M4a stays open until the acceptance in ADR-0008 is met on the reference target
 and the x86_64 port is built and boot-validated. No M4b storage work starts
@@ -40,20 +41,26 @@ before M4a is accepted.
   exec, SMP-exec, and AP-init arm64 tests pass on the real DTB.
 - See ADR-0047.
 
-### M4a.2 - capability transport (next)
+### M4a.2 - endpoint capability transport (complete 2026-12-18)
 
-- Add capability transfer over endpoints so services can hand surfaces,
-  terminal handles, device capabilities, and endpoints to clients without
-  pre-baking every resource into `spawn`.
-- A transfer requires `TRANSFER`; a sender that keeps its handle duplicates
-  first (`DUPLICATE`). A receive installs a new handle in the caller's
-  capability space and reports it through the syscall result/out-parameter.
-- Keep the existing 2-capability `spawn` bootstrap path for M3 compatibility.
-- Add host tests for rights monotonicity, queue-full/retry behavior, transfer
-  cleanup on endpoint teardown, and sender/receiver death; add a kernel/user
-  self-test before services depend on it.
+- Endpoints carry one capability per message. `SYSCALL_ENDPOINT_SEND_CAP`
+  (`0x1b`) moves the capability from the sender into the queue;
+  `SYSCALL_ENDPOINT_RECV_CAP` (`0x1c`) installs a new handle in the receiver
+  and returns the sender badge. Normal `SYSCALL_ENDPOINT_RECV` refuses a
+  capability-bearing message and leaves it queued.
+- A transfer requires `TRANSFER`; the sender duplicates first to keep a handle.
+  Endpoint, notification, and shared-memory capabilities are transferable;
+  process/thread/address-space capabilities are not; the sending endpoint
+  cannot transfer its own object. Endpoint teardown releases queued references.
+- No pre-baked surface/device handles are needed; `spawn` keeps its two-cap
+  bootstrap path for compatibility. See ADR-0048.
+- Host tests (103 total), kernel self-test, and user init self-test pass. The
+  x86_64 32 KiB boot-stack overflow found here is fixed by 128 KiB stacks on all
+  four targets (ADR-0049).
+- Evidence: `make ci` exit 0 in 143 s, 0 warnings, 103 host tests; init, shell,
+  exec, and AP-init smokes require the capability-transfer markers.
 
-### M4a.3 - device capabilities and resource graph
+### M4a.3 - device capabilities and resource graph (next)
 
 - Add a kernel DeviceDirectory for the discovered device table and a Device
   capability for a claimed device. The device manager (starting as the init
@@ -123,7 +130,8 @@ before M4a is accepted.
 
 ## Open points resolved before the relevant increment
 
-- Exact capability-transfer wire ABI and error semantics (M4a.2 ADR).
+- Exact capability-transfer wire ABI and error semantics: resolved by ADR-0048
+  (M4a.2).
 - Device capability rights and IRQ mask/unmask protocol (M4a.3 ADR).
 - Surface object format, size limits, mapping base, and damage/commit protocol
   (M4a.3/M4a.4 ADRs).

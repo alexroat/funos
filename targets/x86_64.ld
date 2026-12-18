@@ -50,8 +50,11 @@ SECTIONS {
         *(.bss .bss.*)
         *(COMMON)
         . = ALIGN(4096);
+        /* 128 KiB boot stack. BootInfo and the lazy ObjectState
+         * initialization are stack-heavy; 32 KiB overflowed silently once
+         * M4a capability-transfer metadata grew ObjectState. */
         __stack_bottom = .;
-        . += 0x8000;
+        . += 0x20000;
         __stack_top = .;
         __bss_end = .;
     } :text

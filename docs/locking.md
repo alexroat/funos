@@ -21,7 +21,7 @@ rules, and the current transitional limits. It is part of the M3.5 gate's
 | --- | --- | --- | --- |
 | `PROCESSES` | `IrqLock<Option<ProcessMetaTable>>` | Process lifecycle metadata, exit state/code, per-process Process-object id, shared-mapping slot, per-process child wait queues | Global process-domain lock. May take `CAPS[p]` and `OBJECTS`; may query the local run queue for the current thread. No scheduler path takes it. |
 | `CAPS[p]` | `IrqLock<CapabilitySpace<32>>` | One process's capability space | Per-process capability-domain lock. Taken before `OBJECTS`; no path holds two `CAPS` locks at once. |
-| `OBJECTS` | `IrqLock<Option<ObjectState>>` | Object table/refcounts, endpoint and notification payloads, shared-memory records, endpoint/notification used bits | Global object-domain lock. Capability lookups and IPC object operations hold it. May call `wake_thread` (`THREADS -> RUNQUEUES`) and current-thread queries. Never followed by `PROCESSES` or `CAPS`. |
+| `OBJECTS` | `IrqLock<Option<ObjectState>>` | Object table/refcounts, endpoint and notification payloads, shared-memory records, endpoint/notification used bits, queued capability-transfer references | Global object-domain lock. Capability lookups, IPC, and capability transfer hold it. May call `wake_thread` (`THREADS -> RUNQUEUES`) and current-thread queries. Never followed by `PROCESSES` or `CAPS`. |
 | `THREADS` | `IrqLock<ThreadTable<64>>` | Thread metadata: state, priority, kind, context, stack, entry/arg, address-space/process binding, owner CPU | Narrower global thread-table lock. May be followed only by a per-CPU run-queue lock. |
 | `RUNQUEUES[cpu]` | `IrqLock<RunQueue>` | Per-CPU ready queues, round-robin cursors, current thread, idle thread, ticks, need-resched | Per-CPU lock. Taken only after `THREADS` when both are required. Never followed by `THREADS`, `PROCESSES`, `CAPS`, or `OBJECTS`. |
 | `CONSOLE_LOCK` | `IrqLock<()>` | Serial console output | Leaf lock. Used from thread and interrupt context. |
@@ -85,6 +85,15 @@ Rules in force:
    exercise concurrent adds/releases, a concurrent last-release race, and the
    final-reference/bulk teardown reports.
 
+Capability transport (M4a.2): `SYS_ENDPOINT_SEND_CAP` and
+`SYS_ENDPOINT_RECV_CAP` take `CAPS[p] -> OBJECTS`. Sending moves one object
+reference from the sender's capability table into the endpoint queue; receiving
+installs it in the receiver's table and releases the queue reference. Endpoint
+object final-release drains queued references under `OBJECTS` and may recursively
+destroy released endpoints/notifications/shared memory. Process, thread, and
+address-space capabilities are not transferable, so this cleanup does not
+re-enter `PROCESSES` and the documented lock order is unchanged.
+
 ## Transitional limits
 
 The global `KERNEL` lock is gone. `PROCESSES` and `OBJECTS` remain global
@@ -103,11 +112,14 @@ respect to it.
 
 ## Evidence
 
-- Host tests: 99 total, including `refcount_roundtrip`,
+- Host tests: 103 total, including `refcount_roundtrip`,
   `concurrent_adds_and_releases`, `concurrent_last_release_has_one_winner`,
-  the release-report tests, and the block-only-running thread-state test.
-- Kernel self-tests: capability, IPC, process, shared-memory, and VM self-tests
-  run on all four targets under `task-smoke`.
+  the release-report tests, capability-transfer metadata/refusal,
+  `CapabilitySpace::take`, the transfer whitelist, and the
+  block-only-running thread-state test.
+- Kernel self-tests: capability, IPC, process, shared-memory,
+  capability-transfer, and VM self-tests run on all four targets under
+  `task-smoke`.
 - Kernel stress: `make smp-sched-smoke`, `make smp-tlb-smoke`,
   `make smp-ipc-smoke` (all-target cross-core notification wakeup),
   `smp-exec-smoke`, `smp-user-smoke`, `smp-irq-tlb-smoke`,
@@ -116,5 +128,5 @@ respect to it.
 - The arm64 and arm32 GICv2 acknowledge paths mask `GICC_IAR` to the 10-bit
   interrupt ID before dispatch; the source CPUID is not part of the ID
   (ADR-0045).
-- `make ci`: exit 0 in 120 s, 0 warnings, 99 host tests, all four kernel builds,
+- `make ci`: exit 0 in 143 s, 0 warnings, 103 host tests, all four kernel builds,
   and the full smoke/SMP matrix. The reopened M3.5 gate is closed by ADR-0046.

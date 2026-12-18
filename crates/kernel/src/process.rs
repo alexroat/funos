@@ -22,7 +22,7 @@
 use core::sync::atomic::{AtomicUsize, Ordering};
 use funos_abi::{Badge, Error, Handle, Message, Rights, SysResult};
 use funos_kernel_core::cap::CapabilitySpace;
-use funos_kernel_core::ipc::{Endpoint, Notification, ReceivedMessage, SharedMemory};
+use funos_kernel_core::ipc::{CapTransfer, Endpoint, Notification, ReceivedMessage, SharedMemory};
 use funos_kernel_core::object::{ObjectId, ObjectInfo, ObjectKind, ObjectTable};
 use funos_kernel_core::process::ProcessState;
 use funos_kernel_core::wait::WaitQueue;
@@ -55,16 +55,19 @@ pub enum Blockable<T> {
 const ENDPOINT_CREATOR_RIGHTS: Rights = Rights::SEND
     .union(Rights::RECV)
     .union(Rights::DUPLICATE)
+    .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
 const NOTIFICATION_CREATOR_RIGHTS: Rights = Rights::WAIT
     .union(Rights::SIGNAL)
     .union(Rights::DUPLICATE)
+    .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
 const PROCESS_CREATOR_RIGHTS: Rights = Rights::WAIT.union(Rights::DUPLICATE).union(Rights::MANAGE);
 const SHARED_MEMORY_RIGHTS: Rights = Rights::MAP
     .union(Rights::READ)
     .union(Rights::WRITE)
     .union(Rights::DUPLICATE)
+    .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
 
 fn shared_base() -> u64 {
@@ -236,8 +239,28 @@ fn cleanup_object_locked(state: &mut ObjectState, info: ObjectInfo) -> Option<us
     let payload = info.object();
     match info.kind() {
         ObjectKind::Endpoint if payload < MAX_ENDPOINTS => {
+            // Object references in a queue belong to this endpoint. Drain them
+            // before resetting the payload; a released endpoint may itself have
+            // queued transfers, so recurse (depth is bounded by the endpoint
+            // object pool). Process handles are not transferable.
+            let mut transfers = [None; ENDPOINT_QUEUE];
+            let mut count = 0usize;
+            while let Some((_, transfer)) = state.endpoints[payload].try_recv_with_transfer() {
+                if let Some(transfer) = transfer {
+                    if count < ENDPOINT_QUEUE {
+                        transfers[count] = Some(transfer);
+                        count += 1;
+                    }
+                }
+            }
             state.endpoints[payload] = Endpoint::new();
             state.endpoint_used &= !(1u32 << payload);
+            for transfer in transfers.iter().take(count).flatten() {
+                let id = ObjectId::from_raw(transfer.object());
+                if let Ok(Some(released)) = state.objects.release_report(id) {
+                    let _ = cleanup_object_locked(state, released);
+                }
+            }
             None
         }
         ObjectKind::Notification if payload < MAX_NOTIFICATIONS => {
@@ -534,6 +557,155 @@ pub fn endpoint_send_blockable(
     }
 }
 
+pub fn endpoint_send_cap(
+    process: usize,
+    handle: Handle,
+    message: Message,
+    cap: Handle,
+) -> SysResult<()> {
+    match endpoint_send_cap_blockable(process, handle, message, cap, false)? {
+        Blockable::Ready(()) => Ok(()),
+        Blockable::Blocked => Err(Error::WouldBlock),
+    }
+}
+
+/// Send a message and transfer `cap` (removing it from the sender). The object
+/// reference moves from the sender's capability table to the endpoint queue.
+pub fn endpoint_send_cap_blockable(
+    process: usize,
+    handle: Handle,
+    message: Message,
+    cap: Handle,
+    block: bool,
+) -> SysResult<Blockable<()>> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let endpoint_cap = caps.lookup(handle, Rights::SEND)?;
+    let endpoint_info = state.objects.lookup(endpoint_cap.object())?;
+    if endpoint_info.kind() != ObjectKind::Endpoint {
+        return Err(Error::InvalidHandle);
+    }
+    let index = endpoint_info.object();
+    if index >= MAX_ENDPOINTS {
+        return Err(Error::Internal);
+    }
+    let transfer_cap = caps.lookup(cap, Rights::TRANSFER)?;
+    if transfer_cap.object() == endpoint_cap.object() {
+        return Err(Error::InvalidArgument);
+    }
+    if !state
+        .objects
+        .lookup(transfer_cap.object())?
+        .kind()
+        .is_transferable()
+    {
+        return Err(Error::NotSupported);
+    }
+    if state.endpoints[index].is_full() {
+        if !block {
+            return Err(Error::WouldBlock);
+        }
+        let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+        if !state.endpoints[index].register_sender(current) {
+            return Err(Error::Busy);
+        }
+        return Ok(Blockable::Blocked);
+    }
+    let taken = caps.take(cap, Rights::TRANSFER)?;
+    let transfer = CapTransfer::new(
+        taken.object().raw(),
+        taken.rights().bits(),
+        taken.badge().value(),
+    );
+    if let Err(error) =
+        state.endpoints[index].try_send_with_transfer(message, endpoint_cap.badge(), Some(transfer))
+    {
+        // Capacity was checked under the same object lock, so this is
+        // unreachable; release the moved reference to avoid a leak if it is
+        // ever reached.
+        let _ = state.objects.release(taken.object());
+        return Err(error);
+    }
+    while let Some(waiter) = state.endpoints[index].pop_receiver_waiter() {
+        if crate::sched::wake_thread(waiter) {
+            break;
+        }
+    }
+    Ok(Blockable::Ready(()))
+}
+
+pub fn endpoint_recv_cap(
+    process: usize,
+    handle: Handle,
+) -> SysResult<(ReceivedMessage, Option<Handle>)> {
+    match endpoint_recv_cap_blockable(process, handle, false)? {
+        Blockable::Ready(received) => Ok(received),
+        Blockable::Blocked => Err(Error::WouldBlock),
+    }
+}
+
+/// Receive a message and, if present, install its attached capability in the
+/// caller's capability space. A full capability table leaves the message queued
+/// so the caller can free a slot and retry.
+pub fn endpoint_recv_cap_blockable(
+    process: usize,
+    handle: Handle,
+    block: bool,
+) -> SysResult<Blockable<(ReceivedMessage, Option<Handle>)>> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, Rights::RECV)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::Endpoint {
+        return Err(Error::InvalidHandle);
+    }
+    let index = info.object();
+    if index >= MAX_ENDPOINTS {
+        return Err(Error::Internal);
+    }
+    if let Some((_, transfer)) = state.endpoints[index].peek_with_transfer() {
+        let new_handle = if let Some(transfer) = transfer {
+            let rights = Rights::from_bits(transfer.rights()).ok_or(Error::Internal)?;
+            let id = ObjectId::from_raw(transfer.object());
+            let badge = Badge::new(transfer.badge());
+            Some(caps.install(&mut state.objects, id, rights, badge)?)
+        } else {
+            None
+        };
+        let (dequeued, dequeued_transfer) = match state.endpoints[index].try_recv_with_transfer() {
+            Some(pair) => pair,
+            None => {
+                if let Some(handle) = new_handle {
+                    let _ = caps.revoke(&mut state.objects, handle);
+                }
+                return Err(Error::Internal);
+            }
+        };
+        if let Some(transfer) = dequeued_transfer {
+            let id = ObjectId::from_raw(transfer.object());
+            let _ = state.objects.release(id);
+        }
+        while let Some(waiter) = state.endpoints[index].pop_sender_waiter() {
+            if crate::sched::wake_thread(waiter) {
+                break;
+            }
+        }
+        return Ok(Blockable::Ready((dequeued, new_handle)));
+    }
+    if !block {
+        return Err(Error::WouldBlock);
+    }
+    let current = crate::sched::current_thread().ok_or(Error::Internal)?;
+    if !state.endpoints[index].register_receiver(current) {
+        return Err(Error::Busy);
+    }
+    Ok(Blockable::Blocked)
+}
+
 pub fn endpoint_recv(process: usize, handle: Handle) -> SysResult<ReceivedMessage> {
     match endpoint_recv_blockable(process, handle, false)? {
         Blockable::Ready(message) => Ok(message),
@@ -558,6 +730,9 @@ pub fn endpoint_recv_blockable(
     let index = info.object();
     if index >= MAX_ENDPOINTS {
         return Err(Error::Internal);
+    }
+    if state.endpoints[index].head_has_transfer() {
+        return Err(Error::NotSupported);
     }
     match state.endpoints[index].try_recv() {
         Some(message) => {
