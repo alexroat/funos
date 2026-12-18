@@ -90,6 +90,18 @@ fn send_data(reply: u32, buffer: &[u8]) {
     send(reply, &message);
 }
 
+fn send_name(reply_endpoint: u32, name: &[u8]) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_NAME);
+    message.words[0] = name.len() as u32;
+    let mut index = 0usize;
+    while index < name.len() && index < 16 {
+        message.words[1 + index / 4] |= (name[index] as u32) << ((index % 4) * 8);
+        index += 1;
+    }
+    message.len = 1 + ((name.len() as u32 + 3) / 4);
+    send(reply_endpoint, &message);
+}
+
 fn message_bytes(message: &rt::Message, word_offset: usize, length: usize, out: &mut [u8]) -> bool {
     if length > out.len() {
         return false;
@@ -520,6 +532,53 @@ fn path_message(
     Some((absolute, absolute_length))
 }
 
+fn handle_list(reply_endpoint: u32, message: &rt::Message) {
+    let (path, length) = match path_message(reply_endpoint, message, MAX_APP_PATH) {
+        Some(value) => value,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    if !copy_shared_path(&path[..length]) {
+        send_done(reply_endpoint, 1);
+        return;
+    }
+    let mut request = rt::Message::new(rt::MSG_FS_LIST_PATH);
+    request.words[0] = length as u32;
+    request.len = 1;
+    if rt::endpoint_send_blocking(rt::BOOTSTRAP_CAP0, &request).is_err() {
+        send_done(reply_endpoint, 1);
+        return;
+    }
+    loop {
+        let reply = match rt::endpoint_recv_blocking(rt::BOOTSTRAP_CAP1) {
+            Ok(reply) => reply,
+            Err(_) => {
+                send_done(reply_endpoint, 1);
+                return;
+            }
+        };
+        if reply.tag == rt::MSG_FS_NAME {
+            let name_length = reply.words[0] as usize;
+            if name_length > 16 {
+                continue;
+            }
+            let mut name = [0u8; 16];
+            if !message_bytes(&reply, 1, name_length, &mut name) {
+                continue;
+            }
+            send_name(reply_endpoint, &name[..name_length]);
+        } else if reply.tag == rt::MSG_FS_DONE {
+            send_done(reply_endpoint, reply.words[0]);
+            return;
+        } else {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    }
+}
+
 fn handle_chdir(reply_endpoint: u32, message: &rt::Message) {
     let (path, length) = match path_message(reply_endpoint, message, MAX_APP_PATH) {
         Some(value) => value,
@@ -642,6 +701,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message) {
         rt::MSG_POSIX_MKDIR => handle_mkdir(reply_endpoint, message),
         rt::MSG_POSIX_UNLINK => handle_unlink(reply_endpoint, message),
         rt::MSG_POSIX_RMDIR => handle_rmdir(reply_endpoint, message),
+        rt::MSG_POSIX_LIST => handle_list(reply_endpoint, message),
         _ => {}
     }
 }

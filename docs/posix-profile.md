@@ -50,9 +50,12 @@ open/read/write/close descriptor table (ADR-0077), a first C toolchain
 (`funos-cc` + crt0 + minimal libc) builds a C hello (ADR-0078), C file I/O
 goes through the POSIX personality/VFS service (ADR-0080), C `read(0)` is
 available, and cwd/chdir plus mkdir/unlink/rmdir are available for the active
-C child (ADR-0081). Multi-process fd/cwd/stdio ownership, fork/exec/wait/signals,
-stat/fstat, permissions, readdir, the wider libc, POSIX shell/utilities and the
-declared conformance matrix remain to be built; no POSIX conformance is
+C child (ADR-0081). A minimal C shell with builtins (`echo`, `pwd`, `cd`, `ls`, `cat`, `mkdir`,
+`rmdir`, `rm`, `run`, `exit`) and `opendir/readdir` is available; standalone
+utilities, argv, pipes/redirection/scripts, multi-process fd/cwd/stdio
+ownership, fork/exec/wait/signals, stat/fstat, permissions, the wider libc and
+the declared conformance subset remain to be built. The working status matrix is
+[docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
 claimed.
 
 ## Initial bring-up subset (target; not implemented)

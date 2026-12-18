@@ -229,8 +229,9 @@ minimal libc), C file I/O over the native FS protocol and a separate POSIX
 personality/VFS service mediating fds and console input are implemented
 (ADR-0076 through ADR-0080), with per-active-process cwd/chdir and directory
 operations added in ADR-0081. A multi-process POSIX personality,
-fork/exec/signals, C stat/fstat, readdir, broader libc/stdio and utilities are
-next.
+fork/exec/signals, C stat/fstat, readdir, broader libc/stdio and standalone
+utilities are next. A minimal C shell with builtins exists (ADR-0082) and the
+working status matrix is docs/posix-conformance.md.
 
 ### M5 - native services and demos
 

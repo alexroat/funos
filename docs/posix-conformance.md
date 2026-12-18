@@ -1,0 +1,74 @@
+# POSIX base conformance matrix (working status)
+
+**Status date: 2026-12-18.** This is a **worked status matrix for the current
+bring-up subset**, not a conformance claim. No POSIX.1-2017/2024 conformance is
+declared. The target profile remains [docs/posix-profile.md](posix-profile.md).
+
+Legend: **I** implemented for the active C process subset; **P** partial or
+bring-up bridge with listed limits; **N** not implemented.
+
+## Files, VFS and descriptors
+
+| Area / interface | Status | Evidence and limits |
+|---|---|---|
+| Persistent hierarchical FS | I | FUNOFS v2: inodes, directories, path resolution, 4 KiB files, 16-byte names (ADR-0076). |
+| Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per active process. |
+| open/read/write/close | P | C wrappers over `MSG_POSIX_*`; fds 3..18, one active process table, chunks 48/52 bytes; no `O_APPEND`/`O_EXCL`, mode ignored (ADR-0080). |
+| chdir/getcwd | P | C wrappers; cwd ≤48 bytes, reset per run, not inherited from native shell (ADR-0081). |
+| mkdir/unlink/rmdir | P | C wrappers; empty-directory check; mode ignored; no permissions. |
+| readdir | P | C `opendir/readdir/closedir` via POSIX list; names only, d_type unknown, ≤32 names, ≤2 DIRs; no directory fd (ADR-0082). |
+| stat/fstat | N (C API) | FS internal `MSG_FS_STAT`; no C `struct stat`/`stat`/`fstat`. |
+| lseek/dup/dup2/fcntl | N | No protocol or C wrappers. |
+| permissions/ownership/umask | N | Mode bits stored by FS but not enforced; POSIX process credentials absent. |
+| rename/link/symlink | N | FS has no such operations. |
+| /dev front-end | N | Native device manager/drivers exist; optional POSIX `/dev` VFS front-end not built. |
+
+## Processes, threads, signals, time, sockets
+
+| Area / interface | Status | Evidence and limits |
+|---|---|---|
+| Native process create/wait | I | Kernel `spawn`/`wait`; native shell `run` (ADR-0020). |
+| C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_wait`/`funos_release` (non-POSIX names); no argv, one active POSIX state (ADR-0082). |
+| fork | N | No kernel address-space clone or POSIX fork. |
+| exec from POSIX/C | N | Native shell has `exec`; C image layout/argv/process server not available. |
+| exit/_exit | P | C `_exit` native syscall; no atexit/exit status conventions beyond kernel code. |
+| waitpid/process IDs | N | Kernel process handles, no POSIX PIDs/waits. |
+| signals/sigaction/sigprocmask | N | No signal mechanism or user-space signal dispositions. |
+| pthreads/TLS | N | Kernel thread/address-space mechanisms exist; no POSIX thread ABI or TLS. |
+| timers/clock APIs | N | Kernel timer/notification primitives exist; no POSIX clocks/timers. |
+| sockets (TCP/UDP/Unix) | N | Native virtio-net service (ARP/ICMP) exists; no socket layer or network stack API. |
+| pipes/FIFOs | N | No pipe service or POSIX pipe API. |
+
+## C toolchain and library
+
+| Area / interface | Status | Evidence and limits |
+|---|---|---|
+| C compiler wrapper | P | `tools/funos-cc` (clang + rust-lld + user linker script), static arm64 (ADR-0078). |
+| crt0/startup | P | `_start` → `main` → `_exit`; no argv/env, no constructors, no TLS. |
+| libc I/O | P | console read/write, file open/read/write/close, chdir/getcwd, mkdir/unlink/rmdir, string functions; no stdio/printf, malloc, errno, locale. |
+| Directories | P | `opendir/readdir/closedir`; no `struct stat`, no seek/tell on directories. |
+| sysroot/headers | P | Minimal own headers (`unistd.h`, `fcntl.h`, `dirent.h`, `string.h`, `sys/stat.h`, `funos.h`); not musl/POSIX-complete. |
+| Standard C library | N | No printf/scanf, malloc/free, stdio streams, environment. |
+| dynamic linking | N | Static ELF only. |
+
+## Shell, utilities, tests and devices
+
+| Area / interface | Status | Evidence and limits |
+|---|---|---|
+| POSIX shell | P | Minimal C shell (`run sh`) with builtins echo/pwd/cd/ls/cat/mkdir/rmdir/rm/run/exit; no pipes, redirection, scripts, environment, argv for external images, job control (ADR-0082). |
+| Base utilities | P | Built-in implementations only; no standalone utilities. |
+| Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
+| Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. |
+| Source-level compatibility | P | Applications must be compiled with `funos-cc` and adapted; no Linux binary/syscall ABI. |
+
+## Test evidence in the current tree
+
+- `posix-hello-smoke`: C hello via `run hello`.
+- `posix-file-smoke`: C `open/read/write/close` of `cfile`, persisted in host image.
+- `posix-stdin-smoke`: C `read(0)` from console.
+- `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
+- `posix-shell-smoke`: C shell builtins, `opendir/readdir`, `run hello`, wait/release.
+- Full CI: **72.80 s incremental, 149 smoke OK, 0 warnings, 105 host tests**.
+
+The matrix will be revised before any declared conformance subset; entries are
+kept honest and may be downgraded when a limit is discovered.

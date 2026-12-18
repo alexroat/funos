@@ -2,7 +2,7 @@
 #define FUNOS_UNISTD_H
 
 /* Minimal freestanding POSIX subset for funos user images. */
-typedef unsigned long size_t;
+#include <stddef.h>
 typedef long ssize_t;
 typedef long off_t;
 

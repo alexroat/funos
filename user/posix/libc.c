@@ -12,7 +12,10 @@
  * it with small message payloads; no filesystem capability is exposed to the
  * application.
  */
+#include <dirent.h>
 #include <fcntl.h>
+#include <funos.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -35,6 +38,8 @@ struct message {
 #define MSG_POSIX_MKDIR 63
 #define MSG_POSIX_UNLINK 64
 #define MSG_POSIX_RMDIR 65
+#define MSG_POSIX_LIST 66
+#define MSG_POSIX_NAME 67
 #define CAP_OUTPUT 0x8001u
 #define CAP_INPUT 0x8002u
 #define CAP_POSIX_REQUEST 0x8003u
@@ -56,12 +61,71 @@ static inline long syscall3(unsigned long number, unsigned long arg0,
     return (long)x0;
 }
 
+static inline long syscall6(unsigned long number, unsigned long arg0,
+                            unsigned long arg1, unsigned long arg2,
+                            unsigned long arg3, unsigned long arg4,
+                            unsigned long arg5) {
+    register unsigned long x8 __asm__("x8") = number;
+    register unsigned long x0 __asm__("x0") = arg0;
+    register unsigned long x1 __asm__("x1") = arg1;
+    register unsigned long x2 __asm__("x2") = arg2;
+    register unsigned long x3 __asm__("x3") = arg3;
+    register unsigned long x4 __asm__("x4") = arg4;
+    register unsigned long x5 __asm__("x5") = arg5;
+    __asm__ volatile("svc #0"
+                     : "+r"(x0)
+                     : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5)
+                     : "memory");
+    return (long)x0;
+}
+
 static size_t string_length(const char *text) {
     size_t length = 0;
     while (text[length] != 0) {
         length++;
     }
     return length;
+}
+
+size_t strlen(const char *text) {
+    return string_length(text);
+}
+
+int strcmp(const char *left, const char *right) {
+    while (*left != 0 && *left == *right) {
+        left++;
+        right++;
+    }
+    return (int)((unsigned char)*left) - (int)((unsigned char)*right);
+}
+
+int strncmp(const char *left, const char *right, size_t count) {
+    while (count > 0 && *left != 0 && *left == *right) {
+        left++;
+        right++;
+        count--;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    return (int)((unsigned char)*left) - (int)((unsigned char)*right);
+}
+
+void *memcpy(void *destination, const void *source, size_t count) {
+    unsigned char *to = (unsigned char *)destination;
+    const unsigned char *from = (const unsigned char *)source;
+    for (size_t i = 0; i < count; i++) {
+        to[i] = from[i];
+    }
+    return destination;
+}
+
+void *memset(void *destination, int value, size_t count) {
+    unsigned char *to = (unsigned char *)destination;
+    for (size_t i = 0; i < count; i++) {
+        to[i] = (unsigned char)value;
+    }
+    return destination;
 }
 
 static long endpoint_send_blocking(unsigned long handle, struct message *msg) {
@@ -335,6 +399,139 @@ int close(int fd) {
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
         return -1;
     }
+    return 0;
+}
+
+long funos_spawn(const char *name, unsigned long cap0, unsigned long cap1,
+                 unsigned long cap2, unsigned long cap3) {
+    size_t length = string_length(name);
+    if (length == 0 || length > 16) {
+        return -1;
+    }
+    return syscall6(0x15, (unsigned long)name, length, cap0, cap1, cap2, cap3);
+}
+
+long funos_wait(long handle) {
+    for (;;) {
+        long result = syscall3(0x16, (unsigned long)handle, 1, 0);
+        if (result == -8) {
+            continue;
+        }
+        return result;
+    }
+}
+
+long funos_release(long handle) {
+    return syscall3(0x12, (unsigned long)handle, 0, 0);
+}
+
+#define MAX_DIRS 2
+#define MAX_DIR_ENTRIES 32
+#define MAX_DIR_NAME 16
+
+struct __funos_dir {
+    int used;
+    int count;
+    int index;
+    unsigned char lengths[MAX_DIR_ENTRIES];
+    char names[MAX_DIR_ENTRIES][MAX_DIR_NAME];
+};
+
+static struct __funos_dir directories[MAX_DIRS];
+static struct dirent current_dirent;
+
+DIR *opendir(const char *path) {
+    if (path == 0) {
+        return 0;
+    }
+    size_t length = string_length(path);
+    if (length == 0 || length > MAX_PATH) {
+        return 0;
+    }
+    DIR *directory = 0;
+    for (int i = 0; i < MAX_DIRS; i++) {
+        if (!directories[i].used) {
+            directory = &directories[i];
+            break;
+        }
+    }
+    if (directory == 0) {
+        return 0;
+    }
+    directory->used = 1;
+    directory->count = 0;
+    directory->index = 0;
+    struct message request;
+    request.tag = MSG_POSIX_LIST;
+    request.len = 2 + (unsigned int)((length + 3) / 4);
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)length;
+    request.words[1] = 0;
+    for (size_t i = 0; i < length; i++) {
+        request.words[2 + i / 4] |=
+            ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+    }
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        directory->used = 0;
+        return 0;
+    }
+    for (;;) {
+        struct message reply;
+        if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+            directory->used = 0;
+            return 0;
+        }
+        if (reply.tag == MSG_POSIX_NAME) {
+            size_t name_length = reply.words[0];
+            if (name_length == 0 || name_length > MAX_DIR_NAME) {
+                continue;
+            }
+            if (directory->count < MAX_DIR_ENTRIES) {
+                int slot = directory->count;
+                directory->lengths[slot] = (unsigned char)name_length;
+                for (size_t i = 0; i < name_length; i++) {
+                    directory->names[slot][i] =
+                        (char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
+                }
+                directory->count++;
+            }
+        } else if (reply.tag == MSG_POSIX_DONE) {
+            if (reply.words[0] != 0) {
+                directory->used = 0;
+                return 0;
+            }
+            return directory;
+        } else {
+            directory->used = 0;
+            return 0;
+        }
+    }
+}
+
+struct dirent *readdir(DIR *directory) {
+    if (directory == 0 || !directory->used || directory->index >= directory->count) {
+        return 0;
+    }
+    int slot = directory->index++;
+    size_t length = directory->lengths[slot];
+    current_dirent.d_ino = (unsigned long)(slot + 1);
+    current_dirent.d_off = (unsigned long)directory->index;
+    current_dirent.d_reclen = (unsigned short)(length + 1);
+    current_dirent.d_type = DT_UNKNOWN;
+    for (size_t i = 0; i < length; i++) {
+        current_dirent.d_name[i] = directory->names[slot][i];
+    }
+    current_dirent.d_name[length] = 0;
+    return &current_dirent;
+}
+
+int closedir(DIR *directory) {
+    if (directory == 0 || !directory->used) {
+        return -1;
+    }
+    directory->used = 0;
     return 0;
 }
 

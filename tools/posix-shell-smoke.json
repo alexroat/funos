@@ -1,0 +1,12 @@
+[
+  {"expect": "funos-shell: ready", "send": "run sh\r"},
+  {"expect": "funos-sh: ready\nfunos-sh> ", "send": "ls\r"},
+  {"expect": "funos-sh> ", "send": "mkdir box\r"},
+  {"expect": "funos-sh> ", "send": "ls\r"},
+  {"expect": "box\nfunos-sh> ", "send": "cd box\r"},
+  {"expect": "funos-sh> ", "send": "pwd\r"},
+  {"expect": "/box\nfunos-sh> ", "send": "cd ..\r"},
+  {"expect": "funos-sh> ", "send": "rmdir box\r"},
+  {"expect": "funos-sh> ", "send": "run hello\r"},
+  {"expect": "funos-hello: hello from C", "send": "exit\r"}
+]
