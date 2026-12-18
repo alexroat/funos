@@ -1023,6 +1023,24 @@ Observed markers (QEMU/TCG, one vCPU):
 - Target note: current board target remains Orange Pi Zero 3 / H618 64-bit;
   QEMU arm64 virt is the pre-hardware path; H3 remains an arm32 board-like test.
 
+## M4e.1 desktop shell evidence (2026-12-18)
+
+- QEMU arm64 `virt` visual + block: a `desktop` initrd starts the desktop service
+  with panel, launcher icons, taskbar and a 64x20 terminal window. QMP types
+  `help`, `save hello world`, `cat hello`, `ls` and verifies shell output,
+  filesystem results and a 640x480 screendump with four pixel checks (top panel,
+  title bar, terminal interior, bottom panel). Screenshot:
+  `docs/images/m4e-desktop-shell.png`.
+- The normal 80x30 terminal tests, filesystem persistence, network, audio and
+  all baseline targets remain green.
+- Final `make ci`: exit 0 in 57.2 s (incremental), 0 warnings, 105 host tests,
+  143 smoke OK results including `desktop-smoke`.
+- Limits: keyboard-only; no mouse, clickable icons, window manager or
+  compositor; QEMU arm64 only; H618 display drivers remain.
+- Target note: current board target remains Orange Pi Zero 3 / H618 64-bit;
+  QEMU arm64 virt is the pre-hardware path. The H618 BSP was paused at the
+  user's request to deliver this QEMU desktop.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

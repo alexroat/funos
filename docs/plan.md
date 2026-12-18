@@ -1,7 +1,7 @@
 # funos plan
 
 Status: M0, M1, M2, and the M3 objective list are implemented and verified;
-M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is complete: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, M4a.3a device directory/capabilities/MMIO, M4a.3b1 DMA/surface buffers, M4a.3b2 per-device GIC IRQ delivery, M4a.4 modern VirtIO/display service, M4a.5 virtio-input/input service, M4a.6 terminal/visual shell, and M4a.7 x86_64 user boot/virtio-pci/visual port complete; M4a accepted by ADR-0057; post-acceptance remediation: x86_64 PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift, x86_64 exec-smoke complete (ADR-0058..0061)); current board target Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64 virt pre-hardware path; M4b.2 complete on arm64 virt with block service, persistent FUNOFS and graphical shell (ADR-0064..0066); M4c.1 virtio-net ARP/ICMP service complete (ADR-0067); M4d.1 virtio-snd playback service complete (ADR-0068). M3 increments:
+M3.5 SMP gate is CLOSED GREEN per ADR-0046 (all M3.5 increments plus the reopened M3.5h scheduler split, M3.5i process/capability/object split, and M3.5j multi-initiator TLB hardening complete; M4a is complete: M4a.1 boot/resource discovery, M4a.2 endpoint capability transport, M4a.3a device directory/capabilities/MMIO, M4a.3b1 DMA/surface buffers, M4a.3b2 per-device GIC IRQ delivery, M4a.4 modern VirtIO/display service, M4a.5 virtio-input/input service, M4a.6 terminal/visual shell, and M4a.7 x86_64 user boot/virtio-pci/visual port complete; M4a accepted by ADR-0057; post-acceptance remediation: x86_64 PCI INTx/PIC, separate device-manager service, terminal scrollback/QMP Shift, x86_64 exec-smoke complete (ADR-0058..0061)); current board target Orange Pi Zero 3 / H618 64-bit (ADR-0063); QEMU arm64 virt pre-hardware path; M4b.2 complete on arm64 virt with block service, persistent FUNOFS and graphical shell (ADR-0064..0066); M4c.1 virtio-net ARP/ICMP service complete (ADR-0067); M4d.1 virtio-snd playback service complete (ADR-0068); M4e.1 QEMU desktop shell complete (ADR-0069). M3 increments:
 (M3.0 native ABI/capability model, M3.1a global object table, M3.1b1 blocking/wait queues, M3.1b2a thread table/run-queue split, M3.1b2b generation/stack reclaim, M3.2a native IPC/capability-space models, M3.2b kernel process/capability syscalls, M3.2c1 kernel endpoint/notification operations, M3.2c2 user-pointer IPC/arm64 smoke, M3.3a static ELF init/arm64 initrd, M3.3b1 address-space teardown, M3.3b2a initrd/process/spawn/wait, M3.3b2b exec, M3.3b3/M3.4a runtime/console service/serial shell, M3.2c3a shared-memory mappings, and M3.2c3b blocking waits complete; M3 objective list complete). M2 increments A-E are complete on
 all four targets, including user-task termination, guard-page/pointer tests,
 multi-task address-space isolation, user-mode timer preemption, local TLB
@@ -213,6 +213,14 @@ samples come later. **M4d.1 status:** stream 0 S16/48 kHz stereo playback with
 sixteen 440 Hz periods is verified on QEMU arm64 virt (ADR-0068). The audio API,
 capture, x86_64 audio smoke and H618 audio codec/I2S/DMA remain.
 
+#### M4e - desktop shell on QEMU
+
+A user-visible desktop front-end over the display/input/terminal stack.
+**M4e.1 status:** a 640x480 desktop with panel, launcher icons, taskbar and a
+64x20 terminal window runs on QEMU arm64 virt; the normal 80x30 terminal remains
+for existing tests (ADR-0069). Mouse/pointer, clickable icons, multiple windows
+and a compositor remain future work.
+
 ### M5 - native services and demos
 
 Complete and integrate the native service set (console, display/input/terminal,
@@ -249,8 +257,9 @@ are up to date.
   (ADR-0062), not the current target. The current target is Orange Pi Zero 3 /
   H618 64-bit (ADR-0063); QEMU arm64 virt is the pre-hardware path, and H618
   physical drivers/storage/network/audio remain. M4b.2 filesystem and graphical
-  shell, M4c.1 virtio-net ARP/ICMP and M4d.1 virtio-snd playback are complete on
-  arm64 virt; network API/protocols and H618 audio codec are next. ARMv6
+  shell, M4c.1 virtio-net ARP/ICMP, M4d.1 virtio-snd playback and M4e.1 desktop
+  shell are complete on arm64 virt; network API/protocols, mouse/window UX and
+  H618 audio codec are next. ARMv6
   is a new target; ARMv9 remains the arm64 target with feature detection.
   Android phones/tablets and TV boxes require SoC/boot-chain support and are
   exploratory.

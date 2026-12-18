@@ -59,8 +59,14 @@ static AUDIO_NAME: &[u8] = b"audio";
 static AUDIO_STARTED: &[u8] = b"funos-init: audio started\n";
 static INPUT_NAME: &[u8] = b"input";
 static INPUT_STARTED: &[u8] = b"funos-init: input started\n";
+#[cfg(not(feature = "desktop-ui"))]
 static TERMINAL_NAME: &[u8] = b"terminal";
+#[cfg(not(feature = "desktop-ui"))]
 static TERMINAL_STARTED: &[u8] = b"funos-init: terminal started\n";
+#[cfg(feature = "desktop-ui")]
+static DESKTOP_NAME: &[u8] = b"desktop";
+#[cfg(feature = "desktop-ui")]
+static DESKTOP_STARTED: &[u8] = b"funos-init: desktop started\n";
 
 fn send_output(handle: u32, mut bytes: &[u8]) {
     while !bytes.is_empty() {
@@ -658,13 +664,15 @@ pub extern "C" fn _start() -> ! {
     // endpoint, and receives the display surface/damage capabilities from the
     // display service. Without both devices, keep the M3 serial console/shell.
     if devices.gpu != 0 && devices.input != 0 {
-        let terminal = spawn_required4(
-            TERMINAL_NAME,
-            input_events,
-            display_control,
-            fs_request,
-            fs_reply,
-        );
+        #[cfg(feature = "desktop-ui")]
+        let ui_name = DESKTOP_NAME;
+        #[cfg(not(feature = "desktop-ui"))]
+        let ui_name = TERMINAL_NAME;
+        let terminal =
+            spawn_required4(ui_name, input_events, display_control, fs_request, fs_reply);
+        #[cfg(feature = "desktop-ui")]
+        let _ = rt::write(DESKTOP_STARTED);
+        #[cfg(not(feature = "desktop-ui"))]
         let _ = rt::write(TERMINAL_STARTED);
         let _ = wait_for_exit(terminal);
         let _ = (

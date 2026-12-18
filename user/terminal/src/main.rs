@@ -23,8 +23,22 @@ static SCROLL_DOWN: &[u8] = b"funos-terminal: scrollback down\n";
 
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
+#[cfg(feature = "desktop")]
+const COLS: usize = 64;
+#[cfg(not(feature = "desktop"))]
 const COLS: usize = 80;
+#[cfg(feature = "desktop")]
+const ROWS: usize = 20;
+#[cfg(not(feature = "desktop"))]
 const ROWS: usize = 30;
+#[cfg(feature = "desktop")]
+const ORIGIN_X: u32 = 96;
+#[cfg(feature = "desktop")]
+const ORIGIN_Y: u32 = 60;
+#[cfg(not(feature = "desktop"))]
+const ORIGIN_X: u32 = 0;
+#[cfg(not(feature = "desktop"))]
+const ORIGIN_Y: u32 = 0;
 const LINE_BYTES: usize = 128;
 const HISTORY_ROWS: usize = ROWS * 8;
 
@@ -35,6 +49,7 @@ static mut HISTORY: [u8; COLS * HISTORY_ROWS] = [0u8; COLS * HISTORY_ROWS];
 const PIXEL_BLACK: u32 = 0xFF00_0000;
 const PIXEL_WHITE: u32 = 0xFFFF_FFFF;
 const PIXEL_CURSOR: u32 = 0xFF00_FF00;
+#[cfg(not(feature = "desktop"))]
 const BLACK_PAIR: u64 = 0xFF00_0000_FF00_0000;
 
 fn send_bytes(bytes: &[u8]) {
@@ -264,7 +279,7 @@ impl Terminal {
     }
 
     fn mark_cell(&mut self, x: usize, y: usize) {
-        self.mark_rect((x as u32) * 8, (y as u32) * 16, 8, 16);
+        self.mark_rect(ORIGIN_X + (x as u32) * 8, ORIGIN_Y + (y as u32) * 16, 8, 16);
     }
 
     fn write_pixel(&self, x: u32, y: u32, color: u32) {
@@ -274,21 +289,39 @@ impl Terminal {
     }
 
     fn clear_surface(&mut self) {
-        let pairs = ((self.width as u64) * (self.height as u64)) / 2;
-        let mut index = 0u64;
-        while index < pairs {
-            // SAFETY: the surface mapping is a contiguous, pixel-aligned
-            // normal-memory region; two BGRA pixels fit in each 64-bit store.
-            unsafe { ((self.surface + index * 8) as *mut u64).write(BLACK_PAIR) }
-            index += 1;
+        #[cfg(feature = "desktop")]
+        {
+            let width = (COLS as u32) * 8;
+            let height = (ROWS as u32) * 16;
+            let mut y = 0u32;
+            while y < height {
+                let mut x = 0u32;
+                while x < width {
+                    self.write_pixel(ORIGIN_X + x, ORIGIN_Y + y, PIXEL_BLACK);
+                    x += 1;
+                }
+                y += 1;
+            }
+            self.mark_rect(ORIGIN_X, ORIGIN_Y, width, height);
         }
-        self.mark_rect(0, 0, self.width, self.height);
+        #[cfg(not(feature = "desktop"))]
+        {
+            let pairs = ((self.width as u64) * (self.height as u64)) / 2;
+            let mut index = 0u64;
+            while index < pairs {
+                // SAFETY: the surface mapping is a contiguous, pixel-aligned
+                // normal-memory region; two BGRA pixels fit in each 64-bit store.
+                unsafe { ((self.surface + index * 8) as *mut u64).write(BLACK_PAIR) }
+                index += 1;
+            }
+            self.mark_rect(0, 0, self.width, self.height);
+        }
     }
 
     fn draw_cell_char(&mut self, x: usize, y: usize, character: u8) {
         let glyph = &font8x16::FONT8X16[glyph_index(character)];
-        let base_x = (x as u32) * 8;
-        let base_y = (y as u32) * 16;
+        let base_x = ORIGIN_X + (x as u32) * 8;
+        let base_y = ORIGIN_Y + (y as u32) * 16;
         let mut row = 0usize;
         while row < 16 {
             let bits = glyph[row];
@@ -313,8 +346,8 @@ impl Terminal {
     }
 
     fn draw_cursor_bar(&mut self) {
-        let x = (self.cursor_x as u32) * 8;
-        let y = (self.cursor_y as u32) * 16 + 14;
+        let x = ORIGIN_X + (self.cursor_x as u32) * 8;
+        let y = ORIGIN_Y + (self.cursor_y as u32) * 16 + 14;
         let mut row = 0u32;
         while row < 2 {
             let mut column = 0u32;
@@ -331,6 +364,110 @@ impl Terminal {
         let x = self.cursor_x;
         let y = self.cursor_y;
         self.draw_cell_plain(x, y);
+    }
+
+    #[cfg(feature = "desktop")]
+    fn fill_rect(&mut self, x: u32, y: u32, width: u32, height: u32, color: u32) {
+        let mut row = 0u32;
+        while row < height {
+            let mut column = 0u32;
+            while column < width {
+                if x + column < self.width && y + row < self.height {
+                    self.write_pixel(x + column, y + row, color);
+                }
+                column += 1;
+            }
+            row += 1;
+        }
+        self.mark_rect(x, y, width, height);
+    }
+
+    #[cfg(feature = "desktop")]
+    fn draw_text(&mut self, x: u32, y: u32, text: &[u8], color: u32) {
+        let mut index = 0usize;
+        while index < text.len() {
+            let glyph = &font8x16::FONT8X16[glyph_index(text[index])];
+            let mut row = 0usize;
+            while row < 16 {
+                let bits = glyph[row];
+                let mut column = 0usize;
+                while column < 8 {
+                    if bits & (1u8 << column) != 0 {
+                        let px = x + (index as u32) * 8 + column as u32;
+                        let py = y + row as u32;
+                        if px < self.width && py < self.height {
+                            self.write_pixel(px, py, color);
+                        }
+                    }
+                    column += 1;
+                }
+                row += 1;
+            }
+            index += 1;
+        }
+        self.mark_rect(x, y, (text.len() as u32) * 8, 16);
+    }
+
+    #[cfg(feature = "desktop")]
+    fn draw_desktop(&mut self) {
+        // Wallpaper: dark vertical gradient, deep blue at the top.
+        let mut y = 0u32;
+        while y < self.height {
+            let level = 8 + (y * 18) / self.height;
+            let color = 0xFF00_0000 | (level << 16) | ((level + 4) << 8) | (level + 14);
+            self.fill_rect(0, y, self.width, 1, color);
+            y += 1;
+        }
+        let panel = 0xFF16_212F;
+        let panel_dark = 0xFF10_161F;
+        let border = 0xFF33_4A66;
+        let title = 0xFF22_364F;
+        let text = 0xFFE6_EDF3;
+        let dim = 0xFF8A_98A8;
+        let accent = 0xFF3B_A7FF;
+
+        // Top panel and bottom taskbar.
+        self.fill_rect(0, 0, self.width, 28, panel);
+        self.fill_rect(0, 28, self.width, 1, accent);
+        self.fill_rect(0, 452, self.width, 28, panel_dark);
+        self.fill_rect(0, 452, self.width, 1, border);
+        self.draw_text(14, 6, b"funos", text);
+        self.draw_text(70, 6, b"desktop", accent);
+        self.draw_text(212, 6, b"QEMU arm64", dim);
+        self.draw_text(548, 6, b"640x480", dim);
+        self.draw_text(14, 460, b"funos desktop", text);
+        self.draw_text(520, 460, b"QEMU virt", dim);
+
+        // Desktop icons (decorative launcher).
+        let icon_x = 18u32;
+        let icon_w = 40u32;
+        self.fill_rect(icon_x, 52, icon_w, 32, border);
+        self.fill_rect(icon_x + 2, 54, icon_w - 4, 6, title);
+        self.fill_rect(icon_x + 2, 60, icon_w - 4, 22, PIXEL_BLACK);
+        self.draw_text(icon_x + 8, 64, b">_", 0xFF00_FF66);
+        self.draw_text(10, 90, b"Terminal", text);
+        self.fill_rect(10, 108, 64, 1, accent);
+
+        self.fill_rect(icon_x + 2, 140, 20, 8, 0xFFD68A28);
+        self.fill_rect(icon_x, 146, icon_w, 22, 0xFFE7A93A);
+        self.draw_text(icon_x + 18, 150, b"F", 0xFF3A2600);
+        self.draw_text(14, 174, b"Files", text);
+
+        self.fill_rect(icon_x, 220, icon_w, 28, border);
+        self.fill_rect(icon_x + 3, 223, icon_w - 6, 18, 0xFF0B2233);
+        self.fill_rect(icon_x + 12, 248, 16, 6, border);
+        self.draw_text(icon_x + 14, 225, b">", accent);
+        self.draw_text(10, 264, b"System", text);
+
+        // Terminal window shadow, frame, title bar and black interior.
+        self.fill_rect(94, 42, 528, 348, 0xFF05_070A);
+        self.fill_rect(88, 36, 528, 348, border);
+        self.fill_rect(92, 40, 520, 20, title);
+        self.fill_rect(96, 60, 512, 320, PIXEL_BLACK);
+        self.draw_text(102, 42, b"Terminal - funos shell", text);
+        self.fill_rect(564, 44, 10, 10, 0xFF4CAF50);
+        self.fill_rect(580, 44, 10, 10, 0xFFFFC107);
+        self.fill_rect(596, 44, 10, 10, 0xFFE53935);
     }
 
     fn push_history_row(&mut self) {
@@ -618,6 +755,8 @@ pub extern "C" fn _start() -> ! {
     send_bytes(b"\n");
 
     let mut terminal = Terminal::new(surface);
+    #[cfg(feature = "desktop")]
+    terminal.draw_desktop();
     terminal.clear_surface();
     terminal.draw_cursor_bar();
     terminal.commit(damage);

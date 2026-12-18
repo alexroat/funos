@@ -10,6 +10,9 @@ publish = false
 name = "funos-init"
 path = "src/main.rs"
 
+[features]
+desktop-ui = []
+
 [dependencies]
 funos-runtime = { path = "../runtime" }
 

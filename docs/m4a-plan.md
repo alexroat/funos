@@ -10,9 +10,9 @@ terminal scrollback and QMP Shift, and x86_64 native exec/exec-smoke
 (ADR-0058..0061). M4b.2 now provides virtio-blk sector I/O, a separate
 persistent FUNOFS filesystem service and graphical-shell file commands on QEMU
 arm64 virt (ADR-0064..0066), M4c.1 adds a virtio-net ARP/ICMP service
-(ADR-0067) and M4d.1 adds virtio-snd playback (ADR-0068); the current board
-target is Orange Pi Zero 3 / H618 64-bit with QEMU arm64 virt as the
-pre-hardware path (ADR-0063).
+(ADR-0067), M4d.1 adds virtio-snd playback (ADR-0068) and M4e.1 adds the QEMU
+desktop shell (ADR-0069); the current board target is Orange Pi Zero 3 / H618
+64-bit with QEMU arm64 virt as the pre-hardware path (ADR-0063).
 
 ## Fixed constraints
 

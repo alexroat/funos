@@ -261,8 +261,10 @@ fs-request and fs-reply as its four bootstrap capabilities and exposes
 `ls`/`cat`/`save`/`rm` (ADR-0064..0066). A separate net service owns virtio-net
 and has completed ARP/ICMP over QEMU user-mode networking (ADR-0067); a
 separate audio service owns virtio-snd and has verified S16/48 kHz stereo
-playback (ADR-0068). Request/reply channels and the shared page capability are
-described in ADR-0065. A handle-based file API, network protocol API, H618
+playback (ADR-0068). The terminal crate has a `desktop` feature that renders a
+640x480 desktop with panel, icons, taskbar and a 64x20 terminal window; a
+desktop-feature init selects it (ADR-0069). Request/reply channels and the
+shared page capability are described in ADR-0065. A handle-based file API, network protocol API, H618
 U-Boot/SPL/DTB, H618 audio codec and physical drivers remain. The arm32 H3/Orange Pi
 PC QEMU machine remains a completed board-like test (ADR-0062).
 
@@ -276,6 +278,7 @@ init
  ├─ display: Device, display-control
  ├─ input:   Device, input-events
  ├─ terminal: input-events, display-control, fs-request, fs-reply
+ │              (normal 80x30 or `desktop` 64x20 variant)
  ├─ net:      Device, control (M4c.1 ARP/ICMP self-test so far)
  ├─ audio:    Device, control (M4d.1 playback self-test so far)
  └─ shell:  console/terminal output, input, fs-request, fs-reply
@@ -612,3 +615,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0066: M4b.2 FUNOFS persistent filesystem and graphical shell.
 - ADR-0067: M4c.1 virtio-net service with ARP/ICMP.
 - ADR-0068: M4d.1 virtio-snd playback.
+- ADR-0069: M4e.1 desktop shell on QEMU.

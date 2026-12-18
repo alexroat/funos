@@ -157,6 +157,13 @@ generator itself; no Linux sound driver, ALSA library, QEMU source or audio
 codec code is copied. QEMU's virtio-sound-device is the test device; H618 audio
 codec/I2S drivers are still future work.
 
+## M4e.1 desktop shell
+
+The desktop background, panel, icons, window frame and text layout are project
+code in the terminal crate. They use the existing embedded 8x16 font and the
+existing B8G8R8A8 surface; no icon pack, font, toolkit, window-manager or
+compositor source is copied. The visual design is original to this project.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

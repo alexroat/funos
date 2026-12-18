@@ -1,0 +1,22 @@
+[
+  {
+    "expect": "funos-terminal: out funos-shell: ready",
+    "keys": "help\n"
+  },
+  {
+    "expect": "funos-terminal: out commands: help, echo <text>, ls, cat <name>, save <name> <text>, rm <name>, run <image>, exec <image>, exit",
+    "keys": "save hello world\n"
+  },
+  {
+    "expect": "funos-terminal: out saved",
+    "keys": "cat hello\n"
+  },
+  {
+    "expect": "funos-terminal: out world",
+    "keys": "ls\n"
+  },
+  {
+    "expect": "funos-terminal: out hello",
+    "keys": "echo desktop\n"
+  }
+]
