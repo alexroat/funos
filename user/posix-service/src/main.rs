@@ -44,6 +44,7 @@ struct Client {
     fds: [AppFd; MAX_APP_FDS],
     cwd: [u8; MAX_CWD],
     cwd_len: usize,
+    reply: u32,
 }
 
 const EMPTY_FD: AppFd = AppFd {
@@ -57,6 +58,7 @@ const EMPTY_CLIENT: Client = Client {
     fds: [EMPTY_FD; MAX_APP_FDS],
     cwd: [0; MAX_CWD],
     cwd_len: 1,
+    reply: 0,
 };
 
 static mut APP_FDS: [AppFd; MAX_APP_FDS] = [AppFd {
@@ -545,6 +547,10 @@ fn cleanup_client(pid: u32) {
             }
             fd_index += 1;
         }
+        let reply = unsafe { CLIENTS[index].reply };
+        if reply != 0 {
+            let _ = rt::cap_revoke(reply);
+        }
         unsafe {
             CLIENTS[index].used = false;
         }
@@ -817,7 +823,7 @@ fn handle_rmdir(reply_endpoint: u32, message: &rt::Message) {
     );
 }
 
-fn handle_message(reply_endpoint: u32, message: &rt::Message) {
+fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
     let pid = message.words[12];
     let ppid = message.words[13];
     if message.tag == rt::MSG_POSIX_EXIT {
@@ -838,20 +844,43 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message) {
             return;
         }
     };
+    if message.tag == rt::MSG_POSIX_REGISTER {
+        if capability == 0 {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+        let old_reply = unsafe { CLIENTS[index].reply };
+        if old_reply != 0 && old_reply != capability {
+            let _ = rt::cap_revoke(old_reply);
+        }
+        unsafe {
+            CLIENTS[index].reply = capability;
+        }
+        save_client(index);
+        send_done(capability, 0);
+        return;
+    }
+    let reply = unsafe {
+        if CLIENTS[index].reply != 0 {
+            CLIENTS[index].reply
+        } else {
+            reply_endpoint
+        }
+    };
     match message.tag {
-        rt::MSG_POSIX_OPEN => handle_open(reply_endpoint, message),
-        rt::MSG_POSIX_READ => handle_read(reply_endpoint, message),
-        rt::MSG_POSIX_WRITE => handle_write(reply_endpoint, message),
+        rt::MSG_POSIX_OPEN => handle_open(reply, message),
+        rt::MSG_POSIX_READ => handle_read(reply, message),
+        rt::MSG_POSIX_WRITE => handle_write(reply, message),
         rt::MSG_POSIX_CLOSE => {
             let closed = close_app_fd(message.words[0]);
-            send_done(reply_endpoint, if closed { 0 } else { 1 });
+            send_done(reply, if closed { 0 } else { 1 });
         }
-        rt::MSG_POSIX_CHDIR => handle_chdir(reply_endpoint, message),
-        rt::MSG_POSIX_GETCWD => handle_getcwd(reply_endpoint),
-        rt::MSG_POSIX_MKDIR => handle_mkdir(reply_endpoint, message),
-        rt::MSG_POSIX_UNLINK => handle_unlink(reply_endpoint, message),
-        rt::MSG_POSIX_RMDIR => handle_rmdir(reply_endpoint, message),
-        rt::MSG_POSIX_LIST => handle_list(reply_endpoint, message),
+        rt::MSG_POSIX_CHDIR => handle_chdir(reply, message),
+        rt::MSG_POSIX_GETCWD => handle_getcwd(reply),
+        rt::MSG_POSIX_MKDIR => handle_mkdir(reply, message),
+        rt::MSG_POSIX_UNLINK => handle_unlink(reply, message),
+        rt::MSG_POSIX_RMDIR => handle_rmdir(reply, message),
+        rt::MSG_POSIX_LIST => handle_list(reply, message),
         _ => {}
     }
     save_client(index);
@@ -883,11 +912,11 @@ pub extern "C" fn _start() -> ! {
     }
     let _ = rt::write(READY);
     loop {
-        let message = match rt::endpoint_recv_blocking(rt::BOOTSTRAP_CAP2) {
-            Ok(message) => message,
+        let received = match rt::endpoint_recv_cap_blocking(rt::BOOTSTRAP_CAP2) {
+            Ok(received) => received,
             Err(_) => fail(),
         };
-        handle_message(rt::BOOTSTRAP_CAP3, &message);
+        handle_message(rt::BOOTSTRAP_CAP3, &received.message, received.capability);
     }
 }
 

@@ -139,6 +139,7 @@ pub const MSG_FS_STAT: u32 = 41;
 pub const MSG_POSIX_LIST: u32 = 66;
 pub const MSG_POSIX_NAME: u32 = 67;
 pub const MSG_POSIX_EXIT: u32 = 68;
+pub const MSG_POSIX_REGISTER: u32 = 69;
 
 pub type SysResult<T> = Result<T, i64>;
 

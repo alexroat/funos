@@ -197,8 +197,13 @@ static int run_builtin(const char *name, const char *arguments) {
         pid_t child = fork();
         if (child == 0) {
             marker = 456;
-            if (chdir("/pdir") != 0) {
-                _exit(8);
+            char child_cwd[64];
+            for (int i = 0; i < 64; i++) {
+                if (chdir("/pdir") != 0 ||
+                    getcwd(child_cwd, sizeof(child_cwd)) == 0 ||
+                    strcmp(child_cwd, "/pdir") != 0) {
+                    _exit(8);
+                }
             }
             write(1, "funos-fork: child marker=456\n", 29);
             _exit(7);
@@ -208,10 +213,18 @@ static int run_builtin(const char *name, const char *arguments) {
             command_error("forktest");
             return 1;
         }
+        int parent_reads = 1;
+        char parent_cwd[64];
+        for (int i = 0; i < 64; i++) {
+            if (getcwd(parent_cwd, sizeof(parent_cwd)) == 0 ||
+                strcmp(parent_cwd, start_cwd) != 0) {
+                parent_reads = 0;
+            }
+        }
         int status = 0;
         pid_t waited = waitpid(child, &status, 0);
         char after_cwd[64];
-        int cwd_isolated = getcwd(after_cwd, sizeof(after_cwd)) != 0 &&
+        int cwd_isolated = parent_reads && getcwd(after_cwd, sizeof(after_cwd)) != 0 &&
                            strcmp(start_cwd, after_cwd) == 0;
         rmdir("/pdir");
         if (marker == 123 && waited == child && self != child && cwd_isolated &&

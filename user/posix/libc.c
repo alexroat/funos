@@ -42,6 +42,7 @@ struct message {
 #define MSG_POSIX_LIST 66
 #define MSG_POSIX_NAME 67
 #define MSG_POSIX_EXIT 68
+#define MSG_POSIX_REGISTER 69
 #define MSG_ARGV_CHUNK 70
 #define MSG_ARGV_END 71
 #define CAP_ARGV 0x8005u
@@ -49,6 +50,8 @@ struct message {
 #define CAP_INPUT 0x8002u
 #define CAP_POSIX_REQUEST 0x8003u
 #define CAP_POSIX_REPLY 0x8004u
+static unsigned long posix_reply_handle = CAP_POSIX_REPLY;
+static int posix_registered = 0;
 #define MAX_PATH 40
 #define MAX_WRITE 40
 #define MAX_READ 52
@@ -62,6 +65,21 @@ static inline long syscall3(unsigned long number, unsigned long arg0,
     __asm__ volatile("svc #0"
                      : "+r"(x0)
                      : "r"(x8), "r"(x1), "r"(x2)
+                     : "memory");
+    return (long)x0;
+}
+
+static inline long syscall4(unsigned long number, unsigned long arg0,
+                            unsigned long arg1, unsigned long arg2,
+                            unsigned long arg3) {
+    register unsigned long x8 __asm__("x8") = number;
+    register unsigned long x0 __asm__("x0") = arg0;
+    register unsigned long x1 __asm__("x1") = arg1;
+    register unsigned long x2 __asm__("x2") = arg2;
+    register unsigned long x3 __asm__("x3") = arg3;
+    __asm__ volatile("svc #0"
+                     : "+r"(x0)
+                     : "r"(x8), "r"(x1), "r"(x2), "r"(x3)
                      : "memory");
     return (long)x0;
 }
@@ -154,6 +172,48 @@ static void fill_client_ids(struct message *msg) {
     msg->words[13] = (unsigned int)getppid();
 }
 
+static int ensure_posix_client(void) {
+    if (posix_registered) {
+        return 0;
+    }
+    long endpoint = syscall3(0x10, 0, 0, 0);
+    if (endpoint < 0) {
+        return -1;
+    }
+    long transferred = syscall3(0x11, (unsigned long)endpoint,
+                                (unsigned long)(16 | 32 | 256 | 512), 0);
+    if (transferred < 0) {
+        funos_release(endpoint);
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_REGISTER;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    fill_client_ids(&request);
+    long result;
+    do {
+        result = syscall4(0x1b, CAP_POSIX_REQUEST, (unsigned long)&request,
+                          (unsigned long)transferred, 1);
+    } while (result == -8);
+    if (result < 0) {
+        funos_release(transferred);
+        funos_release(endpoint);
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking((unsigned long)endpoint, &reply) < 0 ||
+        reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        funos_release(endpoint);
+        return -1;
+    }
+    posix_reply_handle = (unsigned long)endpoint;
+    posix_registered = 1;
+    return 0;
+}
+
 static ssize_t console_write(const void *buffer, size_t count) {
     const unsigned char *bytes = (const unsigned char *)buffer;
     size_t done = 0;
@@ -205,6 +265,9 @@ static int send_path_done(unsigned int tag, const char *path) {
     if (length == 0 || length > MAX_PATH) {
         return -1;
     }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
     struct message request;
     request.tag = tag;
     request.len = 2 + (unsigned int)((length + 3) / 4);
@@ -222,7 +285,7 @@ static int send_path_done(unsigned int tag, const char *path) {
         return -1;
     }
     struct message reply;
-    if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
         return -1;
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
@@ -239,6 +302,9 @@ char *getcwd(char *buffer, size_t size) {
     if (buffer == 0 || size == 0) {
         return 0;
     }
+    if (ensure_posix_client() != 0) {
+        return 0;
+    }
     struct message request;
     request.tag = MSG_POSIX_GETCWD;
     request.len = 0;
@@ -250,7 +316,7 @@ char *getcwd(char *buffer, size_t size) {
         return 0;
     }
     struct message reply;
-    if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
         return 0;
     }
     if (reply.tag != MSG_POSIX_DATA) {
@@ -285,6 +351,9 @@ int open(const char *path, int flags) {
     if (length == 0 || length > MAX_PATH) {
         return -1;
     }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
     struct message request;
     request.tag = MSG_POSIX_OPEN;
     request.len = 2 + (unsigned int)((length + 3) / 4);
@@ -302,7 +371,7 @@ int open(const char *path, int flags) {
         return -1;
     }
     struct message reply;
-    if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
         return -1;
     }
     if (reply.tag != MSG_POSIX_FD || reply.words[0] != 0) {
@@ -327,6 +396,9 @@ ssize_t read(int fd, void *buffer, size_t count) {
     if (count > MAX_READ) {
         count = MAX_READ;
     }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
     struct message request;
     request.tag = MSG_POSIX_READ;
     request.len = 2;
@@ -340,7 +412,7 @@ ssize_t read(int fd, void *buffer, size_t count) {
         return -1;
     }
     struct message reply;
-    if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
         return -1;
     }
     if (reply.tag != MSG_POSIX_DATA) {
@@ -367,6 +439,9 @@ ssize_t write(int fd, const void *buffer, size_t count) {
     if (count > MAX_WRITE) {
         count = MAX_WRITE;
     }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
     struct message request;
     request.tag = MSG_POSIX_WRITE;
     request.len = 2 + (unsigned int)((count + 3) / 4);
@@ -384,7 +459,7 @@ ssize_t write(int fd, const void *buffer, size_t count) {
         return -1;
     }
     struct message reply;
-    if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
         return -1;
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
@@ -395,6 +470,9 @@ ssize_t write(int fd, const void *buffer, size_t count) {
 
 int close(int fd) {
     if (fd < 3) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
         return -1;
     }
     struct message request;
@@ -409,7 +487,7 @@ int close(int fd) {
         return -1;
     }
     struct message reply;
-    if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
         return -1;
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
@@ -499,6 +577,8 @@ pid_t fork(void) {
     long result = funos_fork();
     if (result == 0) {
         clear_children();
+        posix_registered = 0;
+        posix_reply_handle = CAP_POSIX_REPLY;
         return 0;
     }
     if (result < 0) {
@@ -709,6 +789,10 @@ DIR *opendir(const char *path) {
     directory->used = 1;
     directory->count = 0;
     directory->index = 0;
+    if (ensure_posix_client() != 0) {
+        directory->used = 0;
+        return 0;
+    }
     struct message request;
     request.tag = MSG_POSIX_LIST;
     request.len = 2 + (unsigned int)((length + 3) / 4);
@@ -728,7 +812,7 @@ DIR *opendir(const char *path) {
     }
     for (;;) {
         struct message reply;
-        if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+        if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
             directory->used = 0;
             return 0;
         }
@@ -818,14 +902,16 @@ int execv(const char *path, char *const argv[]) {
 }
 
 void _exit(int status) {
-    struct message request;
-    request.tag = MSG_POSIX_EXIT;
-    request.len = 14;
-    for (unsigned int i = 0; i < 14; i++) {
-        request.words[i] = 0;
+    if (posix_registered) {
+        struct message request;
+        request.tag = MSG_POSIX_EXIT;
+        request.len = 14;
+        for (unsigned int i = 0; i < 14; i++) {
+            request.words[i] = 0;
+        }
+        fill_client_ids(&request);
+        endpoint_send_blocking(CAP_POSIX_REQUEST, &request);
     }
-    fill_client_ids(&request);
-    endpoint_send_blocking(CAP_POSIX_REQUEST, &request);
     syscall3(2, (unsigned long)status, 0, 0);
     for (;;) {
     }

@@ -95,6 +95,7 @@ TERMINAL_IMAGE_ARM64 := out/arm64/terminal.elf
 DESKTOP_IMAGE_ARM64 := out/arm64/desktop.elf
 INIT_DESKTOP_IMAGE_ARM64 := out/arm64/init-desktop.elf
 INITRD_IMAGE_ARM64 := out/arm64/initrd.img
+H618_INITRD := $(H618_DIR)/initrd-base.img
 INITRD_DESKTOP_IMAGE_ARM64 := out/arm64/initrd-desktop.img
 DESKTOP_DISK_ARM64 := out/arm64/desktop.img
 POSIX_HELLO_ELF := out/arm64/hello.elf
@@ -1238,6 +1239,19 @@ $(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_
 	        stdintest=$(ROOT)/out/arm64/stdintest.elf dirtest=$(ROOT)/out/arm64/dirtest.elf \
 	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf posix=$(ROOT)/out/arm64/posix.elf
 
+$(H618_INITRD): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
+	@mkdir -p $(H618_DIR)
+	@$(PYTHON) tools/make_initrd.py --output $(H618_INITRD) \
+	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
+	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
+	        shared=$(ROOT)/out/arm64/shared.elf notifier=$(ROOT)/out/arm64/notifier.elf \
+	        device-manager=$(ROOT)/out/arm64/device-manager.elf block=$(ROOT)/out/arm64/block.elf \
+	        fs=$(ROOT)/out/arm64/fs.elf net=$(ROOT)/out/arm64/net.elf \
+	        audio=$(ROOT)/out/arm64/audio.elf execstress=$(ROOT)/out/arm64/execstress.elf \
+	        display=$(ROOT)/out/arm64/display.elf input=$(ROOT)/out/arm64/input.elf \
+	        terminal=$(ROOT)/out/arm64/terminal.elf hello=$(ROOT)/out/arm64/hello.elf \
+	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf posix=$(ROOT)/out/arm64/posix.elf
+
 $(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(DESKTOP_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd-desktop.img \
 	        init=$(ROOT)/out/arm64/init-desktop.elf child=$(ROOT)/out/arm64/child.elf \
@@ -1272,7 +1286,7 @@ h618-build: target/sysroot/arm64-funos/.stamp targets/arm64.ld
 	@cp tools/h618/boot.cmd $(H618_DIR)/boot.cmd
 	@cp tools/h618/boot.scr $(H618_DIR)/boot.scr
 
-h618-serial-build: target/sysroot/arm64-funos/.stamp targets/arm64.ld $(INITRD_IMAGE_ARM64)
+h618-serial-build: target/sysroot/arm64-funos/.stamp targets/arm64.ld $(H618_INITRD)
 	@mkdir -p $(H618_DIR) $(H618_SERIAL_DTB_DIR)
 	@set -eu; \
 	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
@@ -1282,7 +1296,7 @@ h618-serial-build: target/sysroot/arm64-funos/.stamp targets/arm64.ld $(INITRD_I
 	        -p funos-kernel --target-dir $(ROOT)/target/build/h618-init; \
 	    cp target/build/h618-init/arm64-funos/release/funos-kernel $(H618_SERIAL_KERNEL_ELF)
 	@$(PYTHON) tools/h618/elf_to_bin.py --input $(H618_SERIAL_KERNEL_ELF) --output $(H618_SERIAL_KERNEL_BIN)
-	@$(PYTHON) -c 'src=open("out/arm64/initrd.img","rb").read(); assert len(src)<=0x40000; open("$(H618_SERIAL_INITRD)","wb").write(src+b"\0"*(0x40000-len(src)))'
+	@$(PYTHON) -c 'src=open("$(H618_INITRD)","rb").read(); assert len(src)<=0x40000; open("$(H618_SERIAL_INITRD)","wb").write(src+b"\0"*(0x40000-len(src)))'
 	@for size in 1g 2g 4g; do \
 	    $(DTC) -I dts -O dtb -o $(H618_SERIAL_DTB_DIR)/funos-h618-$$size.dtb -i tools/h618 tools/h618/funos-h618-serial-$$size.dts; \
 	done

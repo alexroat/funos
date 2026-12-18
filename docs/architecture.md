@@ -651,3 +651,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0086: native PIDs, full capability inheritance, POSIX fork/waitpid/getpid.
 - ADR-0087: C `execv` with argv over the native exec mechanism.
 - ADR-0088: per-PID POSIX client state, lazy parent clone and exit cleanup.
+- ADR-0089: per-client POSIX reply endpoints and capability-transfer registration.
+- ADR-0090: reduced H618 serial initrd packaging.
