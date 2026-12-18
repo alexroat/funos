@@ -1,13 +1,15 @@
 //! Polled ARM serial output.
 //!
-//! QEMU virt and the arm64 target use the PL011. The Allwinner H3 board target
-//! uses the H3 UART0 (16550-compatible) at 0x01c2_8000. Both drivers are
-//! deliberately polled early-console drivers; interrupt-driven serial arrives
-//! with the H3 input work.
+//! QEMU virt arm64 uses the PL011. The Allwinner H3 (arm32) and H618 (arm64)
+//! board targets use their 16550-compatible UART0. All drivers are deliberately
+//! polled early-console drivers.
 
-#[cfg(all(target_arch = "arm", feature = "board-h3"))]
-mod h3_uart {
-    const UART0_BASE: usize = crate::platform::allwinner_h3::UART0_BASE;
+#[cfg(any(
+    all(target_arch = "arm", feature = "board-h3"),
+    all(target_arch = "aarch64", feature = "board-h618")
+))]
+mod allwinner_uart {
+    const UART0_BASE: usize = crate::platform::board::UART0_BASE;
 
     const RBR_THR: usize = 0x00;
     const IER: usize = 0x04;
@@ -56,12 +58,24 @@ mod h3_uart {
     }
 }
 
-#[cfg(all(target_arch = "arm", feature = "board-h3", feature = "task-smoke"))]
-pub use h3_uart::serial_try_read_byte;
-#[cfg(all(target_arch = "arm", feature = "board-h3"))]
-pub use h3_uart::{serial_init, serial_putc};
+#[cfg(all(
+    feature = "task-smoke",
+    any(
+        all(target_arch = "arm", feature = "board-h3"),
+        all(target_arch = "aarch64", feature = "board-h618")
+    )
+))]
+pub use allwinner_uart::serial_try_read_byte;
+#[cfg(any(
+    all(target_arch = "arm", feature = "board-h3"),
+    all(target_arch = "aarch64", feature = "board-h618")
+))]
+pub use allwinner_uart::{serial_init, serial_putc};
 
-#[cfg(not(all(target_arch = "arm", feature = "board-h3")))]
+#[cfg(not(any(
+    all(target_arch = "arm", feature = "board-h3"),
+    all(target_arch = "aarch64", feature = "board-h618")
+)))]
 mod pl011 {
     const UART0_BASE: usize = crate::platform::board::UART0_BASE;
 
@@ -120,11 +134,17 @@ mod pl011 {
 }
 
 #[cfg(all(
-    not(all(target_arch = "arm", feature = "board-h3")),
+    not(any(
+        all(target_arch = "arm", feature = "board-h3"),
+        all(target_arch = "aarch64", feature = "board-h618")
+    )),
     feature = "task-smoke"
 ))]
 pub use pl011::serial_try_read_byte;
-#[cfg(not(all(target_arch = "arm", feature = "board-h3")))]
+#[cfg(not(any(
+    all(target_arch = "arm", feature = "board-h3"),
+    all(target_arch = "aarch64", feature = "board-h618")
+)))]
 pub use pl011::{serial_init, serial_putc};
 
 pub fn halt_forever() -> ! {

@@ -21,7 +21,9 @@ commands on arm64 QEMU virt (ADR-0064..0066); M4c.1 adds a virtio-net service
 with ARP/ICMP over QEMU user-mode networking (ADR-0067); M4d.1 adds virtio-snd
 playback (ADR-0068) and M4e.1 adds a keyboard-only desktop shell with a terminal
 window (ADR-0069). The network protocol API/DHCP/TCP stack, pointer/window
-management, H618 audio codec and physical drivers are not implemented yet. The arm32 H3/Orange Pi PC QEMU machine remains
+management, H618 audio codec and physical drivers are not implemented yet. The
+H618 early-boot kernel/DTB/U-Boot-script scaffold is build-checked (ADR-0070)
+but has not been booted on the board. The arm32 H3/Orange Pi PC QEMU machine remains
 a completed board-like test (ADR-0062).** The
 target model is ADR-0006. The APIs named below are planned interfaces, not
 current crate exports. Nothing here is copied from Linux; this is a mapping

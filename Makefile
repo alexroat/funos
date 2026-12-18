@@ -79,6 +79,10 @@ FS_IMAGE_ARM64 := out/arm64/fs.elf
 NET_IMAGE_ARM64 := out/arm64/net.elf
 AUDIO_IMAGE_ARM64 := out/arm64/audio.elf
 AUDIO_BACKEND ?= coreaudio
+H618_DIR := out/h618
+H618_KERNEL_ELF := $(H618_DIR)/funos.elf
+H618_KERNEL_BIN := $(H618_DIR)/funos.bin
+DTC ?= dtc
 DISPLAY_IMAGE_ARM64 := out/arm64/display.elf
 INPUT_IMAGE_ARM64 := out/arm64/input.elf
 TERMINAL_IMAGE_ARM64 := out/arm64/terminal.elf
@@ -112,7 +116,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
-        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 m4b-block-smoke m4b-block-smoke-arm64 m4b-fs-smoke m4b-fs-smoke-arm64 m4b-fs-demo m4c-net-smoke m4c-net-smoke-arm64 m4c-audio-smoke m4c-audio-smoke-arm64 m4c-audio-demo desktop-smoke desktop-smoke-arm64 desktop-demo initrd-desktop initrd-desktop-image-arm64 init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 init-image-x86_64 initrd-image-x86_64 init-smoke-build-x86_64 init-smoke-x86_64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-probe-smoke-x86_64 m4a-display-smoke m4a-display-smoke-arm64 m4a-display-smoke-x86_64 m4a-input-smoke m4a-input-smoke-arm64 m4a-input-smoke-x86_64 h3-smoke h3-smoke-build m4a-terminal-smoke m4a-terminal-smoke-arm64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-arm64 m4a-terminal-scrollback-smoke-x86_64 exec-smoke-x86_64 shell-smoke-x86_64 run ci size-check metrics clean \
+        task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 m4b-block-smoke m4b-block-smoke-arm64 m4b-fs-smoke m4b-fs-smoke-arm64 m4b-fs-demo m4c-net-smoke m4c-net-smoke-arm64 m4c-audio-smoke m4c-audio-smoke-arm64 m4c-audio-demo desktop-smoke desktop-smoke-arm64 desktop-demo initrd-desktop initrd-desktop-image-arm64 h618-build h618-check init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 init-image-x86_64 initrd-image-x86_64 init-smoke-build-x86_64 init-smoke-x86_64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-probe-smoke-x86_64 m4a-display-smoke m4a-display-smoke-arm64 m4a-display-smoke-x86_64 m4a-input-smoke m4a-input-smoke-arm64 m4a-input-smoke-x86_64 h3-smoke h3-smoke-build m4a-terminal-smoke m4a-terminal-smoke-arm64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-arm64 m4a-terminal-scrollback-smoke-x86_64 exec-smoke-x86_64 shell-smoke-x86_64 run ci size-check metrics clean \
         $(BUILD_TARGETS) $(PANIC_TARGETS) $(SMOKE_TARGETS) \
         $(SMOKE_PANIC_TARGETS) $(RUN_TARGETS) $(USER_SMOKE_BUILD_TARGETS) \
         $(USER_SMOKE_RUN_TARGETS) $(USER_FAULT_SMOKE_BUILD_TARGETS) \
@@ -1177,6 +1181,25 @@ initrd-desktop: initrd-desktop-image-arm64
 
 initrd-desktop-image-arm64: $(INITRD_DESKTOP_IMAGE_ARM64)
 
+h618-build: target/sysroot/arm64-funos/.stamp targets/arm64.ld
+	@mkdir -p $(H618_DIR)
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-funos -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
+	    CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_FUNOS_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features board-h618 --target $(ROOT)/targets/arm64-funos.json \
+	        -p funos-kernel --target-dir $(ROOT)/target/build/h618; \
+	    cp target/build/h618/arm64-funos/release/funos-kernel $(H618_DIR)/funos.elf
+	@$(PYTHON) tools/h618/elf_to_bin.py --input $(H618_DIR)/funos.elf --output $(H618_DIR)/funos.bin
+	@for size in 1g 2g 4g; do \
+	    $(DTC) -I dts -O dtb -o $(H618_DIR)/funos-h618-$$size.dtb -i tools/h618 tools/h618/funos-h618-$$size.dts; \
+	done
+	@cp tools/h618/boot.cmd $(H618_DIR)/boot.cmd
+
+h618-check: h618-build
+	@$(PYTHON) tools/h618/check_artifacts.py --elf $(H618_KERNEL_ELF) --bin $(H618_KERNEL_BIN) \
+	        --dtb-dir $(H618_DIR) --boot $(H618_DIR)/boot.cmd
+
 m4a-probe-smoke: m4a-probe-smoke-arm64
 
 m4a-probe-smoke-arm64: init-smoke-build-arm64
@@ -1477,7 +1500,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke h618-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
 
 clean:
 	rm -rf target out

@@ -164,6 +164,16 @@ code in the terminal crate. They use the existing embedded 8x16 font and the
 existing B8G8R8A8 surface; no icon pack, font, toolkit, window-manager or
 compositor source is copied. The visual design is original to this project.
 
+## H618 platform references
+
+The H618 early-boot constants and minimal funos DTBs were written from the
+public H616/H618 memory map and the upstream Allwinner H616/H618 device-tree
+descriptions (UART0 at 0x05000000, GIC-400 at 0x03021000/0x03022000, PSCI SMC,
+four Cortex-A53 CPUs, RAM base 0x40000000). No Linux or U-Boot source is
+vendored or copied into funos; the minimal DTS files and the ELF-to-raw and
+artifact-check scripts are project code. The boot flow uses the board's
+existing U-Boot/SPL/ATF chain.
+
 ## Build-time tools (not vendored)
 
 - **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:

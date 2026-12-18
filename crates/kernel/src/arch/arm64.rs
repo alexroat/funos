@@ -24,6 +24,23 @@ core::arch::global_asm!(
 .type _start, %function
 _start:
     msr daifset, #0xf
+    mrs x1, CurrentEL
+    and x1, x1, #0xc
+    cmp x1, #0x8
+    b.ne .Lel1_entry
+    // U-Boot may enter the kernel at EL2. Drop to EL1h and keep x0 (DTB).
+    mov x2, #(1 << 31)
+    msr hcr_el2, x2
+    mrs x2, cnthctl_el2
+    orr x2, x2, #3
+    msr cnthctl_el2, x2
+    msr cntvoff_el2, xzr
+    mov x2, #0x3c5
+    msr spsr_el2, x2
+    adr x2, .Lel1_entry
+    msr elr_el2, x2
+    eret
+.Lel1_entry:
     mrs x1, cpacr_el1
     orr x1, x1, #(3 << 20)
     msr cpacr_el1, x1
@@ -83,28 +100,43 @@ arm64_secondary_entry:
 .size arm64_secondary_entry, . - arm64_secondary_entry
 
 .balign 4
-.global arm64_psci_call
-.type arm64_psci_call, %function
-arm64_psci_call:
+.global arm64_psci_hvc_call
+.type arm64_psci_hvc_call, %function
+arm64_psci_hvc_call:
     hvc #0
     ret
-.size arm64_psci_call, . - arm64_psci_call
+.size arm64_psci_hvc_call, . - arm64_psci_hvc_call
+
+.balign 4
+.global arm64_psci_smc_call
+.type arm64_psci_smc_call, %function
+arm64_psci_smc_call:
+    // SMC #0; emitted explicitly because the generic arm64-funos target does
+    // not enable the optional EL3 assembler feature, while H618 PSCI uses SMC.
+    .inst 0xd4000003
+    ret
+.size arm64_psci_smc_call, . - arm64_psci_smc_call
 "#
 );
 
 extern "C" {
     fn arm64_secondary_entry();
-    fn arm64_psci_call(function: u64, arg0: u64, arg1: u64, arg2: u64) -> i64;
+    fn arm64_psci_hvc_call(function: u64, arg0: u64, arg1: u64, arg2: u64) -> i64;
+    fn arm64_psci_smc_call(function: u64, arg0: u64, arg1: u64, arg2: u64) -> i64;
 }
 
 const PSCI_CPU_ON_64: u64 = 0xC400_0003;
 
 fn psci_cpu_on(target: u64, entry: u64, context: u64) -> i64 {
-    // SAFETY: QEMU virt advertises the HVC PSCI conduit in its DTB. The target
-    // CPU and entry are identity-mapped physical addresses.
+    // SAFETY: QEMU virt uses HVC and H618 uses SMC; the target CPU and entry
+    // are identity-mapped physical addresses.
     unsafe {
         core::arch::asm!("dsb ish", options(nostack, preserves_flags));
-        arm64_psci_call(PSCI_CPU_ON_64, target, entry, context)
+        if crate::platform::board::PSCI_USES_SMC {
+            arm64_psci_smc_call(PSCI_CPU_ON_64, target, entry, context)
+        } else {
+            arm64_psci_hvc_call(PSCI_CPU_ON_64, target, entry, context)
+        }
     }
 }
 
@@ -198,16 +230,31 @@ pub extern "C" fn arm64_ap_irq_dispatch(frame: *mut u64) -> *mut u64 {
     frame
 }
 
+fn valid_fdt(address: u64) -> bool {
+    const FDT_MAGIC: u32 = 0xd00d_feed;
+    let ram_base = crate::platform::board::RAM_BASE as u64;
+    // U-Boot bootelf may pass argc as x0; reject pointers outside the board's
+    // first 1 GiB before probing a word, otherwise a small integer would fault.
+    if address < ram_base || address >= ram_base + 0x4000_0000 || address % 8 != 0 {
+        return false;
+    }
+    // SAFETY: the candidate lies inside the board RAM window; the first word is
+    // an FDT header only if the bootloader supplied a real device tree.
+    let magic = unsafe { (address as *const u32).read_volatile() };
+    magic == FDT_MAGIC
+}
+
 #[no_mangle]
 pub extern "C" fn funos_boot(dtb: u64) -> ! {
     super::arm_serial::serial_init();
     // Real ARM bootloaders pass the DTB pointer in x0. QEMU's ELF direct boot
-    // does not populate that register, so fall back to the QEMU virt layout
-    // where the DTB sits at the RAM base below the kernel image.
-    let dtb = if dtb == 0 {
-        crate::platform::qemu_virt::DTB_FALLBACK
-    } else {
+    // does not populate that register, and U-Boot's bootelf may pass argc
+    // instead, so only accept x0 when it points at an FDT header and otherwise
+    // use the board's fixed fallback address.
+    let dtb = if dtb != 0 && valid_fdt(dtb) {
         dtb
+    } else {
+        crate::platform::board::DTB_FALLBACK
     };
     // SAFETY: `dtb` is either the bootloader-supplied device tree pointer or
     // the QEMU virt fallback; the parser validates the blob header before use.

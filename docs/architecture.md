@@ -253,7 +253,10 @@ exec-smoke to x86_64 (ADR-0061). A general MSI/IOAPIC framework, a restartable
 manager, mouse/compositor/Unicode, and multiple terminals remain future work.
 The current board target is the Orange Pi Zero 3 / Allwinner H618 (arm64,
 64-bit), with QEMU arm64 `virt` as the pre-hardware validation path because
-QEMU has no H618 model (ADR-0063). M4b.2 is complete on arm64 virt: init hands
+QEMU has no H618 model (ADR-0063). The H618 kernel platform now has UART0
+16550/GIC-400 constants, PSCI SMC, EL2->EL1 entry handling, DTB fallback and a
+raw U-Boot `go` image; the 1/2/4 GiB minimal DTBs and boot script are
+build-checked but not physically booted (ADR-0070). M4b.2 is complete on arm64 virt: init hands
 the block Device to a block service, the block service serves sector I/O over
 separate request/reply endpoints, and a separate filesystem service mounts a
 persistent FUNOFS v1 format; the graphical terminal shell gets output, input,
@@ -616,3 +619,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0067: M4c.1 virtio-net service with ARP/ICMP.
 - ADR-0068: M4d.1 virtio-snd playback.
 - ADR-0069: M4e.1 desktop shell on QEMU.
+- ADR-0070: H618 early-boot platform, DTB and U-Boot handoff.

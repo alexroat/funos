@@ -1,0 +1,71 @@
+/ {
+	#address-cells = <2>;
+	#size-cells = <2>;
+	model = "Orange Pi Zero 3 (funos)";
+	compatible = "xunlong,orangepi-zero3", "allwinner,sun50i-h618";
+	interrupt-parent = <&gic>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0>;
+			enable-method = "psci";
+		};
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <1>;
+			enable-method = "psci";
+		};
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <2>;
+			enable-method = "psci";
+		};
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <3>;
+			enable-method = "psci";
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-0.2";
+		method = "smc";
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupt-parent = <&gic>;
+		interrupts = <1 13 0xf04>, <1 14 0xf04>,
+			     <1 11 0xf04>, <1 10 0xf04>;
+	};
+
+	gic: interrupt-controller@3021000 {
+		compatible = "arm,gic-400";
+		#interrupt-cells = <3>;
+		interrupt-controller;
+		reg = <0x0 0x03021000 0x0 0x1000>,
+		      <0x0 0x03022000 0x0 0x2000>,
+		      <0x0 0x03024000 0x0 0x2000>,
+		      <0x0 0x03026000 0x0 0x2000>;
+		interrupts = <1 9 0xf04>;
+	};
+
+	serial0: serial@5000000 {
+		compatible = "snps,dw-apb-uart";
+		reg = <0x0 0x05000000 0x0 0x400>;
+		reg-shift = <2>;
+		reg-io-width = <4>;
+		status = "okay";
+	};
+
+	chosen {
+		bootargs = "console=ttyS0,115200";
+	};
+};

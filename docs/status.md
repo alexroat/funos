@@ -52,7 +52,9 @@ stereo, sixteen 440 Hz playback periods, control/TX queue verification
 (ADR-0068). M4e.1 adds a desktop shell on QEMU arm64 virt with a panel, launcher
 icons, taskbar and a framed 64x20 terminal window running the real shell and
 filesystem (ADR-0069). The network API/DHCP/TCP/HTTP stack, pointer/window
-management UX, H618 BSP and physical-board validation are next. The arm32 H3 QEMU target remains a board-like test, not the
+management UX and H618 physical-board validation are next. ADR-0070 adds a
+build-verified H618 early-boot scaffold (UART0/GIC/PSCI SMC/EL2 drop/DTB/raw
+image/boot script); no H618 drivers or physical boot yet. The arm32 H3 QEMU target remains a board-like test, not the
 target. M4b/M4c/M4d are in progress.
 
 M2.1/M2.2 (physical frames, SMP-ready synchronization, kernel W^X) and
@@ -75,8 +77,9 @@ the pre-hardware path. The arm32 H3 QEMU target boots with serial output
 (ADR-0062) but is only a board-like test, not the target. M4b.2, M4c.1, M4d.1 and M4e.1 now provide
 persistent FUNOFS files/block I/O, a desktop shell with a terminal window,
 virtio-net ARP/ICMP and virtio-snd playback on QEMU arm64 virt
-(ADR-0064..0069); network API/protocols, mouse/window UX, H618 BSP and physical
-validation are next. The reopened M3.5
+(ADR-0064..0069), and the H618 early-boot scaffold is build-checked
+(ADR-0070); network API/protocols, mouse/window UX, H618 drivers/U-Boot/SPL and
+physical validation are next. The reopened M3.5
 gate is closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
@@ -491,6 +494,27 @@ gate is closed green by ADR-0046.
 - Limits/next: keyboard-only; decorative icons; no mouse, clickable launcher,
   window manager or compositor; QEMU arm64 only. The H618 BSP was paused at the
   user's request to deliver this QEMU desktop.
+
+## H618 early-boot scaffold (build-verified 2026-12-18; not physically booted)
+
+- Added kernel `board-h618`: UART0 at 0x05000000 (16550), GIC-400 at
+  0x03021000/0x03022000, RAM base 0x40000000 with a 2 MiB reserved boot area,
+  DTB fallback 0x4e000000 and PSCI via SMC. ARM64 platform selection, UART,
+  MMU/GIC mapping and PSCI dispatch are board-driven.
+- The arm64 entry drops EL2->EL1 when U-Boot enters at EL2, preserves x0 and
+  validates a bounded FDT magic before accepting the bootloader DTB; otherwise
+  it uses the 0x4e000000 fallback.
+- Artifacts: kernel ELF linked at 0x40200000, flattened raw `funos.bin` for
+  U-Boot `go`, minimal 1/2/4 GiB DTBs, and `boot.cmd` loading kernel/DTB. The
+  boot chain uses the board's existing U-Boot/SPL/ATF.
+- `make h618-check` passes: ELF entry 0x40200000, 40,960-byte raw image, four
+  CPUs with `method = "smc"` and correct memory ranges in all three DTBs.
+- Final CI: exit 0 in 54.4 s (incremental; the full rebuild after the shared
+  kernel/H618 changes was 175.1 s), 0 warnings, 105 host tests, 143 smoke OK
+  results, `h618-check` ok. See ADR-0070.
+- Limits: no physical H618 boot, no storage/HDMI/USB/Ethernet/audio drivers,
+  no mainline SPL/U-Boot/ATF build or flash, and MAX_PHYS_BYTES=4 GiB leaves
+  3 GiB usable on a 4 GiB H618 board.
 
 ## M3.5 gate closure (historical; reopened by ADR-0042, final closure in ADR-0046)
 
@@ -1342,7 +1366,8 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 57.2 s (incremental); fmt check, host clippy for `funos-abi` and `funos-kernel-core`, 105 host tests, four baseline kernel builds plus the arm32 H3 QEMU target, arm32/arm64 real-DTB smoke assertions, four panic-smoke tests, all-target `smp-smoke`/`smp-sched-smoke`/`smp-tlb-smoke`/`smp-ipc-smoke`/`smp-user-smoke`, arm64 `smp-exec-smoke`, all-target `smp-irq-tlb-smoke`/`smp-tlb-multi-smoke`, capability-transfer kernel/user self-tests, device/IRQ/DMA self-tests and probe, with-device `m4a-probe-smoke`, QMP `m4a-display-smoke` (GPU-only) with 640x480 4-pixel verification, QMP `m4a-input-smoke` with send-key/raw key events, QMP `m4a-terminal-smoke` with Shifted key sequences, transcript and 640x480 2-pixel screendump, QMP scrollback tests on arm64/x86_64, x86_64 `init-smoke`/`shell-smoke`/`exec-smoke` and M4a probe/display/input/terminal targets, `h3-smoke` (Allwinner H3 QEMU board-like test), `m4b-block-smoke` (arm64 virtio-blk sector self-test), `m4b-fs-smoke` (arm64 graphical shell + persistent FUNOFS save/cat/ls, QMP screenshot, reboot persistence, host image check), `m4c-net-smoke` (arm64 virtio-net MAC/RX/TX, ARP, ICMP over QEMU user-mode networking), `m4c-audio-smoke` (arm64 virtio-snd control/PCM playback tone, host WAV check), `desktop-smoke` (arm64 desktop shell, terminal window, QMP 640x480 4-pixel check), all-target `ap-smoke`/arm64 `ap-init-smoke`, `user-smoke`, `user-fault-smoke`, `sched-smoke`, `task-smoke`, `task-fault-smoke`, `task-guard-smoke`, `task-badptr-smoke`, `task-multi-smoke`, `task-timer-smoke`, `task-tlb-smoke`, `task-stress-smoke`, arm64 `task-ipc-smoke`, `init-smoke`, `shell-smoke`, `exec-smoke`, runner self-test, size check |
+| `make ci` | exit 0 in 54.4 s (incremental; full rebuild after shared kernel/H618 changes was 175.1 s); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` (H618 kernel/raw image/DTBs/boot script; no physical boot), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `funos: boot OK`; memory regions > 0; positive physical-frame counts; `funos: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `funos: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
 | `make ap-smoke` | all four targets boot 2/4 vCPUs; arm64/x86_64 run timer/scheduler checks where applicable, while arm32/x86_32 require `funos: cpu 1/3 online` + `smp online=2/4` |
@@ -1482,7 +1507,7 @@ virt is the pre-hardware path. M4b.2 now provides persistent FUNOFS files and
 ARP/ICMP service, M4d.1 adds virtio-snd playback and M4e.1 adds the desktop
 shell (ADR-0065..0069). Next: network API/DHCP and protocol stack, mouse/window
 management, H618 U-Boot/SPL/DTB and physical drivers including the H618 audio
-codec. The H3 QEMU target remains a board-like arm32
+codec (early kernel/DTB/boot-script scaffold now build-checked, ADR-0070). The H3 QEMU target remains a board-like arm32
 test. See `docs/m4a-plan.md` and ADR-0063..0068.
 
 Still required before M3 service code hardens: fix the kernel virtual
@@ -1605,3 +1630,4 @@ boundary
 - 2026-12-18: M4c.1 virtio-net ARP/ICMP: net service, `--net` runner, MAC/RX/TX, ARP and ICMP over QEMU user-mode networking. `make ci` passed in 58.8 s (incremental) with 105 host tests, 0 warnings, and 141 smoke OK results. See ADR-0067.
 - 2026-12-18: M4d.1 virtio-snd playback: audio service, `--audio` runner, stream 0 S16/48 kHz stereo, sixteen 440 Hz periods, control/TX queue completion. `make ci` passed in 57.1 s (incremental) with 105 host tests, 0 warnings, and 142 smoke OK results. See ADR-0068.
 - 2026-12-18: M4e.1 desktop shell on QEMU arm64: terminal `desktop` feature, 64x20 terminal window with panel/icons/taskbar, separate desktop init/initrd, QMP screenshot checks and interactive demo. `make ci` passed in 57.2 s with 105 host tests, 0 warnings, and 143 smoke OK results. See ADR-0069.
+- 2026-12-18: H618 early-boot scaffold: board-h618 platform, UART/GIC/SMC PSCI/EL2 drop, DTB fallback, raw image, 1/2/4 GiB DTBs, U-Boot boot script and `h618-check`. `make ci` passed in 175.1 s (full) with 105 host tests, 0 warnings, 143 smokes and H618 artifact check. No physical H618 boot. See ADR-0070.

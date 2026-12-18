@@ -18,6 +18,9 @@ funos-kernel-core = { path = "../kernel-core" }
 # Board target: Allwinner H3 / Orange Pi PC (arm32). Selects the H3 platform
 # constants, Allwinner UART and synthetic board BootInfo; see ADR-0062.
 board-h3 = []
+# Board target: Allwinner H618 / Orange Pi Zero 3 (arm64). Selects the H618
+# UART/GIC/DTB constants and SMC PSCI conduit; no QEMU machine exists.
+board-h618 = []
 # Test-only: deliberately panic after printing the boot summary so the panic
 # handler can be exercised by the QEMU smoke harness.
 panic-smoke = []

@@ -7,8 +7,8 @@ Examples:
 
 The runner uses TCG so results are host-independent (including on the Apple
 Silicon development host where only arm64 guests could use HVF). Serial output
-is the M1 console; a framebuffer console arrives with the user-space display
-service.
+is the M1 console; the user-space desktop/terminal draws into the QEMU window
+for interactive visual runs. Smoke runs stay headless (`-display none`).
 """
 
 import argparse
@@ -69,8 +69,6 @@ TARGETS = {
 COMMON_ARGS = [
     "-accel",
     "tcg",
-    "-display",
-    "none",
     "-monitor",
     "none",
     "-serial",
@@ -94,9 +92,14 @@ def qemu_command(
     net=False,
     audio=False,
     audio_backend="none",
+    show_window=False,
 ):
     info = TARGETS[target]
     extra = []
+    if not show_window:
+        extra += ["-display", "none"]
+    elif sys.platform == "darwin":
+        extra += ["-display", "cocoa"]
     if smp and smp > 1:
         extra += ["-smp", str(smp)]
     if visual or gpu_only:
@@ -821,6 +824,7 @@ def main():
             net=args.net,
             audio=args.audio,
             audio_backend=args.audio_backend,
+            show_window=args.visual,
             initrd=args.initrd,
         )
         os.execvp(command[0], command)

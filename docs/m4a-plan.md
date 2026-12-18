@@ -12,7 +12,9 @@ persistent FUNOFS filesystem service and graphical-shell file commands on QEMU
 arm64 virt (ADR-0064..0066), M4c.1 adds a virtio-net ARP/ICMP service
 (ADR-0067), M4d.1 adds virtio-snd playback (ADR-0068) and M4e.1 adds the QEMU
 desktop shell (ADR-0069); the current board target is Orange Pi Zero 3 / H618
-64-bit with QEMU arm64 virt as the pre-hardware path (ADR-0063).
+64-bit with QEMU arm64 virt as the pre-hardware path (ADR-0063). The H618
+early-boot kernel/DTB/U-Boot-script scaffold is build-checked (ADR-0070); no
+physical H618 boot yet.
 
 ## Fixed constraints
 

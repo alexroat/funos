@@ -1041,6 +1041,21 @@ Observed markers (QEMU/TCG, one vCPU):
   QEMU arm64 virt is the pre-hardware path. The H618 BSP was paused at the
   user's request to deliver this QEMU desktop.
 
+## H618 early-boot artifact evidence (2026-12-18; no physical boot)
+
+- `board-h618` arm64 kernel builds with UART0 16550, GIC-400, PSCI SMC,
+  EL2->EL1 entry and DTB fallback; the QEMU arm64 shared kernel still boots.
+- `make h618-check` verifies ELF entry 0x40200000, a 40,960-byte raw image,
+  minimal 1g/2g/4g DTBs (four CPUs, SMC, correct memory) and the U-Boot `go`
+  script. The board's existing U-Boot/SPL/ATF is used; mainline firmware build
+  and flashing are still pending.
+- Final `make ci`: exit 0 in 54.4 s (incremental; full rebuild after shared
+  kernel/H618 changes was 175.1 s), 0 warnings, 105 host tests, 143 smoke OK
+  results, H618 artifact check ok.
+- Limits: no H618 physical boot, no storage/HDMI/USB/Ethernet/audio drivers,
+  no mainline SPL/U-Boot/ATF build/flash, and MAX_PHYS_BYTES=4 GiB leaves 3 GiB
+  usable on a 4 GiB board.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

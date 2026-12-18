@@ -34,6 +34,15 @@ pub fn init(info: &BootInfo) -> usize {
     frames.reserve_range(0, 1 << 20);
     frames.reserve_range(kernel_start, kernel_end.saturating_sub(kernel_start));
 
+    // H618 keeps TF-A, U-Boot and the boot data in the first 2 MiB below the
+    // kernel link address. The DTB may report the whole DRAM range as usable,
+    // so reserve that area explicitly before any frame is handed out.
+    #[cfg(all(target_arch = "aarch64", feature = "board-h618"))]
+    frames.reserve_range(
+        crate::platform::allwinner_h618::RAM_BASE as u64,
+        crate::platform::allwinner_h618::BOOT_AREA_SIZE,
+    );
+
     // ADR-0011: on 32-bit targets the 3-4 GiB virtual range is reserved for
     // per-process user mappings. The identity/direct map therefore cannot use
     // physical frames from that range, so keep them out of the allocator.

@@ -28,8 +28,8 @@ const GICC_PMR: u64 = 0x0004;
 const GICC_IAR: u64 = 0x000c;
 const GICC_EOIR: u64 = 0x0010;
 
-const GICD_BASE: u64 = crate::platform::qemu_virt::GICD_BASE as u64;
-const GICC_BASE: u64 = crate::platform::qemu_virt::GICC_BASE as u64;
+const GICD_BASE: u64 = crate::platform::board::GICD_BASE as u64;
+const GICC_BASE: u64 = crate::platform::board::GICC_BASE as u64;
 
 fn read32(address: u64) -> u32 {
     // SAFETY: GIC registers are mapped Device-nGnRnE in the kernel root.
