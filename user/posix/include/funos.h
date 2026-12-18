@@ -19,5 +19,7 @@ long funos_fork(void);
 long funos_process_pid(long handle);
 long funos_getpid(void);
 long funos_getppid(void);
+long funos_shared_create(long pages);
+long funos_shared_map(long handle);
 
 #endif

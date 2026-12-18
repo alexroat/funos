@@ -535,6 +535,14 @@ long funos_getppid(void) {
     return syscall3(0x2d, 0, 0, 0);
 }
 
+long funos_shared_create(long pages) {
+    return syscall3(0x19, (unsigned long)pages, 0, 0);
+}
+
+long funos_shared_map(long handle) {
+    return syscall3(0x1a, (unsigned long)handle, 0, 0);
+}
+
 #define MAX_CHILDREN 16
 struct child_slot {
     int used;

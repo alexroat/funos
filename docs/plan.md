@@ -236,8 +236,9 @@ a fifth bootstrap capability (ADR-0083), an arm64 native fork mechanism exists
 capabilities are fully inherited and native PIDs are exposed to C
 (ADR-0086), C `execv` replaces an image with initrd argv (ADR-0087), POSIX fd/cwd state is
 per-PID with lazy parent cloning (ADR-0088), clients register per-client reply
-endpoints (ADR-0089), H618 uses a reduced initrd (ADR-0090), and the working
-status matrix is docs/posix-conformance.md.
+endpoints (ADR-0089), H618 uses a reduced initrd (ADR-0090), fork has CoW and
+special-mapping inheritance (ADR-0091), and the working status matrix is
+docs/posix-conformance.md.
 
 ### M5 - native services and demos
 

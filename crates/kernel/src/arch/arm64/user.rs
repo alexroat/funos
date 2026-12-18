@@ -339,7 +339,14 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
             // faults have DFSC 0x0d..0x0f, while translation faults do not.
             let fs = esr & 0x3f;
             let write_protection = esr & (1 << 6) != 0 && fs >= 0x0d && fs <= 0x0f;
-            report_user_exception(esr, read_far(), read_elr(), write_protection);
+            let far = read_far();
+            #[cfg(feature = "task-smoke")]
+            {
+                if write_protection && super::mmu::handle_cow_write_fault(far) {
+                    return frame;
+                }
+            }
+            report_user_exception(esr, far, read_elr(), write_protection);
             #[cfg(feature = "task-smoke")]
             {
                 crate::console::print(format_args!("funos: task fault terminated\n"));

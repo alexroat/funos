@@ -15,6 +15,8 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+use crate::sync::IrqLock;
 use funos_abi::{BootInfo, MemoryKind};
 use funos_kernel_core::alloc::MAX_PHYS_BYTES;
 
@@ -58,6 +60,30 @@ const AP_USER_RO: u64 = 0b11 << 6;
 const ADDRESS_MASK: u64 = 0x0000_ffff_ffff_f000;
 #[cfg(feature = "user-smoke")]
 const USER_L0_INDEX: usize = ((USER_SPACE_BASE_64 >> 39) & 0x1ff) as usize;
+
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+const COW_PAGES_MAX: usize = 512;
+
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+#[derive(Clone, Copy)]
+struct CowEntry {
+    paddr: u64,
+    refs: u32,
+    used: bool,
+}
+
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+const EMPTY_COW: CowEntry = CowEntry {
+    paddr: 0,
+    refs: 0,
+    used: false,
+};
+
+/// Shared copy-on-write frames. A frame is entered when fork shares a writable
+/// private page; each mapping contributes one reference. Frames leave the table
+/// when the last mapping is destroyed or the last reference copies out.
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+static COW_PAGES: IrqLock<[CowEntry; COW_PAGES_MAX]> = IrqLock::new([EMPTY_COW; COW_PAGES_MAX]);
 
 static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
 
@@ -1114,7 +1140,164 @@ fn release_frame(address: u64) {
 }
 
 #[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn cow_find(table: &[CowEntry; COW_PAGES_MAX], paddr: u64) -> Option<usize> {
+    let mut index = 0usize;
+    while index < COW_PAGES_MAX {
+        if table[index].used && table[index].paddr == paddr {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn cow_has_page(paddr: u64) -> bool {
+    let table = COW_PAGES.lock();
+    cow_find(&table, paddr).is_some()
+}
+
+/// Add one mapping reference for a shared writable page. A new entry starts
+/// with two mappings (parent and child); an existing entry gains the child.
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn cow_share_page(paddr: u64) -> bool {
+    if paddr == 0 {
+        return false;
+    }
+    let mut table = COW_PAGES.lock();
+    if let Some(index) = cow_find(&table, paddr) {
+        if table[index].refs == u32::MAX {
+            return false;
+        }
+        table[index].refs += 1;
+        return true;
+    }
+    let mut index = 0usize;
+    while index < COW_PAGES_MAX {
+        if !table[index].used {
+            table[index].paddr = paddr;
+            table[index].refs = 2;
+            table[index].used = true;
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+/// Drop one mapping reference. Returns true when the physical frame may be
+/// freed (it was not shared or this was the last reference).
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn cow_release_page(paddr: u64) -> bool {
+    let mut table = COW_PAGES.lock();
+    if let Some(index) = cow_find(&table, paddr) {
+        if table[index].refs > 1 {
+            table[index].refs -= 1;
+            false
+        } else {
+            table[index].used = false;
+            table[index].paddr = 0;
+            table[index].refs = 0;
+            true
+        }
+    } else {
+        true
+    }
+}
+
+/// Handle a write permission fault on a CoW page. Returns true if the mapping
+/// was fixed and the faulting instruction may be retried.
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+pub(crate) fn handle_cow_write_fault(vaddr: u64) -> bool {
+    if vaddr < USER_SPACE_BASE_64
+        || vaddr >= USER_SPACE_END_64
+        || user_guard_page_64(vaddr)
+        || user_shared_page_64(vaddr)
+        || user_device_page_64(vaddr)
+        || user_dma_page_64(vaddr)
+        || user_surface_page_64(vaddr)
+    {
+        return false;
+    }
+    let root = current_root();
+    if root == 0 {
+        return false;
+    }
+    let l1 = {
+        let entry = read_entry(root, USER_L0_INDEX);
+        if entry & 0b11 != DESC_TABLE {
+            return false;
+        }
+        entry & ADDRESS_MASK
+    };
+    let l2 = {
+        let entry = read_entry(l1, ((vaddr >> 30) & 0x1ff) as usize);
+        if entry & 0b11 != DESC_TABLE {
+            return false;
+        }
+        entry & ADDRESS_MASK
+    };
+    let l3 = {
+        let entry = read_entry(l2, ((vaddr >> 21) & 0x1ff) as usize);
+        if entry & 0b11 != DESC_TABLE {
+            return false;
+        }
+        entry & ADDRESS_MASK
+    };
+    let leaf_index = ((vaddr >> 12) & 0x1ff) as usize;
+    let leaf = read_entry(l3, leaf_index);
+    if leaf & DESC_PAGE != DESC_PAGE || leaf & AP_MASK == AP_USER_RW {
+        return false;
+    }
+    let paddr = leaf & ADDRESS_MASK;
+
+    // Hold the table lock while deciding and updating this process's PTE so a
+    // concurrent fork cannot add a reference after the final owner goes away.
+    let mut table = COW_PAGES.lock();
+    let index = match cow_find(&table, paddr) {
+        Some(index) => index,
+        None => return false,
+    };
+    let refs = table[index].refs;
+    if refs == 1 {
+        write_entry(l3, leaf_index, (leaf & !AP_MASK) | AP_USER_RW);
+        drop(table);
+        let _ = crate::tlb::shootdown(
+            root as usize,
+            (vaddr & !(USER_PAGE_SIZE - 1)) as usize,
+            USER_PAGE_SIZE as usize,
+        );
+        return true;
+    }
+    let frame = match crate::memory::alloc_zeroed_page() {
+        Some(frame) => frame,
+        None => return false,
+    };
+    // SAFETY: both frames are page-aligned RAM owned by the kernel/process,
+    // and the kernel direct map makes physical addresses readable/writable.
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            paddr as *const u8,
+            frame as *mut u8,
+            USER_PAGE_SIZE as usize,
+        );
+    }
+    let new_leaf = (leaf & !ADDRESS_MASK & !AP_MASK) | frame | AP_USER_RW;
+    write_entry(l3, leaf_index, new_leaf);
+    table[index].refs -= 1;
+    drop(table);
+    let _ = crate::tlb::shootdown(
+        root as usize,
+        (vaddr & !(USER_PAGE_SIZE - 1)) as usize,
+        USER_PAGE_SIZE as usize,
+    );
+    true
+}
+
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
 fn clone_user_pages(parent_root: u64, child: &mut UserAddressSpace) -> Option<()> {
+    let child_root = child.root();
+    let mut parent_cow = false;
     let l1_entry = read_entry(parent_root, USER_L0_INDEX);
     if l1_entry & 0b11 != DESC_TABLE {
         return Some(());
@@ -1138,28 +1321,83 @@ fn clone_user_pages(parent_root: u64, child: &mut UserAddressSpace) -> Option<()
                                 | ((l1_index as u64) << 30)
                                 | ((l2_index as u64) << 21)
                                 | ((l3_index as u64) << 12);
-                            let special = user_shared_page_64(vaddr);
-                            if !special
-                                && !user_guard_page_64(vaddr)
-                                && !user_device_page_64(vaddr)
-                                && !user_dma_page_64(vaddr)
-                                && !user_surface_page_64(vaddr)
-                            {
-                                let source = leaf & ADDRESS_MASK;
-                                let frame = crate::memory::alloc_zeroed_page()?;
-                                // SAFETY: the parent PTE is present, RAM is identity mapped,
-                                // and both frames are owned by the kernel for this clone.
-                                unsafe {
-                                    core::ptr::copy_nonoverlapping(
-                                        source as *const u8,
-                                        frame as *mut u8,
-                                        USER_PAGE_SIZE as usize,
-                                    );
-                                }
-                                let writable = (leaf & AP_MASK) == AP_USER_RW;
+                            let special = user_shared_page_64(vaddr)
+                                || user_device_page_64(vaddr)
+                                || user_dma_page_64(vaddr)
+                                || user_surface_page_64(vaddr);
+                            if !special && !user_guard_page_64(vaddr) {
+                                let paddr = leaf & ADDRESS_MASK;
                                 let executable = (leaf & UXN) == 0;
-                                if !child.map_page(vaddr, frame, writable, executable) {
-                                    crate::memory::free_zeroed_pages(frame, 1);
+                                let writable = (leaf & AP_MASK) == AP_USER_RW;
+                                let logical_writable = writable || cow_has_page(paddr);
+                                if logical_writable && cow_share_page(paddr) {
+                                    if !child.map_page(vaddr, paddr, false, executable) {
+                                        if parent_cow {
+                                            let _ = crate::tlb::shootdown(
+                                                parent_root as usize,
+                                                0,
+                                                USER_PAGE_SIZE as usize,
+                                            );
+                                        }
+                                        return None;
+                                    }
+                                    if writable {
+                                        write_entry(l3, l3_index, (leaf & !AP_MASK) | AP_USER_RO);
+                                        parent_cow = true;
+                                    }
+                                } else {
+                                    let frame = match crate::memory::alloc_zeroed_page() {
+                                        Some(frame) => frame,
+                                        None => {
+                                            if parent_cow {
+                                                let _ = crate::tlb::shootdown(
+                                                    parent_root as usize,
+                                                    0,
+                                                    USER_PAGE_SIZE as usize,
+                                                );
+                                            }
+                                            return None;
+                                        }
+                                    };
+                                    // SAFETY: the parent PTE is present, RAM is
+                                    // identity mapped, and both frames are owned
+                                    // by the kernel for this clone.
+                                    unsafe {
+                                        core::ptr::copy_nonoverlapping(
+                                            paddr as *const u8,
+                                            frame as *mut u8,
+                                            USER_PAGE_SIZE as usize,
+                                        );
+                                    }
+                                    if !child.map_page(vaddr, frame, logical_writable, executable) {
+                                        crate::memory::free_zeroed_pages(frame, 1);
+                                        if parent_cow {
+                                            let _ = crate::tlb::shootdown(
+                                                parent_root as usize,
+                                                0,
+                                                USER_PAGE_SIZE as usize,
+                                            );
+                                        }
+                                        return None;
+                                    }
+                                }
+                            } else if special {
+                                // Shared, device, DMA and surface windows are
+                                // inherited by mapping the same frames/device
+                                // pages with the parent's attributes. Their
+                                // objects are retained by the full capability
+                                // clone, and address-space teardown skips these
+                                // windows.
+                                let paddr = leaf & ADDRESS_MASK;
+                                let flags = leaf & !ADDRESS_MASK;
+                                if !map_user_page_raw(child_root, vaddr, paddr, flags) {
+                                    if parent_cow {
+                                        let _ = crate::tlb::shootdown(
+                                            parent_root as usize,
+                                            0,
+                                            USER_PAGE_SIZE as usize,
+                                        );
+                                    }
                                     return None;
                                 }
                             }
@@ -1171,6 +1409,9 @@ fn clone_user_pages(parent_root: u64, child: &mut UserAddressSpace) -> Option<()
             }
         }
         l1_index += 1;
+    }
+    if parent_cow {
+        let _ = crate::tlb::shootdown(parent_root as usize, 0, USER_PAGE_SIZE as usize);
     }
     Some(())
 }
@@ -1224,7 +1465,10 @@ pub(crate) fn destroy_user_address_space(root: usize) {
                                 && !user_dma_page_64(vaddr)
                                 && !user_surface_page_64(vaddr)
                             {
-                                release_frame(leaf & ADDRESS_MASK);
+                                let paddr = leaf & ADDRESS_MASK;
+                                if cow_release_page(paddr) {
+                                    release_frame(paddr);
+                                }
                             }
                             l3_index += 1;
                         }

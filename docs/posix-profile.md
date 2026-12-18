@@ -65,11 +65,12 @@ PID and clones the parent's state lazily for fork/spawn/exec children, with
 reference-counted shared FS open descriptions and exit cleanup (ADR-0088). This
 is not yet an authoritative POSIX process server, but each client now registers
 its own reply endpoint while sharing the request endpoint, so parent/child
-replies are routed separately (ADR-0089); fork remains full-copy.
+replies are routed separately (ADR-0089); fork uses CoW for writable private
+pages and inherits shared/device mapping windows (ADR-0091).
 Standalone utilities beyond that, pipes/redirection/scripts, per-process
-stdio/credential ownership, POSIX fork/exec/wait/signals, stat/fstat,
-permissions, the wider libc and the declared conformance subset remain to be
-built. The working status matrix is
+stdio/credential ownership, an authoritative process server, signals,
+stat/fstat, permissions, the wider libc and the declared conformance subset
+remain to be built. The working status matrix is
 [docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
 claimed.
 

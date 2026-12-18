@@ -29,7 +29,7 @@ bring-up bridge with listed limits; **N** not implemented.
 |---|---|---|
 | Native process create/wait | I | Kernel `spawn`/`wait`; native shell `run` (ADR-0020). |
 | C `spawn`/`wait` wrappers | P | `funos_spawn`/`funos_spawn_caps`/`funos_wait`/`funos_release` (non-POSIX names); argv via fifth cap; C `fork` returns native PID; full caps inherited; child POSIX state clones parent lazily by PID. |
-| fork | P | C `fork()` returns 1:1 native PID; kernel arm64 clone of address space and trap frame, full capability table inherited; POSIX fd/cwd per PID cloned lazily; child registers its own reply endpoint; no CoW, shared/device mappings not copied (ADRs 0084/0086/0088/0089). |
+| fork | P | C `fork()` returns 1:1 native PID; arm64 CoW for writable private pages, read-only code copied, TLB shootdown, 512-entry COW table; shared/device/DMA/surface mappings inherited; POSIX fd/cwd per PID and per-client reply endpoint registration; arm64-only (ADRs 0084/0086/0088/0089/0091). |
 | exec from POSIX/C | P | C `execv()` replaces the current initrd image and passes argv through the exec path (arm64); no PATH/filesystem exec, environment, interpreter or dynamic loader (ADR-0087). |
 | exit/_exit | P | C `_exit` sends POSIX_EXIT cleanup then native syscall; no atexit; status encoded by waitpid. |
 | waitpid/process IDs | P | Native PID/PPID syscalls, C `getpid()`/`getppid()`, `waitpid()` local child table (WNOHANG/status); no authoritative process server, process groups/sessions or signals (ADRs 0086/0088/0089). |
@@ -67,7 +67,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-file-smoke`: C `open/read/write/close` of `cfile`, persisted in host image.
 - `posix-stdin-smoke`: C `read(0)` from console.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
-- `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7 and parent cwd isolation (`cwd-ok`).
+- `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - Full rebuild after the per-client reply-endpoint/H618-initrd changes:
   **113.34 s**; incremental follow-up: **107.33 s**, 149 smoke OK, 0 warnings,
   105 host tests. Smoke evidence includes external utilities,

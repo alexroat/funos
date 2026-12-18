@@ -6,6 +6,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+static volatile unsigned long fork_memory_probe = 0;
+
 static void print_text(const char *text) {
     write(1, text, strlen(text));
 }
@@ -161,6 +163,43 @@ static int run_builtin(const char *name, const char *arguments) {
         print_text("\n");
         return status == 0 ? 0 : 1;
     }
+    if (strcmp(name, "shmemtest") == 0) {
+        long shared_handle = funos_shared_create(1);
+        if (shared_handle < 0) {
+            command_error("shmemtest");
+            return 1;
+        }
+        long shared_address = funos_shared_map(shared_handle);
+        if (shared_address < 0) {
+            funos_release(shared_handle);
+            command_error("shmemtest");
+            return 1;
+        }
+        volatile unsigned long *shared = (volatile unsigned long *)shared_address;
+        shared[0] = 0x1111UL;
+        pid_t child = fork();
+        if (child == 0) {
+            shared[0] = 0x2222UL;
+            write(1, "funos-shmem: child wrote\n", 26);
+            _exit(7);
+        }
+        if (child < 0) {
+            funos_release(shared_handle);
+            command_error("shmemtest");
+            return 1;
+        }
+        int status = 0;
+        pid_t waited = waitpid(child, &status, 0);
+        int shared_ok = shared[0] == 0x2222UL;
+        funos_release(shared_handle);
+        if (waited == child && shared_ok && WIFEXITED(status) &&
+            WEXITSTATUS(status) == 7) {
+            write(1, "funos-shmem: shared-ok\n", 24);
+            return 0;
+        }
+        command_error("shmemtest");
+        return 1;
+    }
     if (strcmp(name, "exectest") == 0) {
         pid_t child = fork();
         if (child == 0) {
@@ -193,10 +232,12 @@ static int run_builtin(const char *name, const char *arguments) {
             return 1;
         }
         int marker = 123;
+        fork_memory_probe = 0x11111111UL;
         pid_t self = getpid();
         pid_t child = fork();
         if (child == 0) {
             marker = 456;
+            fork_memory_probe = 0x22222222UL;
             char child_cwd[64];
             for (int i = 0; i < 64; i++) {
                 if (chdir("/pdir") != 0 ||
@@ -228,9 +269,11 @@ static int run_builtin(const char *name, const char *arguments) {
                            strcmp(start_cwd, after_cwd) == 0;
         rmdir("/pdir");
         if (marker == 123 && waited == child && self != child && cwd_isolated &&
+            fork_memory_probe == 0x11111111UL &&
             WIFEXITED(status) && WEXITSTATUS(status) == 7) {
             write(1, "funos-fork: parent marker=123 status=7\n", 39);
             write(1, "funos-fork: cwd-ok\n", 18);
+            write(1, "funos-fork: memory-ok\n", 23);
             return 0;
         }
         command_error("forktest");
@@ -248,7 +291,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "funos-sh builtins: help cd run forktest exectest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
+        "funos-sh builtins: help cd run shmemtest forktest exectest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
     print_text("funos-sh: ready\n");
     char line[128];
     for (;;) {
