@@ -643,3 +643,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0078: source-level C toolchain (`funos-cc`) and minimal libc.
 - ADR-0079: C file I/O over the native FS protocol (bring-up bridge).
 - ADR-0080: POSIX personality/VFS service and mediated C file I/O.
+- ADR-0081: per-process cwd/chdir and directory operations in the POSIX VFS.

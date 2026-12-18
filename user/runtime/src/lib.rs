@@ -120,6 +120,13 @@ pub const MSG_POSIX_DATA: u32 = 57;
 pub const MSG_POSIX_WRITE: u32 = 58;
 pub const MSG_POSIX_CLOSE: u32 = 59;
 pub const MSG_POSIX_DONE: u32 = 60;
+pub const MSG_POSIX_CHDIR: u32 = 61;
+pub const MSG_POSIX_GETCWD: u32 = 62;
+pub const MSG_POSIX_MKDIR: u32 = 63;
+pub const MSG_POSIX_UNLINK: u32 = 64;
+pub const MSG_POSIX_RMDIR: u32 = 65;
+pub const MSG_FS_STAT_PATH: u32 = 40;
+pub const MSG_FS_STAT: u32 = 41;
 
 pub type SysResult<T> = Result<T, i64>;
 

@@ -26,6 +26,7 @@ const FIRST_APP_FD: u32 = 3;
 const MAX_APP_PATH: usize = 48;
 const MAX_APP_WRITE: usize = 48;
 const MAX_APP_READ: usize = 52;
+const MAX_CWD: usize = 48;
 
 #[derive(Clone, Copy)]
 struct AppFd {
@@ -38,6 +39,8 @@ static mut APP_FDS: [AppFd; MAX_APP_FDS] = [AppFd {
     service_fd: 0,
 }; MAX_APP_FDS];
 static mut SHARED_VA: u64 = 0;
+static mut CWD: [u8; MAX_CWD] = [0; MAX_CWD];
+static mut CWD_LEN: usize = 1;
 
 fn fail() -> ! {
     let _ = rt::write(FAILED);
@@ -115,26 +118,146 @@ fn fs_request(reply_endpoint: u32, message: &rt::Message) -> Option<rt::Message>
     Some(reply)
 }
 
-fn fs_open(path: &[u8], flags: u32) -> Option<u32> {
+fn copy_shared_path(path: &[u8]) -> bool {
     if path.is_empty() || path.len() > 255 {
-        return None;
+        return false;
     }
     let sh = shared();
-    let mut offset = 0usize;
-    if path[0] != b'/' {
-        sh[FS_PATH_OFFSET] = b'/';
-        offset = 1;
-    }
-    if offset + path.len() > 255 {
-        return None;
-    }
     let mut index = 0usize;
     while index < path.len() {
-        sh[FS_PATH_OFFSET + offset + index] = path[index];
+        sh[FS_PATH_OFFSET + index] = path[index];
         index += 1;
     }
+    true
+}
+
+fn fs_path_done(tag: u32, path: &[u8]) -> bool {
+    if !copy_shared_path(path) {
+        return false;
+    }
+    let mut message = rt::Message::new(tag);
+    message.words[0] = path.len() as u32;
+    message.len = 1;
+    match fs_request(0, &message) {
+        Some(reply) => reply.tag == rt::MSG_FS_DONE && reply.words[0] == 0,
+        None => false,
+    }
+}
+
+fn fs_stats(path: &[u8]) -> Option<(u32, u32)> {
+    if !copy_shared_path(path) {
+        return None;
+    }
+    let mut message = rt::Message::new(rt::MSG_FS_STAT_PATH);
+    message.words[0] = path.len() as u32;
+    message.len = 1;
+    let reply = fs_request(0, &message)?;
+    if reply.tag != rt::MSG_FS_STAT || reply.words[0] != 0 {
+        return None;
+    }
+    Some((reply.words[1], reply.words[2]))
+}
+
+fn normalize_absolute(input: &[u8], out: &mut [u8; 256]) -> Option<usize> {
+    let mut starts = [0usize; 32];
+    let mut lengths = [0usize; 32];
+    let mut depth = 0usize;
+    let mut index = 0usize;
+    while index < input.len() {
+        while index < input.len() && input[index] == b'/' {
+            index += 1;
+        }
+        if index >= input.len() {
+            break;
+        }
+        let start = index;
+        while index < input.len() && input[index] != b'/' {
+            index += 1;
+        }
+        let component = &input[start..index];
+        if component == b"." {
+            continue;
+        }
+        if component == b".." {
+            if depth > 0 {
+                depth -= 1;
+            }
+            continue;
+        }
+        if depth >= starts.len() {
+            return None;
+        }
+        starts[depth] = start;
+        lengths[depth] = component.len();
+        depth += 1;
+    }
+    if depth == 0 {
+        out[0] = b'/';
+        return Some(1);
+    }
+    let mut length = 0usize;
+    let mut slot = 0usize;
+    while slot < depth {
+        if length + 1 + lengths[slot] > 255 {
+            return None;
+        }
+        out[length] = b'/';
+        length += 1;
+        let mut byte = 0usize;
+        while byte < lengths[slot] {
+            out[length] = input[starts[slot] + byte];
+            length += 1;
+            byte += 1;
+        }
+        slot += 1;
+    }
+    Some(length)
+}
+
+fn app_absolute(path: &[u8], out: &mut [u8; 256]) -> Option<usize> {
+    if path.is_empty() {
+        return None;
+    }
+    let mut combined = [0u8; 256];
+    let mut length = 0usize;
+    if path[0] == b'/' {
+        while length < path.len() {
+            combined[length] = path[length];
+            length += 1;
+        }
+    } else {
+        unsafe {
+            while length < CWD_LEN {
+                combined[length] = CWD[length];
+                length += 1;
+            }
+        }
+        if length == 0 || combined[length - 1] != b'/' {
+            if length >= combined.len() {
+                return None;
+            }
+            combined[length] = b'/';
+            length += 1;
+        }
+        let mut index = 0usize;
+        while index < path.len() {
+            if length >= combined.len() {
+                return None;
+            }
+            combined[length] = path[index];
+            length += 1;
+            index += 1;
+        }
+    }
+    normalize_absolute(&combined[..length], out)
+}
+
+fn fs_open(path: &[u8], flags: u32) -> Option<u32> {
+    if !copy_shared_path(path) {
+        return None;
+    }
     let mut message = rt::Message::new(rt::MSG_FS_OPEN);
-    message.words[0] = (offset + path.len()) as u32;
+    message.words[0] = path.len() as u32;
     message.words[1] = flags;
     message.len = 2;
     let reply = fs_request(0, &message)?;
@@ -142,6 +265,14 @@ fn fs_open(path: &[u8], flags: u32) -> Option<u32> {
         return None;
     }
     Some(reply.words[1])
+}
+
+fn fs_mkdir(path: &[u8]) -> bool {
+    fs_path_done(rt::MSG_FS_MKDIR, path)
+}
+
+fn fs_remove(path: &[u8]) -> bool {
+    fs_path_done(rt::MSG_FS_REMOVE_PATH, path)
 }
 
 fn fs_close(service_fd: u32) -> bool {
@@ -269,6 +400,14 @@ fn close_all() {
     }
 }
 
+fn reset_process() {
+    close_all();
+    unsafe {
+        CWD[0] = b'/';
+        CWD_LEN = 1;
+    }
+}
+
 fn handle_open(reply_endpoint: u32, message: &rt::Message) {
     let length = message.words[0] as usize;
     let flags = message.words[1];
@@ -281,7 +420,15 @@ fn handle_open(reply_endpoint: u32, message: &rt::Message) {
         send_fd(reply_endpoint, None);
         return;
     }
-    let service_fd = match fs_open(&path[..length], flags) {
+    let mut absolute = [0u8; 256];
+    let absolute_length = match app_absolute(&path[..length], &mut absolute) {
+        Some(value) => value,
+        None => {
+            send_fd(reply_endpoint, None);
+            return;
+        }
+    };
+    let service_fd = match fs_open(&absolute[..absolute_length], flags) {
         Some(fd) => fd,
         None => {
             send_fd(reply_endpoint, None);
@@ -354,9 +501,135 @@ fn handle_write(reply_endpoint: u32, message: &rt::Message) {
     );
 }
 
+fn path_message(
+    reply_endpoint: u32,
+    message: &rt::Message,
+    maximum: usize,
+) -> Option<([u8; 256], usize)> {
+    let length = message.words[0] as usize;
+    if length == 0 || length > maximum {
+        return None;
+    }
+    let mut path = [0u8; MAX_APP_PATH];
+    if !message_bytes(message, 2, length, &mut path) {
+        return None;
+    }
+    let mut absolute = [0u8; 256];
+    let absolute_length = app_absolute(&path[..length], &mut absolute)?;
+    let _ = reply_endpoint;
+    Some((absolute, absolute_length))
+}
+
+fn handle_chdir(reply_endpoint: u32, message: &rt::Message) {
+    let (path, length) = match path_message(reply_endpoint, message, MAX_APP_PATH) {
+        Some(value) => value,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    let (mode, _size) = match fs_stats(&path[..length]) {
+        Some(value) => value,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    if (mode & 0o170000) != 0o040000 || length > MAX_CWD {
+        send_done(reply_endpoint, 1);
+        return;
+    }
+    unsafe {
+        let mut index = 0usize;
+        while index < length {
+            CWD[index] = path[index];
+            index += 1;
+        }
+        CWD_LEN = length;
+    }
+    send_done(reply_endpoint, 0);
+}
+
+fn handle_getcwd(reply_endpoint: u32) {
+    let mut cwd = [0u8; MAX_CWD];
+    let length = unsafe {
+        let mut index = 0usize;
+        while index < CWD_LEN {
+            cwd[index] = CWD[index];
+            index += 1;
+        }
+        CWD_LEN
+    };
+    send_data(reply_endpoint, &cwd[..length]);
+}
+
+fn handle_mkdir(reply_endpoint: u32, message: &rt::Message) {
+    let (path, length) = match path_message(reply_endpoint, message, MAX_APP_PATH) {
+        Some(value) => value,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    send_done(
+        reply_endpoint,
+        if fs_mkdir(&path[..length]) { 0 } else { 1 },
+    );
+}
+
+fn handle_unlink(reply_endpoint: u32, message: &rt::Message) {
+    let (path, length) = match path_message(reply_endpoint, message, MAX_APP_PATH) {
+        Some(value) => value,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    let (mode, _size) = match fs_stats(&path[..length]) {
+        Some(value) => value,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    if (mode & 0o170000) == 0o040000 {
+        send_done(reply_endpoint, 1);
+        return;
+    }
+    send_done(
+        reply_endpoint,
+        if fs_remove(&path[..length]) { 0 } else { 1 },
+    );
+}
+
+fn handle_rmdir(reply_endpoint: u32, message: &rt::Message) {
+    let (path, length) = match path_message(reply_endpoint, message, MAX_APP_PATH) {
+        Some(value) => value,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    let (mode, _size) = match fs_stats(&path[..length]) {
+        Some(value) => value,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    if (mode & 0o170000) != 0o040000 {
+        send_done(reply_endpoint, 1);
+        return;
+    }
+    send_done(
+        reply_endpoint,
+        if fs_remove(&path[..length]) { 0 } else { 1 },
+    );
+}
+
 fn handle_message(reply_endpoint: u32, message: &rt::Message) {
     match message.tag {
-        rt::MSG_POSIX_BEGIN | rt::MSG_POSIX_END => close_all(),
+        rt::MSG_POSIX_BEGIN | rt::MSG_POSIX_END => reset_process(),
         rt::MSG_POSIX_OPEN => handle_open(reply_endpoint, message),
         rt::MSG_POSIX_READ => handle_read(reply_endpoint, message),
         rt::MSG_POSIX_WRITE => handle_write(reply_endpoint, message),
@@ -364,6 +637,11 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message) {
             let closed = close_app_fd(message.words[0]);
             send_done(reply_endpoint, if closed { 0 } else { 1 });
         }
+        rt::MSG_POSIX_CHDIR => handle_chdir(reply_endpoint, message),
+        rt::MSG_POSIX_GETCWD => handle_getcwd(reply_endpoint),
+        rt::MSG_POSIX_MKDIR => handle_mkdir(reply_endpoint, message),
+        rt::MSG_POSIX_UNLINK => handle_unlink(reply_endpoint, message),
+        rt::MSG_POSIX_RMDIR => handle_rmdir(reply_endpoint, message),
         _ => {}
     }
 }
@@ -387,6 +665,10 @@ pub extern "C" fn _start() -> ! {
     ready.len = 0;
     if rt::endpoint_send_blocking(rt::BOOTSTRAP_CAP3, &ready).is_err() {
         fail();
+    }
+    unsafe {
+        CWD[0] = b'/';
+        CWD_LEN = 1;
     }
     let _ = rt::write(READY);
     loop {

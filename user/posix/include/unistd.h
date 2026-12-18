@@ -13,6 +13,10 @@ typedef long off_t;
 ssize_t read(int fd, void *buffer, size_t count);
 ssize_t write(int fd, const void *buffer, size_t count);
 int close(int fd);
+int chdir(const char *path);
+char *getcwd(char *buffer, size_t size);
+int unlink(const char *path);
+int rmdir(const char *path);
 void _exit(int status) __attribute__((noreturn));
 
 #endif

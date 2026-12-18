@@ -13,6 +13,7 @@
  * application.
  */
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 struct message {
@@ -29,6 +30,11 @@ struct message {
 #define MSG_POSIX_WRITE 58
 #define MSG_POSIX_CLOSE 59
 #define MSG_POSIX_DONE 60
+#define MSG_POSIX_CHDIR 61
+#define MSG_POSIX_GETCWD 62
+#define MSG_POSIX_MKDIR 63
+#define MSG_POSIX_UNLINK 64
+#define MSG_POSIX_RMDIR 65
 #define CAP_OUTPUT 0x8001u
 #define CAP_INPUT 0x8002u
 #define CAP_POSIX_REQUEST 0x8003u
@@ -118,6 +124,84 @@ static ssize_t console_read(void *buffer, size_t count) {
         }
     }
     return (ssize_t)received;
+}
+
+static int send_path_done(unsigned int tag, const char *path) {
+    size_t length = string_length(path);
+    if (length == 0 || length > MAX_PATH) {
+        return -1;
+    }
+    struct message request;
+    request.tag = tag;
+    request.len = 2 + (unsigned int)((length + 3) / 4);
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)length;
+    request.words[1] = 0;
+    for (size_t i = 0; i < length; i++) {
+        request.words[2 + i / 4] |=
+            ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+    }
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+int chdir(const char *path) {
+    return send_path_done(MSG_POSIX_CHDIR, path);
+}
+
+char *getcwd(char *buffer, size_t size) {
+    if (buffer == 0 || size == 0) {
+        return 0;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_GETCWD;
+    request.len = 0;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return 0;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(CAP_POSIX_REPLY, &reply) < 0) {
+        return 0;
+    }
+    if (reply.tag != MSG_POSIX_DATA) {
+        return 0;
+    }
+    size_t length = reply.words[0];
+    if (length >= size || length > MAX_READ) {
+        return 0;
+    }
+    for (size_t i = 0; i < length; i++) {
+        buffer[i] = (char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
+    }
+    buffer[length] = 0;
+    return buffer;
+}
+
+int mkdir(const char *path, mode_t mode) {
+    (void)mode;
+    return send_path_done(MSG_POSIX_MKDIR, path);
+}
+
+int unlink(const char *path) {
+    return send_path_done(MSG_POSIX_UNLINK, path);
+}
+
+int rmdir(const char *path) {
+    return send_path_done(MSG_POSIX_RMDIR, path);
 }
 
 int open(const char *path, int flags) {

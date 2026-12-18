@@ -874,6 +874,15 @@ fn send_fd_reply(fs_reply: u32, fd: Option<u32>) {
     let _ = rt::endpoint_send_blocking(fs_reply, &message);
 }
 
+fn send_stat(fs_reply: u32, status: u32, mode: u32, size: u32) {
+    let mut message = rt::Message::new(rt::MSG_FS_STAT);
+    message.words[0] = status;
+    message.words[1] = mode;
+    message.words[2] = size;
+    message.len = 3;
+    let _ = rt::endpoint_send_blocking(fs_reply, &message);
+}
+
 fn send_name(fs_reply: u32, name: &[u8]) {
     let mut message = rt::Message::new(rt::MSG_FS_NAME);
     encode_name(&mut message, name);
@@ -1208,6 +1217,20 @@ pub extern "C" fn _start() -> ! {
                     send_done(fs_reply, 0);
                 }
                 None => send_done(fs_reply, 1),
+            }
+            continue;
+        }
+        if message.tag == rt::MSG_FS_STAT_PATH {
+            let length = match copy_path_from_shared(&message, &mut path) {
+                Some(length) => length,
+                None => {
+                    send_stat(fs_reply, 1, 0, 0);
+                    continue;
+                }
+            };
+            match resolve_path(block_request, block_reply, &path[..length]) {
+                Some(inode) => send_stat(fs_reply, 0, inode_mode(inode), inode_size(inode)),
+                None => send_stat(fs_reply, 1, 0, 0),
             }
             continue;
         }

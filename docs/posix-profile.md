@@ -48,10 +48,12 @@ FUNOFS v2 and a path-aware shell (`mkdir`, `cd`, `pwd`, path `ls/cat/save/rm`)
 are implemented (ADR-0076), the FS service has a service-local
 open/read/write/close descriptor table (ADR-0077), a first C toolchain
 (`funos-cc` + crt0 + minimal libc) builds a C hello (ADR-0078), C file I/O
-goes through the POSIX personality/VFS service (ADR-0080), and C `read(0)` is
-available again. Multi-process fd/cwd/stdio ownership, fork/exec/wait/signals,
-stat/permissions, the wider libc, POSIX shell/utilities and the declared
-conformance matrix remain to be built; no POSIX conformance is claimed.
+goes through the POSIX personality/VFS service (ADR-0080), C `read(0)` is
+available, and cwd/chdir plus mkdir/unlink/rmdir are available for the active
+C child (ADR-0081). Multi-process fd/cwd/stdio ownership, fork/exec/wait/signals,
+stat/fstat, permissions, readdir, the wider libc, POSIX shell/utilities and the
+declared conformance matrix remain to be built; no POSIX conformance is
+claimed.
 
 ## Initial bring-up subset (target; not implemented)
 
