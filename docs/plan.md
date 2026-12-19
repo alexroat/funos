@@ -238,8 +238,8 @@ capabilities are fully inherited and native PIDs are exposed to C
 per-PID with lazy parent cloning (ADR-0088), clients register per-client reply
 endpoints (ADR-0089), H618 uses a reduced initrd (ADR-0090), fork has CoW and
 special-mapping inheritance (ADR-0091), the graphical terminal exposes a POSIX
-shell entry point (ADR-0092), the project is renamed Capax, FAT32 is implemented with 8.3 names and ext4 is
-next plus POSIX-first UI/userland (ADR-0093/0094); the H618 serial initrd region is 512 KiB (ADR-0095), and the working status
+shell entry point (ADR-0092), the project is renamed Capax, FAT32 is implemented with LFN names up to 52 bytes and ext4 is
+next plus POSIX-first UI/userland (ADR-0093/0094); the H618 serial initrd region is 512 KiB (ADR-0095); FAT32 LFN names up to 52 bytes are supported (ADR-0096), and the working status
 matrix is docs/posix-conformance.md.
 
 ### M5 - native services and demos
@@ -304,7 +304,7 @@ are up to date.
 
 | Risk | Mitigation |
 | --- | --- |
-| Old, locally installed Rust lacks cross cores | Compile core from installed rust-src and vendored compiler_builtins into `target/sysroot`; no network at build time; validate version in CI. |
+| Old, locally installed Rust lacks cross cores | Compile core and alloc from installed rust-src and vendored compiler_builtins into `target/sysroot`; no network at build time; validate version in CI. |
 | QEMU lacks Multiboot2 direct load | Dual-protocol x86 kernels; QEMU uses Multiboot1/PVH; MB2 remains the primary bootloader path. |
 | QEMU ARM ELF boot has no DTB register | Link above the DTB hole and use the QEMU-virt platform fallback; real bootloaders pass r2/x0. |
 | Board/device-model scope creep | Keep M4 resource-graph/device-manager work simple, start with QEMU virt, add boards only behind the platform seam, and do not copy Linux's driver core. |

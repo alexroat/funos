@@ -69,8 +69,8 @@ replies are routed separately (ADR-0089); fork uses CoW for writable private
 pages and inherits shared/device mapping windows (ADR-0091).
 The C POSIX shell is reachable from the graphical terminal with the POSIX icon
 or the native `posix` command (ADR-0092). The project is now Capax; CAPAXFS is
-retired and the filesystem service uses standard FAT32 with 8.3 names
-(ADR-0094); LFN and ext4 are next. Standalone utilities beyond that,
+retired and the filesystem service uses standard FAT32 with LFN names up to
+52 bytes (ADR-0094/0096); longer LFNs and ext4 are next. Standalone utilities beyond that,
 pipes/redirection/scripts, per-process stdio/credential ownership, an
 authoritative process server, signals, stat/fstat, permissions, the wider libc
 and the declared conformance subset remain to be built. The working status matrix is

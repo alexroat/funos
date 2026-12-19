@@ -23,7 +23,7 @@ static FAILED: &[u8] = b"capax-posix: failed\n";
 const FS_PATH_OFFSET: usize = 2048;
 const MAX_APP_FDS: usize = 16;
 const FIRST_APP_FD: u32 = 3;
-const MAX_APP_PATH: usize = 40;
+const MAX_APP_PATH: usize = 48;
 const MAX_APP_WRITE: usize = 40;
 const MAX_APP_READ: usize = 52;
 const MAX_CWD: usize = 48;
@@ -123,7 +123,7 @@ fn send_name(reply_endpoint: u32, name: &[u8]) {
     let mut message = rt::Message::new(rt::MSG_POSIX_NAME);
     message.words[0] = name.len() as u32;
     let mut index = 0usize;
-    while index < name.len() && index < 16 {
+    while index < name.len() && index < 52 {
         message.words[1 + index / 4] |= (name[index] as u32) << ((index % 4) * 8);
         index += 1;
     }
@@ -698,10 +698,10 @@ fn handle_list(reply_endpoint: u32, message: &rt::Message) {
         };
         if reply.tag == rt::MSG_FS_NAME {
             let name_length = reply.words[0] as usize;
-            if name_length > 16 {
+            if name_length > 52 {
                 continue;
             }
-            let mut name = [0u8; 16];
+            let mut name = [0u8; 52];
             if !message_bytes(&reply, 1, name_length, &mut name) {
                 continue;
             }

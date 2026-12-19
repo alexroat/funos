@@ -3,9 +3,9 @@
 #
 # We cannot use the prebuilt host std for cross targets and do not want to
 # require network access or commit multi-megabyte core rlibs. This script
-# compiles core from the installed rust-src and compiler_builtins from the
-# vendored crate with the pinned rustc. The result lives under target/ and is
-# ignored by git.
+# compiles core and alloc from the installed rust-src and compiler_builtins
+# from the vendored crate with the pinned rustc. The result lives under target/
+# and is ignored by git.
 #
 # Usage: tools/build-sysroot.sh <target-name> <target-json>
 set -eu
@@ -22,10 +22,15 @@ out="$root/target/sysroot/$target"
 libdir="$out/lib/rustlib/$target/lib"
 sysroot="$(rustc --print sysroot)"
 core_source="$sysroot/lib/rustlib/src/rust/library/core/src/lib.rs"
+alloc_source="$sysroot/lib/rustlib/src/rust/library/alloc/src/lib.rs"
 compiler_builtins="$root/vendor/compiler_builtins/src/lib.rs"
 
 if [ ! -f "$core_source" ]; then
     echo "capax: rust-src not installed; missing $core_source" >&2
+    exit 1
+fi
+if [ ! -f "$alloc_source" ]; then
+    echo "capax: rust-src is missing alloc at $alloc_source" >&2
     exit 1
 fi
 if [ ! -f "$compiler_builtins" ]; then
@@ -66,7 +71,16 @@ RUSTC_BOOTSTRAP=1 rustc \
     --sysroot "$out" --target "$spec" --out-dir "$libdir" \
     "$compiler_builtins"
 
-if [ ! -f "$libdir/libcore.rlib" ] || [ ! -f "$libdir/libcompiler_builtins.rlib" ]; then
+printf 'capax: compiling alloc for %s\n' "$target"
+# alloc is required by the FAT32 LFN code in the filesystem service. It is
+# compiled from the same installed rust-src as core and links against the
+# custom target's core/compiler_builtins.
+RUSTC_BOOTSTRAP=1 rustc \
+    --crate-name alloc --edition=2021 "$alloc_source" \
+    $common --sysroot "$out" --target "$spec" --out-dir "$libdir"
+
+if [ ! -f "$libdir/libcore.rlib" ] || [ ! -f "$libdir/libcompiler_builtins.rlib" ] || \
+    [ ! -f "$libdir/liballoc.rlib" ]; then
     echo "capax: sysroot build did not produce expected rlibs in $libdir" >&2
     exit 1
 fi

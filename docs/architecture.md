@@ -509,7 +509,7 @@ kernel hot paths.
 The current local toolchain constraint is important: the available compiler is
 Rust 1.62.0 with `rust-src` but without prebuilt bare-metal targets. No newer
 toolchain is required or installed. `tools/build-sysroot.sh` compiles `core`
-from the installed `rust-src` and `compiler_builtins` from the small vendored
+from the installed `rust-src` (core and alloc) and `compiler_builtins` from the small vendored
 crate with the pinned compiler, producing per-target sysroots under `target/`
 that are ignored by git. Normal builds invoke Cargo with those sysroots and
 injected linker flags; `-Z build-std` is not used at build time and no network
@@ -656,5 +656,6 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0091: copy-on-write fork and shared/device/DMA/surface mapping inheritance.
 - ADR-0092: graphical POSIX shell access (`posix` command and desktop icon).
 - ADR-0093: Capax rename; standard FAT32/ext4 filesystem and POSIX-first UI direction.
-- ADR-0094: FAT32 filesystem backend (standard images, no-alloc fatfs, disk cache, 8-page user stack).
+- ADR-0094: FAT32 filesystem backend (standard images, fatfs, disk cache, 8-page user stack); ADR-0096 adds LFN/alloc.
 - ADR-0095: H618 serial initrd region grows to 512 KiB for the FAT32-sized userland.
+- ADR-0096: FAT32 long file names via alloc/heap and 52-byte inline name limit.

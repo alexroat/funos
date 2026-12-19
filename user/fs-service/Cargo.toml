@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 capax-runtime = { path = "../runtime" }
-fatfs = { path = "../../vendor/fatfs", default-features = false, features = ["core_io"] }
+fatfs = { path = "../../vendor/fatfs", default-features = false, features = ["core_io", "alloc"] }
 core_io = { path = "../../vendor/core_io" }
 
 [profile.release]

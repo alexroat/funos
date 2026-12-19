@@ -1521,7 +1521,7 @@ posix-file-smoke-arm64: init-smoke-build-arm64 $(POSIX_CFILE_ELF)
 	        --expect "capax-fs: mounted" --expect "capax-fs: ready" \
 	        --expect "capax-console: ready" --expect "capax-shell: ready" \
 	        --expect "capax-cfile: read: capax-cfile: written from C" --expect "exit 0"
-	@$(FAT32) verify out/arm64/posix-file.img cfile --contains "written from C"
+	@$(FAT32) verify out/arm64/posix-file.img long-posix-file.txt --contains "written from C"
 	@echo "capax-cfile: host FAT32 image verify ok"
 
 posix-stdin-smoke: posix-stdin-smoke-arm64

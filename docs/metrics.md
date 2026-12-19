@@ -1070,8 +1070,23 @@ Observed markers (QEMU/TCG, one vCPU):
 - H618 serial initrd: 279,872-byte reduced archive, padded to 524,288 bytes
   (`0x80000`); serial checker and boot-script CRCs updated.
 - Full CI: exit 0 in **115.65 s**, **150 smoke OK**, **0 warnings**, **105 host
-  tests**. Limits: FAT 8.3 names only (no LFN), no mkfs in the OS, ext4 pending.
+  tests**. Limits at this milestone: FAT 8.3 names only (superseded by ADR-0096), no mkfs in the OS, ext4 pending.
 - CAPAXFS/FUNOFS were retired; old CAPAXFS disk images are not readable.
+
+## FAT32 LFN evidence (2026-12-19)
+
+- `alloc` built from rust-src into the custom sysroot; 64 KiB FS heap.
+- `posix-file-smoke` writes/reads `long-posix-file.txt` (19 chars) through
+  POSIX/C; host FAT32 verification resolves the LFN entry and reads the content.
+- `posix-dir-smoke` creates `long-file-name.txt` (18 chars), checks it via
+  `opendir/readdir`, unlinks it and passes.
+- FS/POSIX name limit 52 bytes; POSIX/C path limit 48 bytes; longer LFNs fall
+  back to short aliases. H618 serial initrd base 283,968 bytes (<512 KiB).
+- Targeted regression: `m4b-fs-smoke`, `posix-dir-smoke`, `posix-shell-smoke`
+  pass.
+- Full CI with LFN/alloc: exit 0 in **184.12 s**, **150 smoke OK**, **0
+  warnings**, **105 host tests** (the larger time is the additional alloc
+  sysroot compilation; all four target sysroots rebuild).
 
 ## Next metrics to add
 

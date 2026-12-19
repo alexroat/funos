@@ -43,7 +43,7 @@ about 54 MB each (mostly `lib.rmeta`), so checking them in is also undesirable.
 ## Consequences
 
 - Clean builds are offline, reproducible from the pinned rustc + installed
-  rust-src + vendored compiler_builtins, and do not commit large rlibs.
+  rust-src (core and alloc) + vendored compiler_builtins, and do not commit large rlibs.
 - rust-toolchain upgrades are a deliberate change: the feature names and
   vendored compiler_builtins version must be revalidated. A newer compiler may
   reject obsolete feature names or require a newer compiler_builtins.

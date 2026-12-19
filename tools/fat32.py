@@ -3,7 +3,8 @@
 
 No custom filesystem: the generated image has a normal FAT32 BPB, FSInfo,
 backup boot sector, two FATs and a root directory cluster. It is readable by
-Linux/BSD/Windows; only 8.3 names are written by the current kernel service.
+Linux/BSD/Windows. The host reader understands LFN directory entries; the
+current kernel service supports LFN names up to the 52-byte protocol limit.
 
 Usage:
   tools/fat32.py format --output out/arm64/disk.img --size-mb 64
@@ -181,18 +182,40 @@ class Volume:
             return None
         return base + (("." + ext) if ext else "")
 
+    @staticmethod
+    def lfn_piece(raw):
+        chars = bytearray(raw[1:11] + raw[14:26] + raw[28:32])
+        text = chars.decode("utf-16le", "replace")
+        return text
+
     def entries(self, cluster):
         data = self.read_chain(cluster)
+        lfn_parts = {}
         for offset in range(0, len(data), 32):
             raw = data[offset:offset + 32]
-            if not raw or raw[0] == 0:
+            if not raw:
+                break
+            if raw[0] == 0:
+                lfn_parts.clear()
                 break
             if raw[0] == 0xE5:
-                continue
-            name = self.short_name(raw, 0)
-            if name is None or name in (".", ".."):
+                lfn_parts.clear()
                 continue
             attrs = raw[11]
+            if attrs == 0x0F:
+                order = raw[0] & 0x3F
+                if order:
+                    lfn_parts[order] = self.lfn_piece(raw)
+                continue
+            name = self.short_name(raw, 0)
+            if lfn_parts:
+                long_name = "".join(lfn_parts[key] for key in sorted(lfn_parts))
+                long_name = long_name.split("\x00", 1)[0].rstrip("\uffff")
+                if long_name:
+                    name = long_name
+                lfn_parts.clear()
+            if name is None or name in (".", ".."):
+                continue
             first = (u16(raw, 20) << 16) | u16(raw, 26)
             size = u32(raw, 28)
             yield name, bool(attrs & 0x10), first, size

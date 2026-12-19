@@ -1,6 +1,6 @@
 # ADR-0094: Standard FAT32 filesystem backend
 
-- Status: Implemented
+- Status: Implemented; LFN extended by ADR-0096
 - Date: 2026-12-19
 - Related: ADR-0093, ADR-0076, ADR-0066, ADR-0011, ADR-0018
 
@@ -16,8 +16,9 @@ validation target.
 ## Decision
 
 - The filesystem service (`user/fs-service`) is backed by a vendored
-  `fatfs` 0.3.0 crate in `no_std`, no-alloc mode. The service still speaks the
-  same path/fd/shared-page protocol; no POSIX or shell caller changed.
+  `fatfs` 0.3.0 crate in `no_std` mode (initially no-alloc; ADR-0096 adds the
+  alloc/LFN path with a heap). The service still speaks the same
+  path/fd/shared-page protocol; no POSIX or shell caller changed.
 - The disk is a seekable byte device implemented over the existing block
   service. A 16-sector write-through cache reduces repeated block IPC; writes
   still reach the block device immediately.
@@ -55,9 +56,9 @@ See `vendor/README.md` for versions/licenses and all local patches.
 
 ## Limitations (honest)
 
-- Only 8.3 names are supported by the current service. Standard FAT32 LFN
-  entries from other systems are skipped; users see short aliases. Enabling
-  `fatfs` LFN needs an allocator and an `alloc` sysroot, which is not yet built.
+- ADR-0096 adds FAT32 LFN support through an `alloc` sysroot and a 64 KiB heap.
+  Names up to 52 bytes are addressable; longer standard LFNs still fall back to
+  short aliases. (The original 8.3-only limitation is resolved.)
 - The OS does not run `mkfs` at mount. A disk must be prepared by
   `tools/fat32.py` (or another FAT32 formatter) before boot.
 - ext4 is not implemented. It is the next filesystem decision.

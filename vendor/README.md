@@ -6,7 +6,7 @@ toolchain and offline builds keep working. They retain their upstream licenses
 
 | Crate | Version | License | Local modifications |
 | --- | --- | --- | --- |
-| `fatfs` | 0.3.0 | MIT | Path/no-std dependencies, no `std`/`alloc` default features, obsolete `feature(alloc)` removed, canonical `.`/`..` entries on `create_dir` (upstream no-alloc generated malformed names), alloc imports made path-correct, warnings suppressed. |
+| `fatfs` | 0.3.0 | MIT | Path/no-std dependencies, no `std` default feature, LFN/alloc enabled, obsolete `feature(alloc)` removed, canonical `.`/`..` entries on `create_dir`, alloc imports made path-correct, warnings suppressed. |
 | `core_io` | 0.1.20210325 | MIT/Apache-2.0 | Removed Rust features that no longer exist (`question_mark`, `doc_spotlight`, etc.), retained `specialization` under `RUSTC_BOOTSTRAP`, fixed the pre-1.62 compiler-commit mapping to the bundled snapshot, local build dependencies. Only the used I/O snapshot is kept. |
 | `byteorder` | 1.4.3 | MIT/Apache-2.0 | Local path dependency, no-std defaults for the FS build, warnings suppressed. |
 | `bitflags` | 1.3.2 | MIT/Apache-2.0 | Local path dependency, warnings suppressed. |
@@ -17,5 +17,6 @@ toolchain and offline builds keep working. They retain their upstream licenses
 
 The FAT filesystem is a standard on-disk FAT32 volume; the patches do not
 change the format. `tools/fat32.py` formats standard images and verifies files
-from the host. The current service uses FAT short (8.3) names; LFN support is a
-future extension (it needs an allocator in this no_std service).
+from the host, including LFN entries. The FS service provides a 64 KiB heap for
+LFN allocations. LFN names are currently limited to 52 bytes by the inline IPC
+message layout; longer standard LFNs fall back to their short aliases.

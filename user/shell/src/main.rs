@@ -107,14 +107,14 @@ fn run_image(name: &[u8], posix_request: u32, posix_reply: u32) {
     let _ = rt::cap_revoke(handle);
 }
 
-fn get_name(message: &rt::Message, buffer: &mut [u8; 16]) -> usize {
+fn get_name(message: &rt::Message, buffer: &mut [u8; 52]) -> usize {
     let length = message.words[0] as usize;
     let mut index = 0usize;
-    while index < length && index < 16 {
+    while index < length && index < 52 {
         buffer[index] = ((message.words[1 + index / 4] >> ((index % 4) * 8)) & 0xff) as u8;
         index += 1;
     }
-    if length > 16 {
+    if length > 52 {
         0
     } else {
         length
@@ -212,7 +212,7 @@ fn fs_list_path(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8]) -> boo
     loop {
         match recv_fs(fs_reply) {
             Some(reply) if reply.tag == rt::MSG_FS_NAME => {
-                let mut name = [0u8; 16];
+                let mut name = [0u8; 52];
                 let length = get_name(&reply, &mut name);
                 if length > 0 {
                     send_output(&name[..length]);

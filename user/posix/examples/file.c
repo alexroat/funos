@@ -2,7 +2,7 @@
 #include <unistd.h>
 
 int main(void) {
-    const char path[] = "cfile";
+    const char path[] = "long-posix-file.txt";
     const char contents[] = "capax-cfile: written from C\n";
     const char open_error[] = "capax-cfile: open failed\n";
     const char write_error[] = "capax-cfile: write failed\n";

@@ -52,7 +52,7 @@ struct message {
 #define CAP_POSIX_REPLY 0x8004u
 static unsigned long posix_reply_handle = CAP_POSIX_REPLY;
 static int posix_registered = 0;
-#define MAX_PATH 40
+#define MAX_PATH 48
 #define MAX_WRITE 40
 #define MAX_READ 52
 
@@ -763,7 +763,7 @@ long capax_setup_argv(const char *stream, unsigned long length) {
 
 #define MAX_DIRS 2
 #define MAX_DIR_ENTRIES 32
-#define MAX_DIR_NAME 16
+#define MAX_DIR_NAME 52
 
 struct __capax_dir {
     int used;

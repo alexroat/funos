@@ -1,10 +1,9 @@
 //! Filesystem service backed by a standard FAT32 volume (fatfs crate).
 //!
 //! The service keeps the Capax FS protocol (paths, file descriptors, shared
-//! page) but no proprietary on-disk format. FAT short (8.3) names are used;
-//! the image is created/prepared by tools/fat32.py and is readable by Linux,
-//! BSD and Windows. LFN source names are a future extension (they need the
-//! `alloc` feature and an allocator in this no_std service).
+//! page) but no proprietary on-disk format. FAT long file names (LFN) are
+//! enabled with a small in-service heap; the image is created/prepared by
+//! tools/fat32.py and is readable by Linux, BSD and Windows.
 //!
 //! Disk I/O is implemented as a seekable byte stream over the block service.
 //! Request/reply messages still use the shared page: path bytes at offset 2048
@@ -12,6 +11,122 @@
 
 #![no_std]
 #![no_main]
+#![feature(alloc_error_handler)]
+
+extern crate alloc;
+
+const HEAP_SIZE: usize = 64 * 1024;
+const HEAP_ALIGN: usize = 16;
+const HEAP_HEADER: usize = 32;
+
+#[repr(align(16))]
+struct HeapStorage([u8; HEAP_SIZE]);
+
+static mut HEAP_STORAGE: HeapStorage = HeapStorage([0; HEAP_SIZE]);
+static mut HEAP_FREE: usize = 0;
+
+#[repr(C)]
+struct HeapBlock {
+    size: usize,
+    next: usize,
+}
+
+struct Heap;
+
+// The filesystem service is single-threaded; the trait still requires Sync.
+unsafe impl Sync for Heap {}
+
+unsafe fn heap_init() {
+    let base = core::ptr::addr_of_mut!(HEAP_STORAGE) as *mut u8 as usize;
+    let aligned = (base + HEAP_ALIGN - 1) & !(HEAP_ALIGN - 1);
+    let block = aligned as *mut HeapBlock;
+    (*block).size = HEAP_SIZE - (aligned - base);
+    (*block).next = 0;
+    HEAP_FREE = aligned;
+}
+
+unsafe impl GlobalAlloc for Heap {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if layout.align() > HEAP_ALIGN {
+            return core::ptr::null_mut();
+        }
+        let size = core::cmp::max(layout.size(), 1);
+        let mut needed = HEAP_HEADER + size;
+        needed = (needed + HEAP_ALIGN - 1) & !(HEAP_ALIGN - 1);
+        if HEAP_FREE == 0 {
+            heap_init();
+        }
+        let mut previous = 0usize;
+        let mut current = HEAP_FREE;
+        while current != 0 {
+            let block = current as *mut HeapBlock;
+            if (*block).size >= needed {
+                let next = (*block).next;
+                if (*block).size - needed >= HEAP_HEADER + HEAP_ALIGN {
+                    let remainder = current + needed;
+                    let remainder_block = remainder as *mut HeapBlock;
+                    (*remainder_block).size = (*block).size - needed;
+                    (*remainder_block).next = next;
+                    if previous == 0 {
+                        HEAP_FREE = remainder;
+                    } else {
+                        (*(previous as *mut HeapBlock)).next = remainder;
+                    }
+                    (*block).size = needed;
+                } else if previous == 0 {
+                    HEAP_FREE = next;
+                } else {
+                    (*(previous as *mut HeapBlock)).next = next;
+                }
+                (*block).next = 0;
+                return (current + HEAP_HEADER) as *mut u8;
+            }
+            previous = current;
+            current = (*block).next;
+        }
+        core::ptr::null_mut()
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, _layout: Layout) {
+        if pointer.is_null() {
+            return;
+        }
+        let block_start = pointer as usize - HEAP_HEADER;
+        let block = block_start as *mut HeapBlock;
+        let size = (*block).size;
+        let mut previous = 0usize;
+        let mut current = HEAP_FREE;
+        while current != 0 && current < block_start {
+            previous = current;
+            current = (*(current as *mut HeapBlock)).next;
+        }
+        (*block).next = current;
+        if previous == 0 {
+            HEAP_FREE = block_start;
+        } else {
+            (*(previous as *mut HeapBlock)).next = block_start;
+        }
+        if current != 0 && block_start + size == current {
+            (*block).size += (*(current as *mut HeapBlock)).size;
+            (*block).next = (*(current as *mut HeapBlock)).next;
+        }
+        if previous != 0 && previous + (*(previous as *mut HeapBlock)).size == block_start {
+            (*(previous as *mut HeapBlock)).size += (*block).size;
+            (*(previous as *mut HeapBlock)).next = (*block).next;
+        }
+    }
+}
+
+use core::alloc::{GlobalAlloc, Layout};
+
+#[global_allocator]
+static HEAP_ALLOCATOR: Heap = Heap;
+
+#[alloc_error_handler]
+fn allocation_failed(_layout: Layout) -> ! {
+    send_bytes(b"capax-fs: out of memory\n");
+    loop {}
+}
 
 use capax_runtime as rt;
 use core_io::{Read, Seek, SeekFrom, Write};
@@ -23,10 +138,9 @@ static FAILED: &[u8] = b"capax-fs: failed\n";
 
 const SECTOR: usize = 512;
 const MAX_PATH: usize = 255;
-const MAX_NAME: usize = 16;
+const MAX_NAME: usize = 52;
 const MAX_FDS: usize = 32;
 const MAX_FD_PATH: usize = 128;
-const MAX_INPUT_NAME: usize = 12; // 8.3
 const O_RDONLY: u32 = 0;
 const O_WRONLY: u32 = 1;
 const O_ACCMODE: u32 = 3;
@@ -56,7 +170,6 @@ static mut CWD_LEN: usize = 1;
 static mut SHARED_VA: u64 = 0;
 static mut BLOCK_REQUEST: u32 = 0;
 static mut BLOCK_REPLY: u32 = 0;
-static mut IO: [u8; SECTOR] = [0; SECTOR];
 static mut DATA: [u8; SECTOR] = [0; SECTOR];
 static mut FS: Option<fatfs::FileSystem<Disk>> = None;
 
@@ -93,9 +206,6 @@ impl Disk {
 
 fn shared() -> &'static mut [u8; 4096] {
     unsafe { &mut *(SHARED_VA as *mut [u8; 4096]) }
-}
-fn io() -> &'static mut [u8; SECTOR] {
-    unsafe { &mut *core::ptr::addr_of_mut!(IO) }
 }
 fn data_buf() -> &'static mut [u8; SECTOR] {
     unsafe { &mut *core::ptr::addr_of_mut!(DATA) }
@@ -269,22 +379,11 @@ fn valid_component(component: &[u8]) -> bool {
     if component.is_empty() || component == b"." || component == b".." {
         return false;
     }
-    let mut base_len = component.len();
-    let mut ext_len = 0usize;
-    let mut seen_dot = false;
     let mut index = 0usize;
     while index < component.len() {
         let byte = component[index];
-        if byte == b'.' {
-            if seen_dot {
-                return false;
-            }
-            seen_dot = true;
-            base_len = index;
-            ext_len = component.len() - index - 1;
-        } else if byte <= 0x20 {
-            return false;
-        } else if byte == b'/'
+        if byte < 0x20
+            || byte == b'/'
             || byte == b'\\'
             || byte == b':'
             || byte == b'*'
@@ -297,9 +396,6 @@ fn valid_component(component: &[u8]) -> bool {
             return false;
         }
         index += 1;
-    }
-    if base_len == 0 || base_len > 8 || ext_len > 3 {
-        return false;
     }
     true
 }
@@ -346,7 +442,7 @@ fn normalize_path(base: &[u8], input: &[u8], out: &mut [u8; MAX_PATH + 1]) -> Op
             }
             continue;
         }
-        if component.len() > MAX_INPUT_NAME || !valid_component(component) {
+        if component.len() > MAX_NAME || !valid_component(component) {
             return None;
         }
         if length > 1 {
@@ -430,12 +526,8 @@ fn list_dir(fs_reply: u32, absolute: &[u8]) -> bool {
         {
             continue;
         }
-        let raw = entry.short_file_name_as_bytes();
-        if raw.is_empty() || raw[0] == b'.' {
-            continue;
-        }
         let mut name = [0u8; MAX_NAME];
-        let length = display_short_name(raw, &mut name);
+        let length = display_entry_name(&entry, &mut name);
         if length == 0 {
             continue;
         }
@@ -454,6 +546,24 @@ fn display_short_name(raw: &[u8], out: &mut [u8; MAX_NAME]) -> usize {
         index += 1;
     }
     raw.len()
+}
+
+fn display_entry_name(entry: &fatfs::DirEntry<'_, Disk>, out: &mut [u8; MAX_NAME]) -> usize {
+    let raw = entry.short_file_name_as_bytes();
+    if raw.is_empty() || raw[0] == b'.' {
+        return 0;
+    }
+    let full = entry.file_name();
+    let bytes = full.as_bytes();
+    if bytes.len() <= MAX_NAME {
+        let mut index = 0usize;
+        while index < bytes.len() {
+            out[index] = bytes[index];
+            index += 1;
+        }
+        return bytes.len();
+    }
+    display_short_name(raw, out)
 }
 
 fn lower(byte: u8) -> u8 {
@@ -595,7 +705,8 @@ fn lookup_entry(relative: &str) -> Option<(bool, u32)> {
         if raw.is_empty() || raw[0] == b'.' {
             continue;
         }
-        if ascii_eq_ignore_case(raw, name) {
+        let long = entry.file_name();
+        if ascii_eq_ignore_case(raw, name) || ascii_eq_ignore_case(long.as_bytes(), name) {
             let size = if entry.is_dir() {
                 0
             } else {

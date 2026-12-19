@@ -1,4 +1,6 @@
+#include <dirent.h>
 #include <fcntl.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -9,6 +11,7 @@ int main(void) {
     const char cwd_prefix[] = "capax-dir: cwd ";
     const char file_error[] = "capax-dir: file failed\n";
     const char unlink_error[] = "capax-dir: unlink failed\n";
+    const char list_error[] = "capax-dir: long name not listed\n";
     const char rmdir_error[] = "capax-dir: rmdir failed\n";
     const char ok[] = "capax-dir: ok\n";
     const char data[] = "d";
@@ -34,14 +37,29 @@ int main(void) {
     write(1, cwd, cwd_length);
     write(1, "\n", 1);
 
-    int fd = open("f", O_WRONLY | O_CREAT | O_TRUNC);
+    int fd = open("long-file-name.txt", O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) {
         write(2, file_error, sizeof(file_error) - 1);
         return 4;
     }
     write(fd, data, sizeof(data) - 1);
     close(fd);
-    if (unlink("f") != 0) {
+    int listed = 0;
+    DIR *directory = opendir(".");
+    if (directory != 0) {
+        struct dirent *entry;
+        while ((entry = readdir(directory)) != 0) {
+            if (strcmp(entry->d_name, "long-file-name.txt") == 0) {
+                listed = 1;
+            }
+        }
+        closedir(directory);
+    }
+    if (!listed) {
+        write(2, list_error, sizeof(list_error) - 1);
+        return 5;
+    }
+    if (unlink("long-file-name.txt") != 0) {
         write(2, unlink_error, sizeof(unlink_error) - 1);
         return 5;
     }

@@ -65,9 +65,9 @@ filesystem. It was useful for bring-up but is not a compatibility target.
 ## Implementation update (2026-12-19)
 
 FAT32 is now implemented by ADR-0094: standard 64 MiB FAT32 images,
-`tools/fat32.py`, `fatfs` 0.3.0 no_std/no-alloc, the same FS protocol and the
+`tools/fat32.py`, `fatfs` 0.3.0 no_std, the same FS protocol and the
 16-sector write-through disk cache. CAPAXFS was removed from the FS service.
-Only FAT 8.3 names are supported so far; LFN and ext4 remain targets. The
+ADR-0096 adds LFN names up to 52 bytes; longer LFNs and ext4 remain targets. The
 UI/userland POSIX migration is still not complete.
 
 ## Remaining gaps (honest)
