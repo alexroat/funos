@@ -1543,7 +1543,7 @@ posix-dir-smoke-arm64: init-smoke-build-arm64 $(POSIX_DIR_ELF)
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-dir.img \
 	        --timeout 45 --script tools/posix-dir-smoke.json \
 	        --expect "capax-fs: mounted" --expect "capax-posix: ready" \
-	        --expect "capax-shell: ready" --expect "capax-dir: cwd /cdir" \
+	        --expect "capax-shell: ready" --expect "capax-dir: cwd /this-is-a-long-directory-name-that-exceeds-fifty-two-bytes" \
 	        --expect "capax-dir: ok" --expect "exit 0"
 
 posix-shell-smoke: posix-shell-smoke-arm64

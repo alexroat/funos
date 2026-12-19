@@ -19,5 +19,5 @@ The FAT filesystem is a standard on-disk FAT32 volume; the patches do not
 change the format. `tools/fat32.py` formats standard images and verifies files
 from the host, including LFN entries. The FS service provides a 64 KiB heap for
 LFN allocations. LFN names and POSIX paths up to 255 bytes travel through chunked IPC;
-longer-than-255-byte names fall back to short aliases. POSIX CWD remains 48
-bytes at this stage.
+longer-than-255-byte names fall back to short aliases. POSIX CWD/getcwd also
+support 255 bytes.

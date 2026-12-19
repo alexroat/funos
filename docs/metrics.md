@@ -1080,18 +1080,19 @@ Observed markers (QEMU/TCG, one vCPU):
   POSIX/C; host FAT32 verification resolves the LFN entry and reads the content.
 - `posix-dir-smoke` creates `long-file-name.txt` (18 chars), checks it via
   `opendir/readdir`, unlinks it and passes.
-- Chunked names/paths: 255-byte FS/POSIX names and POSIX paths; inline limits
-  52/48 bytes; C readdir and C open tests use 67/63-byte names. Native terminal
-  test uses a 57-byte name and host-verifies it after reboot.
-- POSIX CWD remains 48 bytes (getcwd 52 bytes per response). H618 serial initrd
-  base 292,416 bytes (<512 KiB).
+- Chunked names/paths/CWD: 255-byte FS/POSIX names, POSIX paths and CWD;
+  inline limits 52/48 bytes; C readdir/open tests use 67/63-byte names and a
+  58-byte directory for chdir/getcwd/rmdir. Native terminal test uses a 57-byte
+  name and host-verifies it after reboot.
+- H618 serial initrd base 295,744 bytes (<512 KiB).
 - Targeted regression: `m4b-fs-smoke`, `posix-file-smoke`, `posix-dir-smoke`,
   `posix-shell-smoke` pass.
 - Full CI with LFN/alloc before chunking: exit 0 in **184.12 s**, **150 smoke
   OK**, **0 warnings**, **105 host tests** (the larger time was the additional
   alloc sysroot compilation; all four target sysroots rebuilt).
-- Full CI with full LFN/path chunking: exit 0 in **138.76 s**, **150 smoke OK**,
-  **0 warnings**, **105 host tests**.
+- Previous full LFN/path chunking CI: 138.76 s, 150 smoke OK, 0 warnings, 105 host tests.
+- Full LFN/path/CWD chunking CI: exit 0 in **140.16 s**, **150 smoke OK**, **0
+  warnings**, **105 host tests**.
 
 ## Next metrics to add
 

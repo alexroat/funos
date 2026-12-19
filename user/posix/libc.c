@@ -47,6 +47,7 @@ struct message {
 #define MSG_ARGV_END 71
 #define MSG_POSIX_NAME_PART 72
 #define MSG_POSIX_PATH_PART 73
+#define MSG_POSIX_DATA_PART 74
 #define CAP_ARGV 0x8005u
 #define CAP_OUTPUT 0x8001u
 #define CAP_INPUT 0x8002u
@@ -361,21 +362,51 @@ char *getcwd(char *buffer, size_t size) {
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         return 0;
     }
-    struct message reply;
-    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+    char pending[MAX_PATH + 1];
+    size_t total = 0;
+    int complete = 0;
+    while (!complete) {
+        struct message reply;
+        if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+            return 0;
+        }
+        if (reply.tag == MSG_POSIX_DATA) {
+            size_t length = reply.words[0];
+            if (length > MAX_PATH) {
+                return 0;
+            }
+            for (size_t i = 0; i < length; i++) {
+                pending[i] = (char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
+            }
+            total = length;
+            complete = 1;
+        } else if (reply.tag == MSG_POSIX_DATA_PART) {
+            size_t length = reply.words[0];
+            size_t offset = reply.words[1];
+            size_t chunk = reply.words[2];
+            if (length > MAX_PATH || chunk == 0 || chunk > MAX_NAME_CHUNK ||
+                offset + chunk > length) {
+                return 0;
+            }
+            for (size_t i = 0; i < chunk; i++) {
+                pending[offset + i] =
+                    (char)((reply.words[3 + i / 4] >> ((i % 4) * 8)) & 0xff);
+            }
+            if (offset + chunk == length) {
+                total = length;
+                complete = 1;
+            }
+        } else {
+            return 0;
+        }
+    }
+    if (total >= size) {
         return 0;
     }
-    if (reply.tag != MSG_POSIX_DATA) {
-        return 0;
+    for (size_t i = 0; i < total; i++) {
+        buffer[i] = pending[i];
     }
-    size_t length = reply.words[0];
-    if (length >= size || length > MAX_READ) {
-        return 0;
-    }
-    for (size_t i = 0; i < length; i++) {
-        buffer[i] = (char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
-    }
-    buffer[length] = 0;
+    buffer[total] = 0;
     return buffer;
 }
 

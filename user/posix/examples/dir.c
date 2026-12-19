@@ -16,15 +16,15 @@ int main(void) {
     const char ok[] = "capax-dir: ok\n";
     const char data[] = "d";
 
-    if (mkdir("cdir", 0755) != 0) {
+    if (mkdir("this-is-a-long-directory-name-that-exceeds-fifty-two-bytes", 0755) != 0) {
         write(2, mkdir_error, sizeof(mkdir_error) - 1);
         return 1;
     }
-    if (chdir("cdir") != 0) {
+    if (chdir("this-is-a-long-directory-name-that-exceeds-fifty-two-bytes") != 0) {
         write(2, chdir_error, sizeof(chdir_error) - 1);
         return 2;
     }
-    char cwd[64];
+    char cwd[256];
     if (getcwd(cwd, sizeof(cwd)) == 0) {
         write(2, getcwd_error, sizeof(getcwd_error) - 1);
         return 3;
@@ -67,7 +67,7 @@ int main(void) {
         write(2, chdir_error, sizeof(chdir_error) - 1);
         return 6;
     }
-    if (rmdir("cdir") != 0) {
+    if (rmdir("this-is-a-long-directory-name-that-exceeds-fifty-two-bytes") != 0) {
         write(2, rmdir_error, sizeof(rmdir_error) - 1);
         return 7;
     }

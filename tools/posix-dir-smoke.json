@@ -1,4 +1,10 @@
 [
-  {"expect": "capax-shell: ready", "send": "run dirtest\r"},
-  {"expect": "capax-dir: cwd /cdir", "send": "echo done\r"}
+  {
+    "expect": "capax-shell: ready",
+    "send": "run dirtest\r"
+  },
+  {
+    "expect": "capax-dir: cwd /this-is-a-long-directory-name-that-exceeds-fifty-two-bytes",
+    "send": "echo done\r"
+  }
 ]

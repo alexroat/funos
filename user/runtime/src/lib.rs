@@ -143,6 +143,7 @@ pub const MSG_POSIX_EXIT: u32 = 68;
 pub const MSG_POSIX_REGISTER: u32 = 69;
 pub const MSG_POSIX_NAME_PART: u32 = 72;
 pub const MSG_POSIX_PATH_PART: u32 = 73;
+pub const MSG_POSIX_DATA_PART: u32 = 74;
 
 pub type SysResult<T> = Result<T, i64>;
 

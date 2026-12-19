@@ -1,6 +1,6 @@
 # ADR-0096: FAT32 long file names and long POSIX paths
 
-- Status: Implemented (LFN names and POSIX paths up to 255 bytes; chunked IPC)
+- Status: Implemented (LFN names, POSIX paths and CWD up to 255 bytes; chunked IPC)
 - Date: 2026-12-19
 - Related: ADR-0094, ADR-0095
 
@@ -27,18 +27,20 @@ long names through the shell, POSIX service and C libc.
   - `MSG_POSIX_PATH_PART` (C -> POSIX) stages paths >48 bytes in 36-byte
     chunks; words 12/13 remain PID/PPID. The POSIX service keeps a per-client
     staged path and consumes it for the following open/list/chdir/mkdir/unlink/
-    rmdir request.
+    rmdir request;
+  - `MSG_POSIX_DATA_PART` returns CWD >52 bytes as chunks, so `getcwd` and
+    `chdir` support directories up to 255 bytes.
 - Widen buffers consistently:
   - FS/POSIX/C path maximum: 255 bytes (inline <=48, longer staged);
   - FS/POSIX/C name maximum: 255 bytes (inline <=52, longer chunked);
   - C `MAX_DIR_NAME`, `d_name`, native-shell list buffer: 255 bytes;
-  - POSIX CWD remains 48 bytes and C `getcwd` data remains 52 bytes per
-    response at this stage; a long directory cannot become CWD yet.
+  - POSIX CWD: 255 bytes; C `getcwd` handles 52-byte inline data and chunked
+    longer CWD.
 - `tools/fat32.py` assembles UTF-16LE LFN entries and host-verifies long names.
 - Tests:
   - C `posix-file-smoke` writes/reads/host-verifies a 63-byte file name;
-  - C `posix-dir-smoke` creates and unlinks a 67-byte file name and checks it
-    through `opendir/readdir` (name chunking across FS -> POSIX -> C);
+  - C `posix-dir-smoke` creates and unlinks a 67-byte file name, checks it
+    through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a 58-byte directory;
   - native terminal smoke saves/lists/cats a 57-byte name and host-verifies it
     after reboot;
   - LFN host parser is exercised by all three.
@@ -48,8 +50,7 @@ long names through the shell, POSIX service and C libc.
 - LFN names are capped at 255 bytes in this protocol (ASCII names fit the
   standard 255-character limit; multi-byte UTF-8 LFN names can exceed it and
   fall back to short aliases).
-- POSIX CWD remains 48 bytes and `getcwd` returns 52 bytes per response; a long
-  directory can be opened by absolute path but cannot yet be `chdir`'d into.
+- POSIX CWD/getcwd are now 255 bytes (inline data still 52 bytes when short).
 - ext4 is still not implemented. `ext4_rs` requires much newer Rust APIs
   (`error_in_core`, `alloc_c_string`, `array_from_fn`), so integrating it needs
   a toolchain migration; that is separate from this change.
@@ -61,8 +62,10 @@ long names through the shell, POSIX service and C libc.
 - C `posix-file-smoke` and `posix-dir-smoke` pass with names longer than 52
   bytes; host `tools/fat32.py verify` resolves the LFN.
 - Native terminal smoke saves, lists, cats and reboots a 57-byte name.
-- H618 reduced initrd base is 292,416 bytes, below the 512 KiB region
+- H618 reduced initrd base is 295,744 bytes, below the 512 KiB region
   (ADR-0095).
-- Full CI after full LFN/path chunking: 138.76 s, 150 smoke OK, 0 warnings,
+- Full CI after full LFN/path/CWD chunking: 140.16 s, 150 smoke OK, 0 warnings,
+  105 host tests.
+- Previous full LFN/path chunking CI: 138.76 s, 150 smoke OK, 0 warnings,
   105 host tests. The native shell test now covers a 57-byte name across a
   reboot and host FAT32 verification.

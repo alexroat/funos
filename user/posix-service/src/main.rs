@@ -30,7 +30,7 @@ const MAX_LONG_NAME: usize = 255;
 const NAME_CHUNK: usize = 44;
 const MAX_APP_WRITE: usize = 40;
 const MAX_APP_READ: usize = 52;
-const MAX_CWD: usize = 48;
+const MAX_CWD: usize = 255;
 const MAX_CLIENTS: usize = 16;
 const MAX_FS_FDS: usize = 32;
 
@@ -834,16 +834,39 @@ fn handle_chdir(reply_endpoint: u32, message: &rt::Message) {
 }
 
 fn handle_getcwd(reply_endpoint: u32) {
-    let mut cwd = [0u8; MAX_CWD];
-    let length = unsafe {
+    let length = unsafe { CWD_LEN };
+    if length <= MAX_APP_READ {
+        let mut cwd = [0u8; MAX_APP_READ];
+        unsafe {
+            let mut index = 0usize;
+            while index < length {
+                cwd[index] = CWD[index];
+                index += 1;
+            }
+        }
+        send_data(reply_endpoint, &cwd[..length]);
+        return;
+    }
+    let mut offset = 0usize;
+    while offset < length {
+        let mut chunk = length - offset;
+        if chunk > 44 {
+            chunk = 44;
+        }
+        let mut message = rt::Message::new(rt::MSG_POSIX_DATA_PART);
+        message.words[0] = length as u32;
+        message.words[1] = offset as u32;
+        message.words[2] = chunk as u32;
         let mut index = 0usize;
-        while index < CWD_LEN {
-            cwd[index] = CWD[index];
+        while index < chunk {
+            message.words[3 + index / 4] |=
+                (unsafe { CWD[offset + index] } as u32) << ((index % 4) * 8);
             index += 1;
         }
-        CWD_LEN
-    };
-    send_data(reply_endpoint, &cwd[..length]);
+        message.len = 3 + ((chunk as u32 + 3) / 4);
+        send(reply_endpoint, &message);
+        offset += chunk;
+    }
 }
 
 fn handle_mkdir(reply_endpoint: u32, message: &rt::Message) {

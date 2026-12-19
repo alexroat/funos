@@ -70,8 +70,7 @@ pages and inherits shared/device mapping windows (ADR-0091).
 The C POSIX shell is reachable from the graphical terminal with the POSIX icon
 or the native `posix` command (ADR-0092). The project is now Capax; CAPAXFS is
 retired and the filesystem service uses standard FAT32 with LFN names and POSIX paths up to
-255 bytes via chunked IPC (ADR-0094/0096); POSIX CWD is still 48 bytes and
-ext4 is next. Standalone utilities beyond that,
+255 bytes via chunked IPC (ADR-0094/0096); POSIX CWD/getcwd are also 255 bytes via chunked data; ext4 is next. Standalone utilities beyond that,
 pipes/redirection/scripts, per-process stdio/credential ownership, an
 authoritative process server, signals, stat/fstat, permissions, the wider libc
 and the declared conformance subset remain to be built. The working status matrix is
