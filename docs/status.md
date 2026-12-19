@@ -17,8 +17,7 @@ implemented (ADR-0076 through ADR-0089); a reduced H618 serial initrd is used
 CoW fork, full libc and a POSIX.1 shell are **not** implemented or claimed yet.
 H618 physical validation is deferred until the user tests the prepared images.
 Capax is the current project name; the filesystem service now uses standard
-FAT32 with LFN names, POSIX paths and CWD up to 255 bytes via chunked IPC (ADR-0094/0096) and the H618 serial initrd region is 512 KiB (ADR-0095).
-ext4 and a full POSIX-first UI remain open.
+FAT32 and ext4 through the existing VFS protocol (ADR-0094/0096/0098), with LFN names, POSIX paths and CWD up to 255 bytes via chunked IPC, and the H618 serial initrd region is 512 KiB (ADR-0095). A full POSIX-first UI remains open.
 
 As of 2026-12-19. This is the authoritative list of what has been built and
 verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
@@ -42,7 +41,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   are resolved.
 - `require mkfs`: the OS does not format a blank disk at mount; test/demo targets
   create FAT32 volumes with `tools/fat32.py`.
-- 64-bit user ELF stacks are 8 pages (32 KiB) with the same top guard page; the
+- 64-bit user ELF stacks are 32 pages (128 KiB) with the same top guard page; the
   larger stack is needed by the FS service (ADR-0094).
 - H618 serial initrd is padded to 512 KiB (`0x80000`) because the FAT32-sized
   userland archive grew to 279,872 bytes; serial DTS, checker and boot-script
@@ -54,7 +53,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 ## FAT32 long file names (2026-12-19)
 
 - `tools/build-sysroot.sh` now builds `alloc` from rust-src for every target;
-  `fatfs` runs with LFN/alloc on; the FS service has a 64 KiB free-list heap and
+  `fatfs` runs with LFN/alloc on; the FS service has a 256 KiB free-list heap and
   uses `DirEntry::file_name()`.
 - Chunked protocol: FS/POSIX names, POSIX paths and CWD up to 255 bytes;
   inline limits 52 (name) and 48 (path) bytes; `MSG_FS_NAME_PART`,
@@ -64,7 +63,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   name, verifies it through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a
   58-byte directory; native terminal smoke uses a 57-byte name and
   host-verifies it after reboot. Host `tools/fat32.py` parses LFN entries.
-- H618 reduced initrd is 299,840 bytes (below the 512 KiB limit at this
+- H618 reduced initrd is 341,864 bytes (below the 512 KiB limit at this
   checkpoint).
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
@@ -1461,7 +1460,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 330.00 s clean Rust 1.80 build after LFN/path/CWD chunking (150 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 385.78 s with Rust 1.80 and FAT32+ext4 (154 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1749,3 +1748,4 @@ boundary
 - 2026-12-18: M4e.2 desktop pointer/launchers: opt-in virtio mouse, second input service, save-under pointer, clickable icons/window hide, `desktop-mouse-smoke`, 149 smokes. See ADR-0074.
 - 2026-12-18: H618 serial-initrd variant: init-smoke kernel, 256 KiB initrd, serial DTBs with capax.initrd bootargs and a second 64 MiB SD image. Built/mount-checked on macOS; not booted. See ADR-0073. `make ci` passed in 72.80 s with 0 warnings, 143 smokes, h618-check and h618-serial-check.
 - 2026-12-20: Rust 1.80.0 toolchain migration (ADR-0097): target/LLVM data-layout, large-section linker scripts, core_io compatibility, clippy/cfg warning cleanup; CI 330.00 s, 150 smokes, 0 warnings, 105 host tests; H618 base 299,840 bytes. Next: integrate ext4_rs.
+- 2026-12-20: standard ext4 backend (ADR-0098): ext4_rs 1.3.3 + bitflags 2.13.2, FS protocol branch, 4 KiB block adapter with 64-sector cache, 128 KiB user stacks, 256 KiB FS heap, mke2fs images, native/POSIX ext4 smokes and reboot persistence; H618 base 341,864 bytes; clean CI 385.78 s, 154 smokes, 0 warnings, 105 host tests.

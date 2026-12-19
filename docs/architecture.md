@@ -659,3 +659,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0095: H618 serial initrd region grows to 512 KiB for the FAT32-sized userland.
 - ADR-0096: FAT32 LFN and POSIX paths up to 255 bytes via chunked IPC.
 - ADR-0097: Rust 1.80.0 toolchain for the ext4 prerequisite.
+- ADR-0098: standard ext4 filesystem backend (ext4_rs, 4 KiB blocks, no journal).

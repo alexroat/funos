@@ -30,7 +30,8 @@ validation target.
 - Path resolution and existence checks scan the parent directory instead of
   probing a file with `open_dir` (and vice versa). This also avoids the no-alloc
   fatfs cross-type probe path.
-- The 64-bit user ELF stack is now 8 pages (32 KiB) instead of one page; the
+- The 64-bit user ELF stack was raised to 8 pages (32 KiB) for this milestone,
+  later 32 pages (ADR-0098); the
   guard page at `USER_STACK_TOP_64` is unchanged. The larger service stack is
   needed by fatfs and avoids stack-overflow faults on the FS task. Both arm64
   and x86_64 ELF loaders use the new constant.
@@ -57,7 +58,7 @@ See `vendor/README.md` for versions/licenses and all local patches.
 
 ## Limitations (honest)
 
-- ADR-0096 adds FAT32 LFN support through an `alloc` sysroot, a 64 KiB heap and
+- ADR-0096 adds FAT32 LFN support through an `alloc` sysroot, a 64 KiB heap (later 256 KiB, ADR-0098) and
   chunked IPC. Names, POSIX paths and CWD up to 255 bytes are addressable. The
   original 8.3-only limitation is resolved.
 - The OS does not run `mkfs` at mount. A disk must be prepared by

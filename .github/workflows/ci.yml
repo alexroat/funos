@@ -24,7 +24,7 @@ jobs:
       - name: Install QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-system-arm
+          sudo apt-get install -y qemu-system-x86 qemu-system-arm e2fsprogs
           # Some Ubuntu releases ship the AArch64 binary in qemu-system-arm;
           # older/newer packaging may split it into qemu-system-aarch64.
           if ! command -v qemu-system-aarch64 >/dev/null 2>&1; then

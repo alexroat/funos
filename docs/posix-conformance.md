@@ -11,10 +11,10 @@ bring-up bridge with listed limits; **N** not implemented.
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| Persistent hierarchical FS | I | Standard FAT32 through the existing VFS protocol (ADR-0094): mount, directories, read/write, unlink/rmdir, persistence; LFN names, POSIX paths and CWD up to 255 bytes via chunked IPC (ADR-0096); ext4 pending. CAPAXFS retired. |
+| Persistent hierarchical FS | I | Standard FAT32 and ext4 through the existing VFS protocol (ADR-0094/0096/0098): mount, directories, read/write, unlink/rmdir, persistence; LFN names, POSIX paths and CWD up to 255 bytes via chunked IPC; ext4 has no journal support. CAPAXFS retired. |
 | Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per client PID. |
 | open/read/write/close | P | C wrappers over `MSG_POSIX_*`; per-PID fd tables (16 clients, 16 fds, 3..18), chunks 40/52 bytes, ref-counted shared FS descriptors; no `O_APPEND`/`O_EXCL`, mode ignored (ADRs 0080/0088). |
-| chdir/getcwd | P | C wrappers; cwd ≤48 bytes per PID, lazily cloned from parent at first POSIX request; not inherited from native shell (ADRs 0081/0088). |
+| chdir/getcwd | P | C wrappers; cwd 255 bytes per PID with chunked getcwd, lazily cloned from parent at first POSIX request; not inherited from native shell (ADRs 0081/0088/0096). |
 | mkdir/unlink/rmdir | P | C wrappers; empty-directory check; mode ignored; no permissions. |
 | readdir | P | C `opendir/readdir/closedir` via POSIX list; names only, d_type unknown, ≤32 names, ≤2 DIRs; no directory fd (ADR-0082). |
 | stat/fstat | N (C API) | FS internal `MSG_FS_STAT`; no C `struct stat`/`stat`/`fstat`. |
@@ -70,12 +70,13 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **140.16 s**, **150 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **385.78 s**, **154 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a
-  58-byte directory; host FAT32 readback parses LFN. ext4 remains open. The
-  matrix is not a POSIX conformance claim.
+  58-byte directory; host FAT32 readback parses LFN. ext4 has its own
+  native/POSIX smokes (ADR-0098), without journal support. The matrix is not a
+  POSIX conformance claim.
 
 The matrix will be revised before any declared conformance subset; entries are
 kept honest and may be downgraded when a limit is discovered.

@@ -37,7 +37,7 @@ is now installed with `rust-src`, `rustfmt` and `clippy`.
 - CI and `.github/workflows/ci.yml` select 1.80.0 with `rust-src`, `rustfmt`
   and `clippy`.
 - Keep `ext4_rs` integration as the follow-up; this ADR only lands the
-  toolchain prerequisite.
+  toolchain prerequisite. The integration is recorded in ADR-0098.
 
 ## Consequences
 
@@ -47,5 +47,5 @@ is now installed with `rust-src`, `rustfmt` and `clippy`.
 - H618 reduced serial initrd base: 299,840 bytes; full QEMU initrd: 367,120
   bytes. Both fit the 512 KiB serial initrd region.
 - Rust 1.62 remains documented in historical ADRs; ADR-0003 is superseded.
-- `ext4_rs` 1.3.3 compiles on the host with Rust 1.80 + bitflags 2.13; the
-  filesystem integration and mke2fs/host verification are the next increment.
+- `ext4_rs` 1.3.3 compiles with Rust 1.80 + bitflags 2.13; the integration is
+  recorded in ADR-0098.

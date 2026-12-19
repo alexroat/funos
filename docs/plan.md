@@ -50,7 +50,7 @@ Acceptance:
 - Toolchain and vendored-crate provenance are documented.
 
 The project now uses Rust 1.80.0 with `rust-src` and no prebuilt bare-metal
-targets (ADR-0097), which unblocks `ext4_rs`.
+targets (ADR-0097), which unblocks `ext4_rs`; ADR-0098 adds the ext4 backend.
 `tools/build-sysroot.sh` compiles `core` from rust-src and the small vendored
 `compiler_builtins` crate per target; normal Cargo builds use that sysroot
 offline with `--sysroot`. `RUSTC_BOOTSTRAP=1` enables the custom-target and
@@ -238,8 +238,7 @@ capabilities are fully inherited and native PIDs are exposed to C
 per-PID with lazy parent cloning (ADR-0088), clients register per-client reply
 endpoints (ADR-0089), H618 uses a reduced initrd (ADR-0090), fork has CoW and
 special-mapping inheritance (ADR-0091), the graphical terminal exposes a POSIX
-shell entry point (ADR-0092), the project is renamed Capax, FAT32 is implemented with LFN names and POSIX paths up to 255 bytes and ext4 is
-next plus POSIX-first UI/userland (ADR-0093/0094); the H618 serial initrd region is 512 KiB (ADR-0095); FAT32 LFN names and POSIX paths up to 255 bytes are supported via chunked IPC (ADR-0096); POSIX CWD/getcwd are 255 bytes, and the working status
+shell entry point (ADR-0092), the project is renamed Capax, FAT32 and ext4 are implemented with LFN names and POSIX paths up to 255 bytes; next is the POSIX-first UI/userland (ADR-0093/0094/0098); the H618 serial initrd region is 512 KiB (ADR-0095); FAT32 LFN names and POSIX paths up to 255 bytes are supported via chunked IPC (ADR-0096); POSIX CWD/getcwd are 255 bytes, and the working status
 matrix is docs/posix-conformance.md.
 
 ### M5 - native services and demos

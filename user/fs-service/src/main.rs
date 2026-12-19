@@ -15,7 +15,10 @@
 
 extern crate alloc;
 
-const HEAP_SIZE: usize = 64 * 1024;
+use alloc::sync::Arc;
+use ext4_rs::{BlockDevice, Ext4, Ext4InodeRef, FileAttr, InodeFileType};
+
+const HEAP_SIZE: usize = 256 * 1024;
 const HEAP_ALIGN: usize = 16;
 const HEAP_HEADER: usize = 32;
 
@@ -175,6 +178,8 @@ static mut BLOCK_REQUEST: u32 = 0;
 static mut BLOCK_REPLY: u32 = 0;
 static mut DATA: [u8; SECTOR] = [0; SECTOR];
 static mut FS: Option<fatfs::FileSystem<Disk>> = None;
+static mut EXT4: Option<Ext4> = None;
+static mut IS_EXT4: bool = false;
 
 const SECTOR_CACHE_SLOTS: usize = 16;
 
@@ -345,7 +350,495 @@ fn filesystem() -> Option<&'static fatfs::FileSystem<Disk>> {
     unsafe { FS.as_ref() }
 }
 
+fn is_ext4() -> bool {
+    unsafe { IS_EXT4 }
+}
+
+fn ext4fs() -> Option<&'static Ext4> {
+    unsafe { EXT4.as_ref() }
+}
+
+fn ext4fs_mut() -> Option<&'static mut Ext4> {
+    unsafe { EXT4.as_mut() }
+}
+
+const EXT4_SECTOR_SLOTS: usize = 64;
+static mut EXT4_SECTOR_CACHE: [[u8; SECTOR]; EXT4_SECTOR_SLOTS] = [[0; SECTOR]; EXT4_SECTOR_SLOTS];
+static mut EXT4_SECTOR_TAGS: [u32; EXT4_SECTOR_SLOTS] = [0; EXT4_SECTOR_SLOTS];
+static mut EXT4_SECTOR_VALID: [bool; EXT4_SECTOR_SLOTS] = [false; EXT4_SECTOR_SLOTS];
+static mut EXT4_SECTOR_NEXT: usize = 0;
+
+fn ext4_read_cached_sector(sector: u32, out: &mut [u8; SECTOR]) -> bool {
+    unsafe {
+        let mut index = 0usize;
+        while index < EXT4_SECTOR_SLOTS {
+            if EXT4_SECTOR_VALID[index] && EXT4_SECTOR_TAGS[index] == sector {
+                out.copy_from_slice(&EXT4_SECTOR_CACHE[index]);
+                return true;
+            }
+            index += 1;
+        }
+        let slot = EXT4_SECTOR_NEXT;
+        EXT4_SECTOR_NEXT = (EXT4_SECTOR_NEXT + 1) % EXT4_SECTOR_SLOTS;
+        if !read_sector(sector, &mut EXT4_SECTOR_CACHE[slot]) {
+            EXT4_SECTOR_VALID[slot] = false;
+            return false;
+        }
+        EXT4_SECTOR_TAGS[slot] = sector;
+        EXT4_SECTOR_VALID[slot] = true;
+        out.copy_from_slice(&EXT4_SECTOR_CACHE[slot]);
+        true
+    }
+}
+
+fn ext4_write_cached_sector(sector: u32, input: &[u8; SECTOR]) -> bool {
+    if !write_sector(sector, input) {
+        return false;
+    }
+    unsafe {
+        let mut index = 0usize;
+        while index < EXT4_SECTOR_SLOTS {
+            if EXT4_SECTOR_VALID[index] && EXT4_SECTOR_TAGS[index] == sector {
+                EXT4_SECTOR_CACHE[index] = *input;
+                return true;
+            }
+            index += 1;
+        }
+    }
+    true
+}
+
+struct Ext4Disk;
+
+impl BlockDevice for Ext4Disk {
+    fn read_offset(&self, offset: usize) -> alloc::vec::Vec<u8> {
+        let mut out = alloc::vec![0u8; ext4_rs::BLOCK_SIZE];
+        let mut done = 0usize;
+        while done < out.len() {
+            let position = offset + done;
+            let sector = (position / SECTOR) as u32;
+            let within = position % SECTOR;
+            let mut buffer = [0u8; SECTOR];
+            if !ext4_read_cached_sector(sector, &mut buffer) {
+                break;
+            }
+            let amount = core::cmp::min(SECTOR - within, out.len() - done);
+            out[done..done + amount].copy_from_slice(&buffer[within..within + amount]);
+            done += amount;
+        }
+        out
+    }
+
+    fn write_offset(&self, offset: usize, data: &[u8]) {
+        let mut done = 0usize;
+        while done < data.len() {
+            let position = offset + done;
+            let sector = (position / SECTOR) as u32;
+            let within = position % SECTOR;
+            let mut buffer = [0u8; SECTOR];
+            if !read_sector(sector, &mut buffer) {
+                return;
+            }
+            let amount = core::cmp::min(SECTOR - within, data.len() - done);
+            buffer[within..within + amount].copy_from_slice(&data[done..done + amount]);
+            if !ext4_write_cached_sector(sector, &buffer) {
+                return;
+            }
+            done += amount;
+        }
+    }
+}
+
+fn ext4_present() -> bool {
+    let mut sector = [0u8; SECTOR];
+    if !read_sector(2, &mut sector) {
+        return false;
+    }
+    sector[56] == 0x53 && sector[57] == 0xef
+}
+
+fn ext4_resolve(relative: &str) -> Option<u32> {
+    let fs = ext4fs()?;
+    let mut inode = 2u32;
+    let mut components = relative.split('/');
+    while let Some(component) = components.next() {
+        if component.is_empty() {
+            continue;
+        }
+        let attr = fs.fuse_lookup(inode as u64, component).ok()?;
+        inode = attr.ino as u32;
+    }
+    Some(inode)
+}
+
+fn ext4_attr(relative: &str) -> Option<FileAttr> {
+    let fs = ext4fs()?;
+    let inode = ext4_resolve(relative)?;
+    fs.fuse_getattr(inode as u64).ok()
+}
+
+fn ext4_parent_name(relative: &str) -> Option<(u64, &str)> {
+    if relative.is_empty() {
+        return None;
+    }
+    let bytes = relative.as_bytes();
+    let mut split = bytes.len();
+    while split > 0 && bytes[split - 1] != b'/' {
+        split -= 1;
+    }
+    let name = &relative[split..];
+    if name.is_empty() {
+        return None;
+    }
+    let parent_path = if split == 0 {
+        ""
+    } else {
+        &relative[..split - 1]
+    };
+    let parent = ext4_resolve(parent_path)?;
+    Some((parent as u64, name))
+}
+
+fn ext4_truncate(inode: u32) -> bool {
+    let fs = match ext4fs() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let mut reference: Ext4InodeRef = fs.get_inode_ref(inode);
+    fs.truncate_inode(&mut reference, 0).is_ok()
+}
+
+fn ext4_allocate_fd(relative: &str, flags: u32) -> Option<u32> {
+    let bytes = relative.as_bytes();
+    if bytes.len() > MAX_FD_PATH {
+        return None;
+    }
+    let mut path = [0u8; MAX_FD_PATH];
+    let mut index = 0usize;
+    while index < bytes.len() {
+        path[index] = bytes[index];
+        index += 1;
+    }
+    let mut slot = 0usize;
+    while slot < MAX_FDS {
+        if !unsafe { FDS[slot].used } {
+            unsafe {
+                FDS[slot] = Fd {
+                    path,
+                    path_len: bytes.len(),
+                    offset: 0,
+                    flags,
+                    used: true,
+                };
+            }
+            return Some(slot as u32);
+        }
+        slot += 1;
+    }
+    None
+}
+
+fn ext4_list_dir(fs_reply: u32, absolute: &[u8]) -> bool {
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    let fs = match ext4fs() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let inode = match ext4_resolve(relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let attr = match fs.fuse_getattr(inode as u64) {
+        Ok(attr) => attr,
+        Err(_) => return false,
+    };
+    if attr.kind != InodeFileType::S_IFDIR {
+        return false;
+    }
+    let entries = match fs.fuse_readdir(inode as u64, 0, 0) {
+        Ok(entries) => entries,
+        Err(_) => return false,
+    };
+    for entry in entries {
+        let length = entry.name_len as usize;
+        if length == 0 || length > MAX_NAME {
+            continue;
+        }
+        let name = &entry.name[..length];
+        if name == b"." || name == b".." {
+            continue;
+        }
+        send_name(fs_reply, name);
+    }
+    true
+}
+
+fn ext4_stat_path(fs_reply: u32, absolute: &[u8]) -> bool {
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    match ext4_attr(relative) {
+        Some(attr) => {
+            let mode = if attr.kind == InodeFileType::S_IFDIR {
+                MODE_DIR
+            } else {
+                MODE_FILE
+            };
+            send_stat(fs_reply, 0, mode, attr.size as u32);
+            true
+        }
+        None => {
+            send_stat(fs_reply, 1, 0, 0);
+            false
+        }
+    }
+}
+
+fn ext4_open_path(absolute: &[u8], flags: u32) -> Option<u32> {
+    let relative = relative_str(absolute)?;
+    if relative.is_empty() {
+        return None;
+    }
+    let existing = ext4_resolve(relative);
+    if let Some(inode) = existing {
+        let fs = ext4fs()?;
+        let attr = fs.fuse_getattr(inode as u64).ok()?;
+        if attr.kind == InodeFileType::S_IFDIR {
+            return None;
+        }
+        if (flags & O_TRUNC) != 0 && !ext4_truncate(inode) {
+            return None;
+        }
+    } else {
+        if (flags & O_CREAT) == 0 {
+            return None;
+        }
+        let (parent, name) = ext4_parent_name(relative)?;
+        let fs = ext4fs_mut()?;
+        fs.fuse_create(parent, name, MODE_FILE, 0, flags as i32)
+            .ok()?;
+    }
+    ext4_allocate_fd(relative, flags)
+}
+
+fn ext4_fd_read(fs_reply: u32, index: u32, relative: &str, offset: u32, maximum: usize) -> bool {
+    let fs = match ext4fs() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let inode = match ext4_resolve(relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let data = match fs.fuse_read(inode as u64, 0, offset as i64, maximum as u32, 0, None) {
+        Ok(data) => data,
+        Err(_) => return false,
+    };
+    let amount = core::cmp::min(data.len(), SECTOR);
+    if amount > 0 {
+        data_buf()[..amount].copy_from_slice(&data[..amount]);
+    }
+    copy_data_to_shared(amount);
+    send_data(fs_reply, amount);
+    send_done(fs_reply, 0);
+    unsafe {
+        FDS[index as usize].offset = offset + amount as u32;
+    }
+    true
+}
+
+fn ext4_fd_write(index: u32, relative: &str, offset: u32, length: usize) -> bool {
+    let fs = match ext4fs() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let inode = match ext4_resolve(relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    if fs
+        .fuse_write(
+            inode as u64,
+            0,
+            offset as i64,
+            &data_buf()[..length],
+            0,
+            0,
+            None,
+        )
+        .is_err()
+    {
+        return false;
+    }
+    unsafe {
+        FDS[index as usize].offset = offset + length as u32;
+    }
+    true
+}
+
+fn ext4_read_path(fs_reply: u32, absolute: &[u8]) -> bool {
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    let fs = match ext4fs() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let inode = match ext4_resolve(relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let attr = match fs.fuse_getattr(inode as u64) {
+        Ok(attr) => attr,
+        Err(_) => return false,
+    };
+    if attr.kind == InodeFileType::S_IFDIR {
+        return false;
+    }
+    let data = match fs.fuse_read(inode as u64, 0, 0, SECTOR as u32, 0, None) {
+        Ok(data) => data,
+        Err(_) => return false,
+    };
+    let amount = core::cmp::min(data.len(), SECTOR);
+    if amount > 0 {
+        data_buf()[..amount].copy_from_slice(&data[..amount]);
+    }
+    copy_data_to_shared(amount);
+    send_data(fs_reply, amount);
+    true
+}
+
+fn ext4_save_path(absolute: &[u8], length: usize) -> bool {
+    if length > SECTOR || !copy_data_from_shared(length) {
+        return false;
+    }
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    if relative.is_empty() {
+        return false;
+    }
+    let existing = ext4_resolve(relative);
+    if let Some(inode) = existing {
+        let fs = match ext4fs() {
+            Some(fs) => fs,
+            None => return false,
+        };
+        let attr = match fs.fuse_getattr(inode as u64) {
+            Ok(attr) => attr,
+            Err(_) => return false,
+        };
+        if attr.kind == InodeFileType::S_IFDIR {
+            return false;
+        }
+        if !ext4_truncate(inode) {
+            return false;
+        }
+    } else {
+        let (parent, name) = match ext4_parent_name(relative) {
+            Some(value) => value,
+            None => return false,
+        };
+        let fs = match ext4fs_mut() {
+            Some(fs) => fs,
+            None => return false,
+        };
+        if fs
+            .fuse_create(parent, name, MODE_FILE, 0, O_CREAT as i32)
+            .is_err()
+        {
+            return false;
+        }
+    }
+    let fs = match ext4fs() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let inode = match ext4_resolve(relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    fs.fuse_write(inode as u64, 0, 0, &data_buf()[..length], 0, 0, None)
+        .is_ok()
+}
+
+fn ext4_mkdir_path(absolute: &[u8]) -> bool {
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    if relative.is_empty() {
+        return false;
+    }
+    if ext4_resolve(relative).is_some() {
+        return false;
+    }
+    let (parent, name) = match ext4_parent_name(relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let fs = match ext4fs_mut() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    fs.fuse_mkdir(parent, name, MODE_DIR, 0).is_ok()
+}
+
+fn ext4_chdir_path(absolute: &[u8]) -> bool {
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    match ext4_attr(relative) {
+        Some(attr) => attr.kind == InodeFileType::S_IFDIR && set_cwd(absolute),
+        None => false,
+    }
+}
+
+fn ext4_remove_path(absolute: &[u8]) -> bool {
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    if relative.is_empty() {
+        return false;
+    }
+    let attr = match ext4_attr(relative) {
+        Some(attr) => attr,
+        None => return false,
+    };
+    let (parent, name) = match ext4_parent_name(relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    if attr.kind == InodeFileType::S_IFDIR {
+        match ext4fs_mut() {
+            Some(fs) => fs.fuse_rmdir(parent, name).is_ok(),
+            None => false,
+        }
+    } else {
+        match ext4fs() {
+            Some(fs) => fs.fuse_unlink(parent, name).is_ok(),
+            None => false,
+        }
+    }
+}
+
 fn mount() -> bool {
+    if ext4_present() {
+        let fs = Ext4::open(Arc::new(Ext4Disk));
+        unsafe {
+            EXT4 = Some(fs);
+            IS_EXT4 = true;
+        }
+        return true;
+    }
     let disk = Disk {
         position: 0,
         cache: [[0; SECTOR]; SECTOR_CACHE_SLOTS],
@@ -357,6 +850,7 @@ fn mount() -> bool {
         Ok(fs) => {
             unsafe {
                 FS = Some(fs);
+                IS_EXT4 = false;
             }
             true
         }
@@ -495,6 +989,9 @@ fn relative_str(path: &[u8]) -> Option<&str> {
 }
 
 fn list_dir(fs_reply: u32, absolute: &[u8]) -> bool {
+    if is_ext4() {
+        return ext4_list_dir(fs_reply, absolute);
+    }
     let fs = match filesystem() {
         Some(fs) => fs,
         None => return false,
@@ -744,6 +1241,9 @@ fn lookup_entry(relative: &str) -> Option<(bool, u32)> {
 }
 
 fn stat_path(fs_reply: u32, absolute: &[u8]) -> bool {
+    if is_ext4() {
+        return ext4_stat_path(fs_reply, absolute);
+    }
     let relative = match relative_str(absolute) {
         Some(value) => value,
         None => return false,
@@ -761,6 +1261,9 @@ fn stat_path(fs_reply: u32, absolute: &[u8]) -> bool {
 }
 
 fn open_path(absolute: &[u8], flags: u32) -> Option<u32> {
+    if is_ext4() {
+        return ext4_open_path(absolute, flags);
+    }
     let fs = filesystem()?;
     let relative = relative_str(absolute)?;
     if relative.is_empty() {
@@ -840,6 +1343,13 @@ fn fd_read(fs_reply: u32, index: u32, maximum: usize) -> bool {
     if (flags & O_ACCMODE) == O_WRONLY {
         return false;
     }
+    if is_ext4() {
+        let relative = match core::str::from_utf8(&path[..path_len]) {
+            Ok(value) => value,
+            Err(_) => return false,
+        };
+        return ext4_fd_read(fs_reply, index, relative, offset, maximum);
+    }
     let fs = match filesystem() {
         Some(fs) => fs,
         None => return false,
@@ -883,6 +1393,13 @@ fn fd_write(index: u32, length: usize) -> bool {
     if (flags & O_ACCMODE) == O_RDONLY {
         return false;
     }
+    if is_ext4() {
+        let relative = match core::str::from_utf8(&path[..path_len]) {
+            Ok(value) => value,
+            Err(_) => return false,
+        };
+        return ext4_fd_write(index, relative, offset, length);
+    }
     let fs = match filesystem() {
         Some(fs) => fs,
         None => return false,
@@ -909,6 +1426,9 @@ fn fd_write(index: u32, length: usize) -> bool {
 }
 
 fn read_path(fs_reply: u32, absolute: &[u8]) -> bool {
+    if is_ext4() {
+        return ext4_read_path(fs_reply, absolute);
+    }
     let fs = match filesystem() {
         Some(fs) => fs,
         None => return false,
@@ -935,6 +1455,9 @@ fn read_path(fs_reply: u32, absolute: &[u8]) -> bool {
 }
 
 fn save_path(absolute: &[u8], length: usize) -> bool {
+    if is_ext4() {
+        return ext4_save_path(absolute, length);
+    }
     if length > SECTOR || !copy_data_from_shared(length) {
         return false;
     }
@@ -964,6 +1487,9 @@ fn save_path(absolute: &[u8], length: usize) -> bool {
 }
 
 fn mkdir_path(absolute: &[u8]) -> bool {
+    if is_ext4() {
+        return ext4_mkdir_path(absolute);
+    }
     let fs = match filesystem() {
         Some(fs) => fs,
         None => return false,
@@ -983,6 +1509,9 @@ fn mkdir_path(absolute: &[u8]) -> bool {
 }
 
 fn chdir_path(absolute: &[u8]) -> bool {
+    if is_ext4() {
+        return ext4_chdir_path(absolute);
+    }
     let relative = match relative_str(absolute) {
         Some(value) => value,
         None => return false,
@@ -995,6 +1524,9 @@ fn chdir_path(absolute: &[u8]) -> bool {
 }
 
 fn remove_path(absolute: &[u8]) -> bool {
+    if is_ext4() {
+        return ext4_remove_path(absolute);
+    }
     let fs = match filesystem() {
         Some(fs) => fs,
         None => return false,

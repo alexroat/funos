@@ -123,7 +123,10 @@ ROOT := $(CURDIR)
 PYTHON ?= python3
 FAT32 := $(PYTHON) tools/fat32.py
 FAT32_SIZE_MB := 64
-FS_VENDOR_SOURCES := $(shell find vendor/fatfs vendor/core_io vendor/byteorder vendor/bitflags vendor/log vendor/cfg-if vendor/rustc_version vendor/semver -type f 2>/dev/null)
+EXT4_MKFS ?= mke2fs
+EXT4_SIZE_MB := 64
+EXT4_MKFS_FLAGS ?= -q -t ext4 -b 4096 -O ^has_journal,^metadata_csum -F -L CAPAX
+FS_VENDOR_SOURCES := $(shell find vendor/fatfs vendor/core_io vendor/byteorder vendor/bitflags vendor/log vendor/cfg-if vendor/rustc_version vendor/semver vendor/ext4_rs vendor/bitflags2 -type f 2>/dev/null)
 RUSTC ?= rustc
 RUSTC_SYSROOT := $(shell $(RUSTC) --print sysroot)
 HOST_TRIPLE := $(shell $(RUSTC) -vV | sed -n 's/^host: //p')
@@ -131,6 +134,7 @@ RUST_LD := $(RUSTC_SYSROOT)/lib/rustlib/$(HOST_TRIPLE)/bin/rust-lld
 CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
+.PHONY: m4b-fs-ext4-smoke m4b-fs-ext4-smoke-arm64 posix-file-ext4-smoke posix-file-ext4-smoke-arm64 posix-dir-ext4-smoke posix-dir-ext4-smoke-arm64
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
         task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke smp-smoke $(SMP_SMOKE_RUN_TARGETS) smp-sched-smoke $(SMP_SCHED_SMOKE_BUILD_TARGETS) $(SMP_SCHED_SMOKE_RUN_TARGETS) smp-tlb-smoke $(SMP_TLB_SMOKE_RUN_TARGETS) smp-ipc-smoke $(SMP_IPC_SMOKE_BUILD_TARGETS) $(SMP_IPC_SMOKE_RUN_TARGETS) smp-user-smoke $(SMP_USER_SMOKE_BUILD_TARGETS) $(SMP_USER_SMOKE_RUN_TARGETS) smp-exec-smoke $(SMP_EXEC_SMOKE_BUILD_TARGETS) $(SMP_EXEC_SMOKE_RUN_TARGETS) smp-irq-tlb-smoke $(SMP_IRQ_TLB_SMOKE_BUILD_TARGETS) $(SMP_IRQ_TLB_SMOKE_RUN_TARGETS) smp-tlb-multi-smoke $(SMP_TLB_MULTI_SMOKE_BUILD_TARGETS) $(SMP_TLB_MULTI_SMOKE_RUN_TARGETS) ap-smoke ap-smoke-x86_64 ap-smoke-x86_32 ap-smoke-arm32 ap-init-smoke ap-smoke-arm64 ap-init-smoke-arm64 m4b-block-smoke m4b-block-smoke-arm64 m4b-fs-smoke m4b-fs-smoke-arm64 m4b-fs-demo posix-hello-build posix-hello-smoke posix-hello-smoke-arm64 posix-file-build posix-file-smoke posix-file-smoke-arm64 posix-stdin-smoke posix-stdin-smoke-arm64 posix-dir-smoke posix-dir-smoke-arm64 posix-shell-smoke posix-shell-smoke-arm64 m4c-net-smoke m4c-net-smoke-arm64 m4c-audio-smoke m4c-audio-smoke-arm64 m4c-audio-demo desktop-smoke desktop-smoke-arm64 desktop-mouse-smoke desktop-mouse-smoke-arm64 desktop-posix-smoke desktop-posix-smoke-arm64 desktop-demo initrd-desktop initrd-desktop-image-arm64 h618-build h618-check h618-firmware h618-sd h618-serial-build h618-serial-check h618-serial-sd init-smoke shell-smoke exec-smoke init-image-arm64 initrd-image-arm64 init-image-x86_64 initrd-image-x86_64 init-smoke-build-x86_64 init-smoke-x86_64 m4a-probe-smoke m4a-probe-smoke-arm64 m4a-probe-smoke-x86_64 m4a-display-smoke m4a-display-smoke-arm64 m4a-display-smoke-x86_64 m4a-input-smoke m4a-input-smoke-arm64 m4a-input-smoke-x86_64 h3-smoke h3-smoke-build m4a-terminal-smoke m4a-terminal-smoke-arm64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-arm64 m4a-terminal-scrollback-smoke-x86_64 exec-smoke-x86_64 shell-smoke-x86_64 run ci size-check metrics clean \
@@ -1199,6 +1203,36 @@ m4b-fs-smoke-arm64: init-smoke-build-arm64
 	@$(FAT32) verify out/arm64/block.img this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt --contains "hello3"
 	@echo "capax-fs: host FAT32 image verify ok"
 
+m4b-fs-ext4-smoke: m4b-fs-ext4-smoke-arm64
+
+m4b-fs-ext4-smoke-arm64: init-smoke-build-arm64
+	@rm -f out/arm64/block-ext4.img out/arm64/fs-terminal-ext4.ppm
+	@$(EXT4_MKFS) $(EXT4_MKFS_FLAGS) $(ROOT)/out/arm64/block-ext4.img $(EXT4_SIZE_MB)M
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block-ext4.img \
+	        --timeout 90 --script tools/fs-terminal-smoke.json \
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: input started" \
+	        --expect "capax-init: terminal started" \
+	        --expect "capax-fs: mounted" \
+	        --expect "capax-fs: ready" \
+	        --expect "capax-terminal: ready" \
+	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-terminal: out saved" \
+	        --expect "capax-terminal: out world" \
+	        --expect "capax-terminal: out hello" \
+	        --qmp-screendump out/arm64/fs-terminal-ext4.ppm \
+	        --expect-screen 640x480 \
+	        --expect-pixel 630,470,000000
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block-ext4.img \
+	        --timeout 90 --script tools/fs-terminal-reboot.json \
+	        --expect "capax-fs: mounted" \
+	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-terminal: out world" \
+	        --expect "capax-terminal: out hello"
+	@echo "capax-fs: ext4 persistence verified through reboot"
+
 m4b-block-smoke: m4b-block-smoke-arm64
 
 m4b-block-smoke-arm64: init-smoke-build-arm64 $(BLOCK_DISK_ARM64)
@@ -1524,6 +1558,18 @@ posix-file-smoke-arm64: init-smoke-build-arm64 $(POSIX_CFILE_ELF)
 	@$(FAT32) verify out/arm64/posix-file.img this-is-a-long-posix-file-name-that-exceeds-fifty-two-bytes.txt --contains "written from C"
 	@echo "capax-cfile: host FAT32 image verify ok"
 
+posix-file-ext4-smoke: posix-file-ext4-smoke-arm64
+
+posix-file-ext4-smoke-arm64: init-smoke-build-arm64 $(POSIX_CFILE_ELF)
+	@rm -f out/arm64/posix-file-ext4.img
+	@$(EXT4_MKFS) $(EXT4_MKFS_FLAGS) $(ROOT)/out/arm64/posix-file-ext4.img $(EXT4_SIZE_MB)M
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-file-ext4.img \
+	        --timeout 60 --script tools/posix-file-smoke.json \
+	        --expect "capax-fs: mounted" --expect "capax-fs: ready" \
+	        --expect "capax-console: ready" --expect "capax-shell: ready" \
+	        --expect "capax-cfile: read: capax-cfile: written from C" --expect "exit 0"
+
 posix-stdin-smoke: posix-stdin-smoke-arm64
 
 posix-stdin-smoke-arm64: init-smoke-build-arm64 $(POSIX_STDIN_ELF)
@@ -1542,6 +1588,18 @@ posix-dir-smoke-arm64: init-smoke-build-arm64 $(POSIX_DIR_ELF)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-dir.img \
 	        --timeout 45 --script tools/posix-dir-smoke.json \
+	        --expect "capax-fs: mounted" --expect "capax-posix: ready" \
+	        --expect "capax-shell: ready" --expect "capax-dir: cwd /this-is-a-long-directory-name-that-exceeds-fifty-two-bytes" \
+	        --expect "capax-dir: ok" --expect "exit 0"
+
+posix-dir-ext4-smoke: posix-dir-ext4-smoke-arm64
+
+posix-dir-ext4-smoke-arm64: init-smoke-build-arm64 $(POSIX_DIR_ELF)
+	@rm -f out/arm64/posix-dir-ext4.img
+	@$(EXT4_MKFS) $(EXT4_MKFS_FLAGS) $(ROOT)/out/arm64/posix-dir-ext4.img $(EXT4_SIZE_MB)M
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-dir-ext4.img \
+	        --timeout 90 --script tools/posix-dir-smoke.json \
 	        --expect "capax-fs: mounted" --expect "capax-posix: ready" \
 	        --expect "capax-shell: ready" --expect "capax-dir: cwd /this-is-a-long-directory-name-that-exceeds-fifty-two-bytes" \
 	        --expect "capax-dir: ok" --expect "exit 0"
@@ -1724,7 +1782,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.80.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-stdin-smoke posix-dir-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-file-ext4-smoke posix-stdin-smoke posix-dir-smoke posix-dir-ext4-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4b-fs-ext4-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
 
 clean:
 	rm -rf target out

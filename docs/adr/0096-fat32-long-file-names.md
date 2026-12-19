@@ -16,7 +16,7 @@ long names through the shell, POSIX service and C libc.
 
 - Build `alloc` from the installed rust-src in `tools/build-sysroot.sh`
   (next to `core`/`compiler_builtins`) and enable `fatfs`'s `alloc` feature.
-- Add a small free-list heap (64 KiB) in the no_std FS service with a
+- Add a small free-list heap (64 KiB at this milestone; 256 KiB after ADR-0098) in the no_std FS service with a
   `#[global_allocator]` and an explicit out-of-memory handler.
 - Use `DirEntry::file_name()` for listing/lookup and allow long components in
   FAT path validation.
@@ -51,7 +51,7 @@ long names through the shell, POSIX service and C libc.
   standard 255-character limit; multi-byte UTF-8 LFN names can exceed it and
   fall back to short aliases).
 - POSIX CWD/getcwd are now 255 bytes (inline data still 52 bytes when short).
-- ext4 is still not implemented. `ext4_rs` requires much newer Rust APIs
+- ext4 was still not implemented at this milestone (later added by ADR-0098). `ext4_rs` requires much newer Rust APIs
   (`error_in_core`, `alloc_c_string`, `array_from_fn`), so integrating it needs
   a toolchain migration; that is separate from this change.
 - The root filesystem service still requires a preformatted FAT32 image
@@ -62,7 +62,7 @@ long names through the shell, POSIX service and C libc.
 - C `posix-file-smoke` and `posix-dir-smoke` pass with names longer than 52
   bytes; host `tools/fat32.py verify` resolves the LFN.
 - Native terminal smoke saves, lists, cats and reboots a 57-byte name.
-- H618 reduced initrd base is 299,840 bytes, below the 512 KiB region
+- H618 reduced initrd base is 341,864 bytes, below the 512 KiB region
   (ADR-0095).
 - Full CI after full LFN/path/CWD chunking: 140.16 s, 150 smoke OK, 0 warnings,
   105 host tests.

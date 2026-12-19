@@ -13,7 +13,7 @@ directions:
   system services below), with the visible experience closer to a small
   Linux/Unix/BSD system;
 - filesystems should use standard formats, not a new proprietary format:
-  FAT32 first and ext4 next, reusing existing implementations/specs where
+  FAT32 and ext4, reusing existing implementations/specs where
   possible.
 
 The previous CAPAXFS/FUNOFS was a deliberately minimal, project-specific
@@ -67,7 +67,7 @@ filesystem. It was useful for bring-up but is not a compatibility target.
 FAT32 is now implemented by ADR-0094: standard 64 MiB FAT32 images,
 `tools/fat32.py`, `fatfs` 0.3.0 no_std, the same FS protocol and the
 16-sector write-through disk cache. CAPAXFS was removed from the FS service.
-ADR-0096 adds LFN names and POSIX paths up to 255 bytes via chunked IPC; ext4 remains a target. The
+ADR-0096 adds LFN names and POSIX paths up to 255 bytes via chunked IPC; ext4 is delivered by ADR-0098. The
 UI/userland POSIX migration is still not complete.
 
 ## Remaining gaps (honest)

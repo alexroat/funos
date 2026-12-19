@@ -1066,16 +1066,16 @@ Observed markers (QEMU/TCG, one vCPU):
 - Performance: 16-sector write-through disk cache reduced POSIX FS smokes from
   >20 s to roughly 4.7 s (`posix-dir`) and 8.1 s (`posix-shell`) on QEMU TCG;
   `m4b-fs-smoke` first boot ~12.4 s, reboot phase ~5.8 s.
-- 64-bit user ELF stacks are 8 pages (32 KiB) below the unchanged guard page.
+- 64-bit user ELF stacks are 32 pages (128 KiB) below the unchanged guard page.
 - H618 serial initrd: 279,872-byte reduced archive, padded to 524,288 bytes
   (`0x80000`); serial checker and boot-script CRCs updated.
 - Full CI: exit 0 in **115.65 s**, **150 smoke OK**, **0 warnings**, **105 host
-  tests**. Limits at this milestone: FAT 8.3 names only (superseded by ADR-0096), no mkfs in the OS, ext4 pending.
+  tests**. Limits at this milestone: FAT 8.3 names only (superseded by ADR-0096), no mkfs in the OS, ext4 delivered separately by ADR-0098.
 - CAPAXFS/FUNOFS were retired; old CAPAXFS disk images are not readable.
 
 ## FAT32 LFN evidence (2026-12-19)
 
-- `alloc` built from rust-src into the custom sysroot; 64 KiB FS heap.
+- `alloc` built from rust-src into the custom sysroot; 256 KiB FS heap.
 - `posix-file-smoke` writes/reads `long-posix-file.txt` (19 chars) through
   POSIX/C; host FAT32 verification resolves the LFN entry and reads the content.
 - `posix-dir-smoke` creates `long-file-name.txt` (18 chars), checks it via
@@ -1084,7 +1084,7 @@ Observed markers (QEMU/TCG, one vCPU):
   inline limits 52/48 bytes; C readdir/open tests use 67/63-byte names and a
   58-byte directory for chdir/getcwd/rmdir. Native terminal test uses a 57-byte
   name and host-verifies it after reboot.
-- H618 serial initrd base 299,840 bytes (<512 KiB).
+- H618 serial initrd base 341,864 bytes (<512 KiB).
 - Targeted regression: `m4b-fs-smoke`, `posix-file-smoke`, `posix-dir-smoke`,
   `posix-shell-smoke` pass.
 - Full CI with LFN/alloc before chunking: exit 0 in **184.12 s**, **150 smoke
@@ -1109,7 +1109,22 @@ Observed markers (QEMU/TCG, one vCPU):
 
 - Clean `make ci` with Rust 1.80.0, `rust-src`, `rustfmt` and `clippy`:
   **330.00 s**, **150 smoke OK**, **0 warnings**, **105 host tests**.
-- H618 reduced serial initrd base: 299,840 bytes; full QEMU initrd: 367,120
+- H618 reduced serial initrd base: 341,864 bytes; full QEMU initrd: 392,384
   bytes (both fit the 512 KiB region).
-- `ext4_rs` 1.3.3 + bitflags 2.13 compiles on the host with Rust 1.80. The
-  FS-service integration is the next measured increment.
+- `ext4_rs` 1.3.3 + bitflags 2.13 compiles on the host with Rust 1.80; the
+  integration is recorded in ADR-0098.
+
+## Standard ext4 backend (2026-12-20)
+
+- Backend: `ext4_rs 1.3.3` with `bitflags 2.13.2`, 4 KiB block adapter and a
+  64-sector write-through cache; 128 KiB 64-bit user stacks and 256 KiB FS heap.
+- Test images: `mke2fs -q -t ext4 -b 4096 -O ^has_journal,^metadata_csum -F -L CAPAX`
+  on 64 MiB images.
+- New smokes: `m4b-fs-ext4-smoke` (native save/list/cat + reboot),
+  `posix-file-ext4-smoke` (63-byte name) and `posix-dir-ext4-smoke` (58-byte
+  directory, readdir/CWD/rmdir). Ext4 native smoke: ~28.7 s first boot and
+  ~6.0 s reboot; POSIX dir ext4: ~11.6 s.
+- H618 reduced serial initrd base: 341,864 bytes; full QEMU initrd: 392,384
+  bytes. Journal replay and metadata checksum maintenance are not implemented.
+- Full CI with ext4 smokes: exit 0 in **385.78 s**, **154 smoke OK**, **0
+  warnings**, **105 host tests**. FAT32 smokes continue to pass.
