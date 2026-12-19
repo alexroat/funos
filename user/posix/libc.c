@@ -45,6 +45,8 @@ struct message {
 #define MSG_POSIX_REGISTER 69
 #define MSG_ARGV_CHUNK 70
 #define MSG_ARGV_END 71
+#define MSG_POSIX_NAME_PART 72
+#define MSG_POSIX_PATH_PART 73
 #define CAP_ARGV 0x8005u
 #define CAP_OUTPUT 0x8001u
 #define CAP_INPUT 0x8002u
@@ -52,7 +54,10 @@ struct message {
 #define CAP_POSIX_REPLY 0x8004u
 static unsigned long posix_reply_handle = CAP_POSIX_REPLY;
 static int posix_registered = 0;
-#define MAX_PATH 48
+#define MAX_PATH 255
+#define MAX_INLINE_PATH 48
+#define MAX_NAME_CHUNK 44
+#define MAX_PATH_CHUNK 36
 #define MAX_WRITE 40
 #define MAX_READ 52
 
@@ -260,6 +265,41 @@ static ssize_t console_read(void *buffer, size_t count) {
     return (ssize_t)received;
 }
 
+static int stage_path(const char *path, size_t length) {
+    if (path == 0 || length == 0 || length > MAX_PATH) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    size_t offset = 0;
+    while (offset < length) {
+        size_t chunk = length - offset;
+        if (chunk > MAX_PATH_CHUNK) {
+            chunk = MAX_PATH_CHUNK;
+        }
+        struct message request;
+        request.tag = MSG_POSIX_PATH_PART;
+        request.len = 3 + (unsigned int)((chunk + 3) / 4);
+        for (unsigned int i = 0; i < 14; i++) {
+            request.words[i] = 0;
+        }
+        request.words[0] = (unsigned int)length;
+        request.words[1] = (unsigned int)offset;
+        request.words[2] = (unsigned int)chunk;
+        for (size_t i = 0; i < chunk; i++) {
+            request.words[3 + i / 4] |=
+                ((unsigned int)(unsigned char)path[offset + i]) << ((i % 4) * 8);
+        }
+        fill_client_ids(&request);
+        if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+            return -1;
+        }
+        offset += chunk;
+    }
+    return 0;
+}
+
 static int send_path_done(unsigned int tag, const char *path) {
     size_t length = string_length(path);
     if (length == 0 || length > MAX_PATH) {
@@ -268,17 +308,23 @@ static int send_path_done(unsigned int tag, const char *path) {
     if (ensure_posix_client() != 0) {
         return -1;
     }
+    int staged = length > MAX_INLINE_PATH;
+    if (staged && stage_path(path, length) != 0) {
+        return -1;
+    }
     struct message request;
     request.tag = tag;
-    request.len = 2 + (unsigned int)((length + 3) / 4);
+    request.len = staged ? 1 : 2 + (unsigned int)((length + 3) / 4);
     for (unsigned int i = 0; i < 14; i++) {
         request.words[i] = 0;
     }
-    request.words[0] = (unsigned int)length;
+    request.words[0] = staged ? 0 : (unsigned int)length;
     request.words[1] = 0;
-    for (size_t i = 0; i < length; i++) {
-        request.words[2 + i / 4] |=
-            ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+    if (!staged) {
+        for (size_t i = 0; i < length; i++) {
+            request.words[2 + i / 4] |=
+                ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+        }
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
@@ -354,17 +400,23 @@ int open(const char *path, int flags) {
     if (ensure_posix_client() != 0) {
         return -1;
     }
+    int staged = length > MAX_INLINE_PATH;
+    if (staged && stage_path(path, length) != 0) {
+        return -1;
+    }
     struct message request;
     request.tag = MSG_POSIX_OPEN;
-    request.len = 2 + (unsigned int)((length + 3) / 4);
+    request.len = staged ? 2 : 2 + (unsigned int)((length + 3) / 4);
     for (unsigned int i = 0; i < 14; i++) {
         request.words[i] = 0;
     }
-    request.words[0] = (unsigned int)length;
+    request.words[0] = staged ? 0 : (unsigned int)length;
     request.words[1] = (unsigned int)flags;
-    for (size_t i = 0; i < length; i++) {
-        request.words[2 + i / 4] |=
-            ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+    if (!staged) {
+        for (size_t i = 0; i < length; i++) {
+            request.words[2 + i / 4] |=
+                ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+        }
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
@@ -763,13 +815,13 @@ long capax_setup_argv(const char *stream, unsigned long length) {
 
 #define MAX_DIRS 2
 #define MAX_DIR_ENTRIES 32
-#define MAX_DIR_NAME 52
+#define MAX_DIR_NAME 255
 
 struct __capax_dir {
     int used;
     int count;
     int index;
-    unsigned char lengths[MAX_DIR_ENTRIES];
+    unsigned short lengths[MAX_DIR_ENTRIES];
     char names[MAX_DIR_ENTRIES][MAX_DIR_NAME];
 };
 
@@ -801,23 +853,32 @@ DIR *opendir(const char *path) {
         directory->used = 0;
         return 0;
     }
+    int staged = length > MAX_INLINE_PATH;
+    if (staged && stage_path(path, length) != 0) {
+        directory->used = 0;
+        return 0;
+    }
     struct message request;
     request.tag = MSG_POSIX_LIST;
-    request.len = 2 + (unsigned int)((length + 3) / 4);
+    request.len = staged ? 2 : 2 + (unsigned int)((length + 3) / 4);
     for (unsigned int i = 0; i < 14; i++) {
         request.words[i] = 0;
     }
-    request.words[0] = (unsigned int)length;
+    request.words[0] = staged ? 0 : (unsigned int)length;
     request.words[1] = 0;
-    for (size_t i = 0; i < length; i++) {
-        request.words[2 + i / 4] |=
-            ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+    if (!staged) {
+        for (size_t i = 0; i < length; i++) {
+            request.words[2 + i / 4] |=
+                ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+        }
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
         directory->used = 0;
         return 0;
     }
+    unsigned char pending[MAX_DIR_NAME + 1];
+    size_t pending_total = 0;
     for (;;) {
         struct message reply;
         if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
@@ -831,12 +892,39 @@ DIR *opendir(const char *path) {
             }
             if (directory->count < MAX_DIR_ENTRIES) {
                 int slot = directory->count;
-                directory->lengths[slot] = (unsigned char)name_length;
+                directory->lengths[slot] = (unsigned short)name_length;
                 for (size_t i = 0; i < name_length; i++) {
                     directory->names[slot][i] =
                         (char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
                 }
                 directory->count++;
+            }
+        } else if (reply.tag == MSG_POSIX_NAME_PART) {
+            size_t total = reply.words[0];
+            size_t offset = reply.words[1];
+            size_t chunk = reply.words[2];
+            if (total == 0 || total > MAX_DIR_NAME || chunk == 0 ||
+                chunk > MAX_NAME_CHUNK || offset + chunk > total) {
+                continue;
+            }
+            if (offset == 0) {
+                pending_total = total;
+            }
+            if (pending_total != total) {
+                continue;
+            }
+            for (size_t i = 0; i < chunk; i++) {
+                pending[offset + i] =
+                    (unsigned char)((reply.words[3 + i / 4] >> ((i % 4) * 8)) & 0xff);
+            }
+            if (offset + chunk == total && directory->count < MAX_DIR_ENTRIES) {
+                int slot = directory->count;
+                directory->lengths[slot] = (unsigned short)total;
+                for (size_t i = 0; i < total; i++) {
+                    directory->names[slot][i] = (char)pending[i];
+                }
+                directory->count++;
+                pending_total = 0;
             }
         } else if (reply.tag == MSG_POSIX_DONE) {
             if (reply.words[0] != 0) {

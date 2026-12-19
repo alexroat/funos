@@ -17,7 +17,7 @@ implemented (ADR-0076 through ADR-0089); a reduced H618 serial initrd is used
 CoW fork, full libc and a POSIX.1 shell are **not** implemented or claimed yet.
 H618 physical validation is deferred until the user tests the prepared images.
 Capax is the current project name; the filesystem service now uses standard
-FAT32 with LFN names up to 52 bytes (ADR-0094/0096) and the H618 serial initrd region is 512 KiB (ADR-0095).
+FAT32 with LFN names and POSIX paths up to 255 bytes via chunked IPC (ADR-0094/0096) and the H618 serial initrd region is 512 KiB (ADR-0095).
 ext4 and a full POSIX-first UI remain open.
 
 As of 2026-12-19. This is the authoritative list of what has been built and
@@ -36,10 +36,10 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   block IPC overhead bounded: `posix-dir` ~4.7 s, `posix-shell` ~8.2 s vs the
   initial >20 s runs; cache writes still reach the block device.
 - ADR-0096 adds FAT32 LFN support: `alloc` in the custom sysroot, a 64 KiB heap
-  in the FS service, `fatfs` LFN enabled, long names up to 52 bytes (protocol
-  limit) for create/open/stat/list/readdir, and LFN parsing in
-  `tools/fat32.py`. The prior 8.3-only limit is resolved; longer LFNs still
-  fall back to short aliases.
+  in the FS service, `fatfs` LFN enabled, chunked names up to 255 bytes and
+  staged POSIX paths up to 255 bytes for create/open/stat/list/readdir, and
+  LFN parsing in `tools/fat32.py`. The prior 8.3/52-byte limits are resolved;
+  POSIX CWD remains 48 bytes at this stage.
 - `require mkfs`: the OS does not format a blank disk at mount; test/demo targets
   create FAT32 volumes with `tools/fat32.py`.
 - 64-bit user ELF stacks are 8 pages (32 KiB) with the same top guard page; the
@@ -56,15 +56,19 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 - `tools/build-sysroot.sh` now builds `alloc` from rust-src for every target;
   `fatfs` runs with LFN/alloc on; the FS service has a 64 KiB free-list heap and
   uses `DirEntry::file_name()`.
-- Limits widened consistently: FS/POSIX names 52 bytes, POSIX/C paths 48 bytes,
-  C/shell directory names 52 bytes. Names longer than 52 bytes still fall back
-  to short aliases (a 255-character LFN needs a chunked/shared-page protocol).
-- `posix-file-smoke` uses `long-posix-file.txt`; `posix-dir-smoke` creates
-  `long-file-name.txt` and verifies `opendir/readdir` sees it. Host FAT32
-  verifier reads LFN directory entries.
-- Evidence: targeted FS/POSIX smokes pass; H618 reduced initrd 283,968 bytes,
-  still below the 512 KiB limit. Full CI: **184.12 s**, **150 smoke OK**, **0
-  warnings**, **105 host tests** (includes all LFN/alloc sysroot rebuilds).
+- Chunked protocol: FS/POSIX names and POSIX paths up to 255 bytes; inline
+  name limit 52 bytes, inline path limit 48 bytes; C/WD buffers widened.
+  `MSG_FS_NAME_PART`, `MSG_POSIX_NAME_PART` and `MSG_POSIX_PATH_PART` are
+  carried in the same 64-byte message without overwriting client IDs.
+- C `posix-file-smoke` uses a 63-byte name; C `posix-dir-smoke` uses a 67-byte
+  name and verifies it through `opendir/readdir`; native terminal smoke uses a
+  57-byte name and host-verifies it after reboot. Host `tools/fat32.py` parses
+  LFN directory entries.
+- POSIX CWD remains 48 bytes and `getcwd` 52 bytes per response; a long
+  directory cannot be `chdir`'d into yet. H618 reduced initrd 292,416 bytes,
+  below the 512 KiB limit.
+- Full CI with full LFN/path chunking: **138.76 s**, **150 smoke OK**, **0
+  warnings**, **105 host tests**.
 
 ## Current state
 
@@ -1458,7 +1462,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.62.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 184.12 s full rebuild with FAT32 LFN/alloc (150 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 138.76 s after full LFN/path chunking (150 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |

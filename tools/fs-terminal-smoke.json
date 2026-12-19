@@ -45,6 +45,22 @@
   },
   {
     "expect": "capax-terminal: out note",
+    "keys": "save this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt hello3\n"
+  },
+  {
+    "expect": "capax-terminal: out saved",
+    "keys": "cat this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt\n"
+  },
+  {
+    "expect": "capax-terminal: out hello3",
+    "keys": "ls\n"
+  },
+  {
+    "expect": "capax-terminal: out this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt",
     "keys": "echo done\n"
+  },
+  {
+    "expect": "capax-terminal: out done",
+    "keys": ""
   }
 ]

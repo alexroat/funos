@@ -56,9 +56,9 @@ See `vendor/README.md` for versions/licenses and all local patches.
 
 ## Limitations (honest)
 
-- ADR-0096 adds FAT32 LFN support through an `alloc` sysroot and a 64 KiB heap.
-  Names up to 52 bytes are addressable; longer standard LFNs still fall back to
-  short aliases. (The original 8.3-only limitation is resolved.)
+- ADR-0096 adds FAT32 LFN support through an `alloc` sysroot, a 64 KiB heap and
+  chunked IPC. Names and POSIX paths up to 255 bytes are addressable; POSIX
+  CWD remains 48 bytes. The original 8.3-only limitation is resolved.
 - The OS does not run `mkfs` at mount. A disk must be prepared by
   `tools/fat32.py` (or another FAT32 formatter) before boot.
 - ext4 is not implemented. It is the next filesystem decision.

@@ -209,6 +209,7 @@ fn fs_list_path(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8]) -> boo
     if !fs_path_message(fs_request, rt::MSG_FS_LIST_PATH, shared, path, 0) {
         return false;
     }
+    let mut long_name = [0u8; 255];
     loop {
         match recv_fs(fs_reply) {
             Some(reply) if reply.tag == rt::MSG_FS_NAME => {
@@ -216,6 +217,25 @@ fn fs_list_path(fs_request: u32, fs_reply: u32, shared: u64, path: &[u8]) -> boo
                 let length = get_name(&reply, &mut name);
                 if length > 0 {
                     send_output(&name[..length]);
+                    send_output(b"\n");
+                }
+            }
+            Some(reply) if reply.tag == rt::MSG_FS_NAME_PART => {
+                let total = reply.words[0] as usize;
+                let offset = reply.words[1] as usize;
+                let chunk = reply.words[2] as usize;
+                if total == 0 || total > long_name.len() || chunk == 0 || chunk > 44 ||
+                    offset + chunk > total {
+                    continue;
+                }
+                let mut index = 0usize;
+                while index < chunk {
+                    long_name[offset + index] =
+                        ((reply.words[3 + index / 4] >> ((index % 4) * 8)) & 0xff) as u8;
+                    index += 1;
+                }
+                if offset + chunk == total {
+                    send_output(&long_name[..total]);
                     send_output(b"\n");
                 }
             }

@@ -23,7 +23,11 @@ static FAILED: &[u8] = b"capax-posix: failed\n";
 const FS_PATH_OFFSET: usize = 2048;
 const MAX_APP_FDS: usize = 16;
 const FIRST_APP_FD: u32 = 3;
-const MAX_APP_PATH: usize = 48;
+const MAX_APP_PATH: usize = 255;
+const MAX_INLINE_PATH: usize = 48;
+const MAX_INLINE_NAME: usize = 52;
+const MAX_LONG_NAME: usize = 255;
+const NAME_CHUNK: usize = 44;
 const MAX_APP_WRITE: usize = 40;
 const MAX_APP_READ: usize = 52;
 const MAX_CWD: usize = 48;
@@ -44,6 +48,9 @@ struct Client {
     fds: [AppFd; MAX_APP_FDS],
     cwd: [u8; MAX_CWD],
     cwd_len: usize,
+    staged_path: [u8; MAX_APP_PATH],
+    staged_len: usize,
+    staged_total: usize,
     reply: u32,
 }
 
@@ -58,6 +65,9 @@ const EMPTY_CLIENT: Client = Client {
     fds: [EMPTY_FD; MAX_APP_FDS],
     cwd: [0; MAX_CWD],
     cwd_len: 1,
+    staged_path: [0; MAX_APP_PATH],
+    staged_len: 0,
+    staged_total: 0,
     reply: 0,
 };
 
@@ -70,6 +80,9 @@ static mut FS_REFS: [u8; MAX_FS_FDS] = [0; MAX_FS_FDS];
 static mut SHARED_VA: u64 = 0;
 static mut CWD: [u8; MAX_CWD] = [0; MAX_CWD];
 static mut CWD_LEN: usize = 1;
+static mut STAGED_PATH: [u8; MAX_APP_PATH] = [0; MAX_APP_PATH];
+static mut STAGED_LEN: usize = 0;
+static mut STAGED_TOTAL: usize = 0;
 
 fn fail() -> ! {
     let _ = rt::write(FAILED);
@@ -120,15 +133,37 @@ fn send_data(reply: u32, buffer: &[u8]) {
 }
 
 fn send_name(reply_endpoint: u32, name: &[u8]) {
-    let mut message = rt::Message::new(rt::MSG_POSIX_NAME);
-    message.words[0] = name.len() as u32;
-    let mut index = 0usize;
-    while index < name.len() && index < 52 {
-        message.words[1 + index / 4] |= (name[index] as u32) << ((index % 4) * 8);
-        index += 1;
+    if name.len() <= MAX_INLINE_NAME {
+        let mut message = rt::Message::new(rt::MSG_POSIX_NAME);
+        message.words[0] = name.len() as u32;
+        let mut index = 0usize;
+        while index < name.len() {
+            message.words[1 + index / 4] |= (name[index] as u32) << ((index % 4) * 8);
+            index += 1;
+        }
+        message.len = 1 + ((name.len() as u32 + 3) / 4);
+        send(reply_endpoint, &message);
+        return;
     }
-    message.len = 1 + ((name.len() as u32 + 3) / 4);
-    send(reply_endpoint, &message);
+    let mut offset = 0usize;
+    while offset < name.len() {
+        let mut chunk = name.len() - offset;
+        if chunk > NAME_CHUNK {
+            chunk = NAME_CHUNK;
+        }
+        let mut message = rt::Message::new(rt::MSG_POSIX_NAME_PART);
+        message.words[0] = name.len() as u32;
+        message.words[1] = offset as u32;
+        message.words[2] = chunk as u32;
+        let mut index = 0usize;
+        while index < chunk {
+            message.words[3 + index / 4] |= (name[offset + index] as u32) << ((index % 4) * 8);
+            index += 1;
+        }
+        message.len = 3 + ((chunk as u32 + 3) / 4);
+        send(reply_endpoint, &message);
+        offset += chunk;
+    }
 }
 
 fn message_bytes(message: &rt::Message, word_offset: usize, length: usize, out: &mut [u8]) -> bool {
@@ -475,6 +510,13 @@ fn load_client(index: usize) {
             cwd_index += 1;
         }
         CWD_LEN = CLIENTS[index].cwd_len;
+        STAGED_LEN = CLIENTS[index].staged_len;
+        STAGED_TOTAL = CLIENTS[index].staged_total;
+        let mut staged_index = 0usize;
+        while staged_index < MAX_APP_PATH {
+            STAGED_PATH[staged_index] = CLIENTS[index].staged_path[staged_index];
+            staged_index += 1;
+        }
     }
 }
 
@@ -491,6 +533,13 @@ fn save_client(index: usize) {
             cwd_index += 1;
         }
         CLIENTS[index].cwd_len = CWD_LEN;
+        CLIENTS[index].staged_len = STAGED_LEN;
+        CLIENTS[index].staged_total = STAGED_TOTAL;
+        let mut staged_index = 0usize;
+        while staged_index < MAX_APP_PATH {
+            CLIENTS[index].staged_path[staged_index] = STAGED_PATH[staged_index];
+            staged_index += 1;
+        }
     }
 }
 
@@ -558,17 +607,15 @@ fn cleanup_client(pid: u32) {
 }
 
 fn handle_open(reply_endpoint: u32, message: &rt::Message) {
-    let length = message.words[0] as usize;
     let flags = message.words[1];
-    if length == 0 || length > MAX_APP_PATH {
-        send_fd(reply_endpoint, None);
-        return;
-    }
-    let mut path = [0u8; MAX_APP_PATH];
-    if !message_bytes(message, 2, length, &mut path) {
-        send_fd(reply_endpoint, None);
-        return;
-    }
+    let mut path = [0u8; 256];
+    let length = match take_path(message, &mut path) {
+        Some(length) => length,
+        None => {
+            send_fd(reply_endpoint, None);
+            return;
+        }
+    };
     let mut absolute = [0u8; 256];
     let absolute_length = match app_absolute(&path[..length], &mut absolute) {
         Some(value) => value,
@@ -650,19 +697,40 @@ fn handle_write(reply_endpoint: u32, message: &rt::Message) {
     );
 }
 
+fn take_path(message: &rt::Message, out: &mut [u8; 256]) -> Option<usize> {
+    let length = message.words[0] as usize;
+    if length == 0 {
+        let staged = unsafe { STAGED_LEN };
+        if staged == 0 || staged > MAX_APP_PATH {
+            return None;
+        }
+        let mut index = 0usize;
+        while index < staged {
+            out[index] = unsafe { STAGED_PATH[index] };
+            index += 1;
+        }
+        unsafe {
+            STAGED_LEN = 0;
+            STAGED_TOTAL = 0;
+        }
+        return Some(staged);
+    }
+    if length > MAX_INLINE_PATH || length > out.len() {
+        return None;
+    }
+    if !message_bytes(message, 2, length, out) {
+        return None;
+    }
+    Some(length)
+}
+
 fn path_message(
     reply_endpoint: u32,
     message: &rt::Message,
-    maximum: usize,
+    _maximum: usize,
 ) -> Option<([u8; 256], usize)> {
-    let length = message.words[0] as usize;
-    if length == 0 || length > maximum {
-        return None;
-    }
-    let mut path = [0u8; MAX_APP_PATH];
-    if !message_bytes(message, 2, length, &mut path) {
-        return None;
-    }
+    let mut path = [0u8; 256];
+    let length = take_path(message, &mut path)?;
     let mut absolute = [0u8; 256];
     let absolute_length = app_absolute(&path[..length], &mut absolute)?;
     let _ = reply_endpoint;
@@ -688,6 +756,7 @@ fn handle_list(reply_endpoint: u32, message: &rt::Message) {
         send_done(reply_endpoint, 1);
         return;
     }
+    let mut part_name = [0u8; MAX_LONG_NAME];
     loop {
         let reply = match rt::endpoint_recv_blocking(rt::BOOTSTRAP_CAP1) {
             Ok(reply) => reply,
@@ -698,14 +767,32 @@ fn handle_list(reply_endpoint: u32, message: &rt::Message) {
         };
         if reply.tag == rt::MSG_FS_NAME {
             let name_length = reply.words[0] as usize;
-            if name_length > 52 {
+            if name_length > MAX_INLINE_NAME {
                 continue;
             }
-            let mut name = [0u8; 52];
+            let mut name = [0u8; MAX_INLINE_NAME];
             if !message_bytes(&reply, 1, name_length, &mut name) {
                 continue;
             }
             send_name(reply_endpoint, &name[..name_length]);
+        } else if reply.tag == rt::MSG_FS_NAME_PART {
+            let total = reply.words[0] as usize;
+            let offset = reply.words[1] as usize;
+            let chunk = reply.words[2] as usize;
+            if total == 0
+                || total > MAX_LONG_NAME
+                || chunk == 0
+                || chunk > NAME_CHUNK
+                || offset + chunk > total
+            {
+                continue;
+            }
+            if !message_bytes(&reply, 3, chunk, &mut part_name[offset..offset + chunk]) {
+                continue;
+            }
+            if offset + chunk == total {
+                send_name(reply_endpoint, &part_name[..total]);
+            }
         } else if reply.tag == rt::MSG_FS_DONE {
             send_done(reply_endpoint, reply.words[0]);
             return;
@@ -867,6 +954,37 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
             reply_endpoint
         }
     };
+    if message.tag == rt::MSG_POSIX_PATH_PART {
+        let total = message.words[0] as usize;
+        let offset = message.words[1] as usize;
+        let chunk = message.words[2] as usize;
+        if total > 0 && total <= MAX_APP_PATH && chunk > 0 && chunk <= 36 && offset + chunk <= total
+        {
+            if offset == 0 {
+                unsafe {
+                    STAGED_LEN = 0;
+                    STAGED_TOTAL = total;
+                }
+            }
+            let mut bytes = [0u8; 36];
+            if unsafe { STAGED_TOTAL } == total
+                && message_bytes(&message, 3, chunk, &mut bytes[..chunk])
+            {
+                let mut byte_index = 0usize;
+                while byte_index < chunk {
+                    unsafe {
+                        STAGED_PATH[offset + byte_index] = bytes[byte_index];
+                    }
+                    byte_index += 1;
+                }
+                unsafe {
+                    STAGED_LEN = offset + chunk;
+                }
+            }
+        }
+        save_client(index);
+        return;
+    }
     match message.tag {
         rt::MSG_POSIX_OPEN => handle_open(reply, message),
         rt::MSG_POSIX_READ => handle_read(reply, message),

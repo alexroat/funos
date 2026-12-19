@@ -4,7 +4,7 @@
 No custom filesystem: the generated image has a normal FAT32 BPB, FSInfo,
 backup boot sector, two FATs and a root directory cluster. It is readable by
 Linux/BSD/Windows. The host reader understands LFN directory entries; the
-current kernel service supports LFN names up to the 52-byte protocol limit.
+current kernel service supports LFN names up to 255 bytes.
 
 Usage:
   tools/fat32.py format --output out/arm64/disk.img --size-mb 64

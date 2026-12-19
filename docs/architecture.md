@@ -658,4 +658,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0093: Capax rename; standard FAT32/ext4 filesystem and POSIX-first UI direction.
 - ADR-0094: FAT32 filesystem backend (standard images, fatfs, disk cache, 8-page user stack); ADR-0096 adds LFN/alloc.
 - ADR-0095: H618 serial initrd region grows to 512 KiB for the FAT32-sized userland.
-- ADR-0096: FAT32 long file names via alloc/heap and 52-byte inline name limit.
+- ADR-0096: FAT32 LFN and POSIX paths up to 255 bytes via chunked IPC.

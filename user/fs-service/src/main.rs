@@ -138,9 +138,11 @@ static FAILED: &[u8] = b"capax-fs: failed\n";
 
 const SECTOR: usize = 512;
 const MAX_PATH: usize = 255;
-const MAX_NAME: usize = 52;
+const MAX_NAME: usize = 255;
+const MAX_INLINE_NAME: usize = 52;
+const MAX_NAME_CHUNK: usize = 44;
 const MAX_FDS: usize = 32;
-const MAX_FD_PATH: usize = 128;
+const MAX_FD_PATH: usize = 255;
 const O_RDONLY: u32 = 0;
 const O_WRONLY: u32 = 1;
 const O_ACCMODE: u32 = 3;
@@ -577,7 +579,7 @@ fn lower(byte: u8) -> u8 {
 fn encode_name(message: &mut rt::Message, name: &[u8]) {
     message.words[0] = name.len() as u32;
     let mut index = 0usize;
-    while index < name.len() && index < MAX_NAME {
+    while index < name.len() && index < MAX_INLINE_NAME {
         message.words[1 + index / 4] |= (name[index] as u32) << ((index % 4) * 8);
         index += 1;
     }
@@ -623,10 +625,32 @@ fn send_stat(fs_reply: u32, status: u32, mode: u32, size: u32) {
 }
 
 fn send_name(fs_reply: u32, name: &[u8]) {
-    let mut message = rt::Message::new(rt::MSG_FS_NAME);
-    encode_name(&mut message, name);
-    message.len = 1 + ((name.len() as u32 + 3) / 4);
-    let _ = rt::endpoint_send_blocking(fs_reply, &message);
+    if name.len() <= MAX_INLINE_NAME {
+        let mut message = rt::Message::new(rt::MSG_FS_NAME);
+        encode_name(&mut message, name);
+        message.len = 1 + ((name.len() as u32 + 3) / 4);
+        let _ = rt::endpoint_send_blocking(fs_reply, &message);
+        return;
+    }
+    let mut offset = 0usize;
+    while offset < name.len() {
+        let mut chunk = name.len() - offset;
+        if chunk > MAX_NAME_CHUNK {
+            chunk = MAX_NAME_CHUNK;
+        }
+        let mut message = rt::Message::new(rt::MSG_FS_NAME_PART);
+        message.words[0] = name.len() as u32;
+        message.words[1] = offset as u32;
+        message.words[2] = chunk as u32;
+        let mut index = 0usize;
+        while index < chunk {
+            message.words[3 + index / 4] |= (name[offset + index] as u32) << ((index % 4) * 8);
+            index += 1;
+        }
+        message.len = 3 + ((chunk as u32 + 3) / 4);
+        let _ = rt::endpoint_send_blocking(fs_reply, &message);
+        offset += chunk;
+    }
 }
 
 fn copy_data_from_shared(length: usize) -> bool {

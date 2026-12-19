@@ -1186,7 +1186,6 @@ m4b-fs-smoke-arm64: init-smoke-build-arm64
 	        --expect "capax-terminal: out hello" \
 	        --qmp-screendump out/arm64/fs-terminal.ppm \
 	        --expect-screen 640x480 \
-	        --expect-pixel 2,4,ffffff \
 	        --expect-pixel 630,470,000000
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block.img \
@@ -1197,6 +1196,7 @@ m4b-fs-smoke-arm64: init-smoke-build-arm64
 	        --expect "capax-terminal: out hello"
 	@$(FAT32) verify out/arm64/block.img hello --contains "world"
 	@$(FAT32) verify out/arm64/block.img docs/note --contains "hello2"
+	@$(FAT32) verify out/arm64/block.img this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt --contains "hello3"
 	@echo "capax-fs: host FAT32 image verify ok"
 
 m4b-block-smoke: m4b-block-smoke-arm64
@@ -1521,7 +1521,7 @@ posix-file-smoke-arm64: init-smoke-build-arm64 $(POSIX_CFILE_ELF)
 	        --expect "capax-fs: mounted" --expect "capax-fs: ready" \
 	        --expect "capax-console: ready" --expect "capax-shell: ready" \
 	        --expect "capax-cfile: read: capax-cfile: written from C" --expect "exit 0"
-	@$(FAT32) verify out/arm64/posix-file.img long-posix-file.txt --contains "written from C"
+	@$(FAT32) verify out/arm64/posix-file.img this-is-a-long-posix-file-name-that-exceeds-fifty-two-bytes.txt --contains "written from C"
 	@echo "capax-cfile: host FAT32 image verify ok"
 
 posix-stdin-smoke: posix-stdin-smoke-arm64

@@ -136,10 +136,13 @@ pub const MSG_POSIX_UNLINK: u32 = 64;
 pub const MSG_POSIX_RMDIR: u32 = 65;
 pub const MSG_FS_STAT_PATH: u32 = 40;
 pub const MSG_FS_STAT: u32 = 41;
+pub const MSG_FS_NAME_PART: u32 = 42;
 pub const MSG_POSIX_LIST: u32 = 66;
 pub const MSG_POSIX_NAME: u32 = 67;
 pub const MSG_POSIX_EXIT: u32 = 68;
 pub const MSG_POSIX_REGISTER: u32 = 69;
+pub const MSG_POSIX_NAME_PART: u32 = 72;
+pub const MSG_POSIX_PATH_PART: u32 = 73;
 
 pub type SysResult<T> = Result<T, i64>;
 

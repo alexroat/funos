@@ -37,7 +37,7 @@ int main(void) {
     write(1, cwd, cwd_length);
     write(1, "\n", 1);
 
-    int fd = open("long-file-name.txt", O_WRONLY | O_CREAT | O_TRUNC);
+    int fd = open("this-is-a-long-directory-file-name-that-exceeds-fifty-two-bytes.txt", O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) {
         write(2, file_error, sizeof(file_error) - 1);
         return 4;
@@ -49,7 +49,7 @@ int main(void) {
     if (directory != 0) {
         struct dirent *entry;
         while ((entry = readdir(directory)) != 0) {
-            if (strcmp(entry->d_name, "long-file-name.txt") == 0) {
+            if (strcmp(entry->d_name, "this-is-a-long-directory-file-name-that-exceeds-fifty-two-bytes.txt") == 0) {
                 listed = 1;
             }
         }
@@ -59,7 +59,7 @@ int main(void) {
         write(2, list_error, sizeof(list_error) - 1);
         return 5;
     }
-    if (unlink("long-file-name.txt") != 0) {
+    if (unlink("this-is-a-long-directory-file-name-that-exceeds-fifty-two-bytes.txt") != 0) {
         write(2, unlink_error, sizeof(unlink_error) - 1);
         return 5;
     }
