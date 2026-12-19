@@ -1,8 +1,7 @@
-# The local build environment has Rust 1.62.0 as the installed "stable"
-# toolchain. capax pins and validates that exact compiler version in
-# tools/check-toolchain.sh; the stable channel name is used here so rustup does
-# not attempt a network toolchain install. See docs/adr/0003-rust-toolchain.md.
+# capax pins Rust 1.80.0 (ADR-0097) so ext4_rs can be used. The exact compiler
+# version is validated by tools/check-toolchain.sh. rustup installs/selects the
+# toolchain named here; no network is needed during the build itself.
 [toolchain]
-channel = "stable"
+channel = "1.80.0"
 components = ["rust-src", "rustfmt", "clippy"]
 profile = "minimal"

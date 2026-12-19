@@ -49,8 +49,8 @@ Acceptance:
   panic-handler smoke tests, and the kernel size check.
 - Toolchain and vendored-crate provenance are documented.
 
-Known constraint: the available Rust is 1.62.0 with `rust-src` and no prebuilt
-bare-metal targets. The plan uses that environment without upgrading it.
+The project now uses Rust 1.80.0 with `rust-src` and no prebuilt bare-metal
+targets (ADR-0097), which unblocks `ext4_rs`.
 `tools/build-sysroot.sh` compiles `core` from rust-src and the small vendored
 `compiler_builtins` crate per target; normal Cargo builds use that sysroot
 offline with `--sysroot`. `RUSTC_BOOTSTRAP=1` enables the custom-target and

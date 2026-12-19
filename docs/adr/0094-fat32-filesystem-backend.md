@@ -9,7 +9,8 @@
 ADR-0093 retired CAPAXFS/FUNOFS as a future target and set FAT32 as the first
 standard filesystem. The service must keep the existing Capax FS protocol used
 by the native shell, POSIX VFS and C library, while replacing the proprietary
-on-disk format. The toolchain remains Rust 1.62.0 and the target set remains
+on-disk format. The toolchain was Rust 1.62.0 when this ADR was written; ADR-0097 now pins
+Rust 1.80.0. The target set remains
 x86_32, x86_64, arm32 and arm64; the arm64 QEMU target is the current board
 validation target.
 

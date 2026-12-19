@@ -12,7 +12,7 @@ only entry/context-switch/boot primitives use assembly where unavoidable.
 | Component | Version | Source | License | Use |
 | --- | --- | --- | --- | --- |
 | `compiler_builtins` | 0.1.71 | crates.io / https://github.com/rust-lang/compiler-builtins | MIT OR Apache-2.0 (declared in upstream `Cargo.toml`) | `vendor/compiler_builtins`: compiler intrinsics and memory primitives for the no_std kernels. Compiled directly with rustc; its Cargo build script is not executed. Full crate source (src, libm, build.rs, Cargo metadata, README) is kept; examples/tests are omitted. |
-| Rust `core` | 1.62.0 | installed `rust-src` component | MIT OR Apache-2.0 | Compiled from the local toolchain into a per-target sysroot at build time. Not copied into this repository. |
+| Rust `core` | 1.80.0 | installed `rust-src` component | MIT OR Apache-2.0 | Compiled from the local toolchain into a per-target sysroot at build time. Not copied into this repository. |
 
 The `compiler_builtins` crate source was copied from the package cached by
 Cargo for version 0.1.71; package SHA-256 and details are in
@@ -88,7 +88,7 @@ derived font recorded above.
 ## x86_64 port references
 
 The x86_64 user target and runtime syscall entry are project code written from
-the System V AMD64 ABI and the installed Rust 1.62 toolchain. The PCI scan and
+the System V AMD64 ABI and the installed Rust 1.80 toolchain. The PCI scan and
 virtio-pci transport are implemented from the PCI Local Bus specification
 (mechanism #1 configuration space) and the OASIS VirtIO 1.1/1.2 PCI transport
 (common/ISR/device/notify capabilities and queue programming). QEMU 9.2.1
@@ -179,7 +179,7 @@ existing U-Boot/SPL/ATF chain.
 U-Boot (commit `2b2a68f`, U-Boot 2027.01-rc4) and ARM Trusted Firmware
 (commit `87cc230`, v2.16.0) are **not vendored**. The optional
 `tools/h618/build_firmware.sh` downloads them on demand from their upstream
-repositories, builds them with host clang/LLVM and the installed Rust 1.62
+repositories, builds them with host clang/LLVM and the installed Rust 1.80
 `rust-lld`, applies the documented local compatibility patches, and writes only
 the resulting binaries to `out/h618/firmware`. The `boot.scr` image is generated
 by U-Boot's `mkimage` from the project's `boot.cmd`. Their upstream licenses
@@ -198,7 +198,7 @@ for QEMU) and serial DTBs; no third-party code is added.
 
 ## Build-time tools (not vendored)
 
-- **rustc/cargo 1.62.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:
+- **rustc/cargo 1.80.0**, **rust-src**, **rust-lld**, **rustfmt**, **clippy**:
   installed local Rust toolchain.
 - **QEMU 9.2.1**: external emulator used by the test harness; not linked into
   capax.

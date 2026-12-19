@@ -2,7 +2,7 @@
 # Validate the pinned constraints of the local capax build environment.
 set -eu
 
-expected_version="1.62.0"
+expected_version="1.80.0"
 version="$(rustc --version)"
 case "$version" in
     "rustc $expected_version "*) ;;

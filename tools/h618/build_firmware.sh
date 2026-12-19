@@ -47,7 +47,7 @@ RUSTC=${RUSTC:-rustc}
 HOST_TRIPLE=$("$RUSTC" -vV | sed -n 's/^host: //p')
 RUST_LLD=$("$RUSTC" --print sysroot)/lib/rustlib/$HOST_TRIPLE/bin/rust-lld
 if [ ! -x "$RUST_LLD" ]; then
-    echo "rust-lld not found for Rust 1.62 host; needed because the installed clang has no ld.lld" >&2
+    echo "rust-lld not found for the Rust 1.80 host; needed because the installed clang has no ld.lld" >&2
     exit 1
 fi
 OPENSSL_PREFIX=${OPENSSL_PREFIX:-}
@@ -85,7 +85,7 @@ WRAP
 chmod +x "$WORK/toolchain/aarch64-linux-gnu-gcc"
 ln -sf aarch64-linux-gnu-gcc "$WORK/toolchain/aarch64-linux-gnu-cc"
 
-# The installed Rust 1.62 rust-lld is LLVM 14. ATF builds with LTO disabled and
+# The installed Rust 1.80 rust-lld is LLVM 18. ATF builds with LTO disabled and
 # objects without opaque-pointer IR; a tiny wrapper drops an lld option newer
 # than LLVM 14. A modern ld.lld can be substituted if available.
 cat > "$WORK/toolchain/ld.lld" <<WRAP
@@ -191,6 +191,6 @@ cp "$ROOT/tools/h618/boot.cmd" "$OUT/boot.cmd"
     echo "U-Boot commit: $UBOOT_COMMIT (U-Boot 2027.01-rc4)"
     echo "ATF commit: $ATF_COMMIT (v2.16.0)"
     echo "Board: Orange Pi Zero 3 / Allwinner H618"
-    echo "Note: builds with host clang/lld; ATF LTO disabled for Rust 1.62 lld; not physically validated"
+    echo "Note: builds with host clang/lld; ATF LTO disabled for Rust 1.80 lld; not physically validated"
 } > "$OUT/manifest.txt"
 echo "capax-h618-firmware: built $OUT/u-boot-sunxi-with-spl.bin ($(wc -c < "$OUT/u-boot-sunxi-with-spl.bin") bytes)"

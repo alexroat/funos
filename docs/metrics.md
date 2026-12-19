@@ -1084,7 +1084,7 @@ Observed markers (QEMU/TCG, one vCPU):
   inline limits 52/48 bytes; C readdir/open tests use 67/63-byte names and a
   58-byte directory for chdir/getcwd/rmdir. Native terminal test uses a 57-byte
   name and host-verifies it after reboot.
-- H618 serial initrd base 295,744 bytes (<512 KiB).
+- H618 serial initrd base 299,840 bytes (<512 KiB).
 - Targeted regression: `m4b-fs-smoke`, `posix-file-smoke`, `posix-dir-smoke`,
   `posix-shell-smoke` pass.
 - Full CI with LFN/alloc before chunking: exit 0 in **184.12 s**, **150 smoke
@@ -1104,3 +1104,12 @@ Observed markers (QEMU/TCG, one vCPU):
 - Boot-to-native-shell and boot-to-POSIX-ready times per target.
 - Regression threshold handling (>10% requiring explanation/ADR) once the
   measurement harness is stable.
+
+## Rust 1.80.0 toolchain migration (2026-12-20)
+
+- Clean `make ci` with Rust 1.80.0, `rust-src`, `rustfmt` and `clippy`:
+  **330.00 s**, **150 smoke OK**, **0 warnings**, **105 host tests**.
+- H618 reduced serial initrd base: 299,840 bytes; full QEMU initrd: 367,120
+  bytes (both fit the 512 KiB region).
+- `ext4_rs` 1.3.3 + bitflags 2.13 compiles on the host with Rust 1.80. The
+  FS-service integration is the next measured increment.

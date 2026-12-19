@@ -37,7 +37,7 @@ serial boot and the bootargs must match the padded file size.
 
 ## Evidence
 
-- Reduced archive: 279,872 bytes at the time of this ADR (295,744 bytes after full LFN/path chunking), 19 entries; padded serial initrd: 524,288 bytes.
+- Reduced archive: 279,872 bytes at the time of this ADR (299,840 bytes after full LFN/path chunking), 19 entries; padded serial initrd: 524,288 bytes.
 - `make h618-serial-check` passes (ELF/raw entry, 512 KiB CAPXIRD1 archive,
   1g/2g/4g DTBs with the new bootargs, serial boot script/scr).
 - Boot script data/header CRCs verified after the comment update.

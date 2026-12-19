@@ -3,7 +3,7 @@
 #
 # Usage: capax-cc [-o output.elf] source.c [source.c ...]
 # Installed clang/LLVM is used only as a cross-compiler front end; linking uses
-# the Rust 1.62 rust-lld and the capax user linker script. No POSIX/Linux
+# the Rust 1.80 rust-lld and the capax user linker script. No POSIX/Linux
 # runtime or Linux syscall ABI is involved.
 set -eu
 

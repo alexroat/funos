@@ -40,7 +40,7 @@ fi
 
 # Match the kernel's release profile: speed-over-size optimisation, aborting
 # panics, LTO-ready bitcode, one codegen unit, no symbols/debug info.
-common="--crate-type lib -C opt-level=s -C panic=abort -C linker-plugin-lto"
+common="--crate-type lib -A warnings -C opt-level=s -C panic=abort -C linker-plugin-lto"
 common="$common -C codegen-units=1 -C strip=symbols -Z force-unstable-if-unmarked"
 
 rm -rf "$out"

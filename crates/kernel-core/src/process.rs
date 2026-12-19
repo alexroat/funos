@@ -148,6 +148,12 @@ impl<const P: usize, const C: usize> Default for ProcessTable<P, C> {
     }
 }
 
+impl<const C: usize> Default for Process<C> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::ProcessTable;

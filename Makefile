@@ -1723,7 +1723,7 @@ metrics: build
 	done
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
-# Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.62.0.
+# Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.80.0.
 ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-stdin-smoke posix-dir-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
 
 clean:

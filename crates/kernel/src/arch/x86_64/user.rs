@@ -9,6 +9,7 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+#[allow(unused_imports)]
 use capax_abi::{
     SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE,
     USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_PAGES_64, USER_STACK_TOP_64,
@@ -78,10 +79,12 @@ impl IdtEntry {
 
 #[derive(Clone, Copy)]
 #[repr(align(16))]
+#[allow(dead_code)]
 struct Stack([u8; STACK_SIZE]);
 
 #[derive(Clone, Copy)]
 #[repr(align(16))]
+#[allow(dead_code)]
 struct Tss([u8; TSS_SIZE]);
 
 static mut GDT: [u64; GDT_ENTRIES] = [0; GDT_ENTRIES];

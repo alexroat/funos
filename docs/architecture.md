@@ -506,16 +506,15 @@ LTO, `panic=abort`, stripped output, and no debug info. Kernel and server code i
 `no_std`; allocation is restricted to where it is justified and never used in
 kernel hot paths.
 
-The current local toolchain constraint is important: the available compiler is
-Rust 1.62.0 with `rust-src` but without prebuilt bare-metal targets. No newer
-toolchain is required or installed. `tools/build-sysroot.sh` compiles `core`
+The current toolchain is Rust 1.80.0 with `rust-src` (ADR-0097) and no prebuilt
+bare-metal target runtimes. `tools/build-sysroot.sh` compiles `core`
 from the installed `rust-src` (core and alloc) and `compiler_builtins` from the small vendored
 crate with the pinned compiler, producing per-target sysroots under `target/`
 that are ignored by git. Normal builds invoke Cargo with those sysroots and
 injected linker flags; `-Z build-std` is not used at build time and no network
 is needed. The target-specific details and the exact unstable features used are
-in ADR-0003. `rust-toolchain.toml` selects the local stable channel and
-`tools/check-toolchain.sh` enforces rustc 1.62.0 plus rust-src.
+in ADR-0003. `rust-toolchain.toml` selects the pinned 1.80.0 channel and
+`tools/check-toolchain.sh` enforces rustc 1.80.0 plus rust-src.
 
 Every milestone must compile and boot all four targets. Headless QEMU smoke
 tests assert expected serial output and fail with a non-zero exit on timeout or
@@ -659,3 +658,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0094: FAT32 filesystem backend (standard images, fatfs, disk cache, 8-page user stack); ADR-0096 adds LFN/alloc.
 - ADR-0095: H618 serial initrd region grows to 512 KiB for the FAT32-sized userland.
 - ADR-0096: FAT32 LFN and POSIX paths up to 255 bytes via chunked IPC.
+- ADR-0097: Rust 1.80.0 toolchain for the ext4 prerequisite.

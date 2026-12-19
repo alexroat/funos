@@ -62,7 +62,7 @@ long names through the shell, POSIX service and C libc.
 - C `posix-file-smoke` and `posix-dir-smoke` pass with names longer than 52
   bytes; host `tools/fat32.py verify` resolves the LFN.
 - Native terminal smoke saves, lists, cats and reboots a 57-byte name.
-- H618 reduced initrd base is 295,744 bytes, below the 512 KiB region
+- H618 reduced initrd base is 299,840 bytes, below the 512 KiB region
   (ADR-0095).
 - Full CI after full LFN/path/CWD chunking: 140.16 s, 150 smoke OK, 0 warnings,
   105 host tests.

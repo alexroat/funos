@@ -24,27 +24,27 @@ SECTIONS {
     .text : ALIGN(4096) {
         __text_start = .;
         KEEP(*(.text.boot))
-        *(.text .text.*)
+        *(.text .text.* .ltext .ltext.*)
     } :text
     __text_end = .;
 
     .rodata : ALIGN(4096) {
         __rodata_start = .;
-        *(.rodata .rodata.*)
+        *(.rodata .rodata.* .lrodata .lrodata.*)
         *(.data.rel.ro .data.rel.ro.*)
     } :text
     __rodata_end = .;
 
     .data : ALIGN(4096) {
         __data_start = .;
-        *(.data .data.*)
+        *(.data .data.* .ldata .ldata.*)
         *(.got .got.*)
     } :text
     __data_end = .;
 
     .bss (NOLOAD) : ALIGN(4096) {
         __bss_start = .;
-        *(.bss .bss.*)
+        *(.bss .bss.* .lbss .lbss.*)
         *(COMMON)
         . = ALIGN(16);
         /* 128 KiB boot stack, matching arm64. BootInfo and the lazy

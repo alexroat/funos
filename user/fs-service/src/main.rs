@@ -20,6 +20,7 @@ const HEAP_ALIGN: usize = 16;
 const HEAP_HEADER: usize = 32;
 
 #[repr(align(16))]
+#[allow(dead_code)]
 struct HeapStorage([u8; HEAP_SIZE]);
 
 static mut HEAP_STORAGE: HeapStorage = HeapStorage([0; HEAP_SIZE]);

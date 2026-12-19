@@ -17,7 +17,7 @@ Add a small, self-contained C toolchain for arm64-capax:
 
 - `tools/capax-cc` uses the installed clang/LLVM as the C front end with an
   arm64 bare-metal target (`aarch64-none-elf`, freestanding, no host headers)
-  and links with the Rust 1.62 `rust-lld` and `targets/arm64-user.ld`.
+  and links with the Rust 1.80 `rust-lld` and `targets/arm64-user.ld`.
 - Startup `_start` calls `main()` and then `_exit()`; it lives in the first
   `.text._start` section as required by the user linker script.
 - The freestanding libc (`user/posix/libc.c`, header `user/posix/include/

@@ -20,6 +20,7 @@ core::arch::global_asm!(include_str!("irq.S"));
 const STACK_SIZE: usize = 16 * 1024;
 
 #[repr(align(16))]
+#[allow(dead_code)]
 struct Stack([u8; STACK_SIZE]);
 
 static mut KERNEL_SVC_STACK: Stack = Stack([0; STACK_SIZE]);

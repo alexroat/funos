@@ -40,7 +40,7 @@ U-Boot (commit `2b2a68f`, U-Boot 2027.01-rc4), ATF (commit `87cc230`, v2.16.0)
 and the Python `pylibfdt` wheel, and needs clang/lld, GNU make 4, dtc, OpenSSL
 headers and Python 3.9. On a host with an installed aarch64 cross toolchain a
 normal U-Boot/ATF build is preferable; this host had only clang, so the script
-uses host clang wrappers. It disables ATF LTO for the old Rust 1.62 `rust-lld`,
+uses host clang wrappers. It disables ATF LTO for the Rust 1.80 `rust-lld`,
 applies a small H616 CSSELR/CCSIDR asm fix for clang, and skips U-Boot's
 bash-4-only `check-local-export` build check on macOS bash 3.2. These are
 build-time adaptations, not OS kernel code. U-Boot reports a `-dirty` version

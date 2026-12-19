@@ -64,10 +64,12 @@ impl IdtEntry {
 }
 
 #[repr(align(16))]
+#[allow(dead_code)]
 struct Stack([u8; STACK_SIZE]);
 
 #[derive(Clone, Copy)]
 #[repr(align(16))]
+#[allow(dead_code)]
 struct Tss([u8; TSS_SIZE]);
 
 static mut GDT: [u64; GDT_ENTRIES] = [0; GDT_ENTRIES];

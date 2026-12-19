@@ -9,10 +9,10 @@ PHDRS {
 
 SECTIONS {
     . = 0x0000010000001000;
-    .text : { *(.text._start) *(.text .text.*) } :text
-    .rodata : ALIGN(4096) { *(.rodata .rodata.*) } :rodata
-    .data : ALIGN(4096) { *(.data .data.*) *(.got .got.*) } :data
-    .bss (NOLOAD) : ALIGN(4096) { *(.bss .bss.*) *(COMMON) } :data
+    .text : { *(.text._start) *(.text .text.* .ltext .ltext.*) } :text
+    .rodata : ALIGN(4096) { *(.rodata .rodata.* .lrodata .lrodata.*) } :rodata
+    .data : ALIGN(4096) { *(.data .data.* .ldata .ldata.*) *(.got .got.*) } :data
+    .bss (NOLOAD) : ALIGN(4096) { *(.bss .bss.* .lbss .lbss.*) *(COMMON) } :data
 
     /DISCARD/ : {
         *(.eh_frame*)

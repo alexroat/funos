@@ -11,7 +11,7 @@ ADR-0070 introduced the H618 kernel platform, DTB and boot script but used the
 board's existing U-Boot/SPL/ATF chain; mainline firmware build was still open.
 The host has no `aarch64-linux-gnu-gcc`, no modern standalone `ld.lld`, GNU make
 3.81 as `/usr/bin/make`, and macOS bash 3.2, but it does have clang 22, gmake
-4.4, Python 3.9, OpenSSL headers, dtc and Rust 1.62's `rust-lld`. The goal is to
+4.4, Python 3.9, OpenSSL headers, dtc and Rust 1.80's `rust-lld`. The goal is to
 make a reproducible, optional firmware build usable from this exact host
 without installing a new toolchain.
 
@@ -26,7 +26,7 @@ of the offline baseline or CI). It downloads and pins:
   (v2.16.0; `PLAT=sun50i_h616`);
 - Python `pylibfdt==1.7.2.post2` into a work directory for U-Boot binman.
 
-The build uses host clang wrappers for the aarch64 target and Rust 1.62's
+The build uses host clang wrappers for the aarch64 target and Rust 1.80's
 `rust-lld` through a small linker wrapper. Necessary host adaptations:
 
 1. U-Boot passes `-no-integrated-as` and GCC toolchain flags; the wrapper uses

@@ -1,6 +1,6 @@
 # ADR-0003: Rust toolchain and offline no_std sysroot
 
-- Status: Accepted
+- Status: Superseded by ADR-0097 (Rust 1.80.0)
 - Date: 2026-12-16
 - Scope: Build/bootstrap tooling
 

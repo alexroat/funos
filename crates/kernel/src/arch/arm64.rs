@@ -409,7 +409,7 @@ pub fn interrupts_restore(flags: usize) {
     }
 }
 
-pub use super::arm_serial::{halt_forever, serial_init, serial_putc};
+pub use super::arm_serial::{halt_forever, serial_putc};
 
 /// M2.5 feature-gated multi-task address-space isolation path.
 #[cfg(feature = "task-multi-smoke")]

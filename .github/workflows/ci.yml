@@ -10,16 +10,15 @@ jobs:
   all-targets:
     runs-on: ubuntu-latest
     env:
-      # rust-toolchain.toml names the local "stable" channel so the constrained
-      # development machine does not try to download a toolchain. CI selects
-      # the exact pinned compiler explicitly.
-      RUSTUP_TOOLCHAIN: 1.62.0
+      # ADR-0097 pins Rust 1.80.0 for ext4_rs; CI selects the exact compiler
+      # explicitly instead of relying on the checkout's rust-toolchain file.
+      RUSTUP_TOOLCHAIN: 1.80.0
     steps:
       - uses: actions/checkout@v4
 
       - name: Install pinned Rust and rust-src
         run: |
-          rustup toolchain install 1.62.0 --profile minimal \
+          rustup toolchain install 1.80.0 --profile minimal \
             --component rust-src,rustfmt,clippy
 
       - name: Install QEMU

@@ -37,8 +37,8 @@ virt**; validation order is arm64 → x86_64 → arm32 → x86_32 (ADR-0014).
 
 Requirements already present on the development host:
 
-- rustc/cargo 1.62.0 with the `rust-src` component (the installed local
-  toolchain; capax does **not** update or download a toolchain);
+- rustc/cargo 1.80.0 with the `rust-src`, `rustfmt` and `clippy` components
+  (installed via rustup; capax does not download a toolchain during the build);
 - make, a POSIX shell, and Python 3;
 - device-tree compiler `dtc` (used for the H618 minimal DTBs);
 - for the optional H618 firmware build only: network access, GNU make 4,
@@ -170,7 +170,7 @@ headless with `-display none`.
   bounded memory map, modules, command line, DTB extent, optional framebuffer.
 - Architecture-independent panic handler that writes a marker and halts.
 - Offline build using the installed `rust-src` plus a small vendored copy of
-  `compiler_builtins` (and `alloc` for LFN; see [docs/adr/0003-rust-toolchain.md](docs/adr/0003-rust-toolchain.md) and ADR-0096).
+  `compiler_builtins` (and `alloc` for LFN; see ADR-0097 and ADR-0096).
 - M2.1: host-tested physical frame allocator (4 KiB frames, 4 GiB bitmap cap)
   initialized from BootInfo on all four targets, with kernel/DTB/module/low-memory
   reservations; SMP-ready spinlock in `crates/kernel-core`.

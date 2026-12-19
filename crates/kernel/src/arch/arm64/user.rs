@@ -9,6 +9,7 @@ use core::arch::asm;
 
 #[cfg(feature = "task-smoke")]
 use capax_abi::Error;
+#[allow(unused_imports)]
 use capax_abi::{
     SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_FORK, SYSCALL_WRITE, USER_CODE_64,
     USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_PAGES_64, USER_STACK_TOP_64,
@@ -23,6 +24,7 @@ core::arch::global_asm!(include_str!("user.S"));
 const STACK_SIZE: usize = 16 * 1024;
 
 #[repr(align(16))]
+#[allow(dead_code)]
 struct Stack([u8; STACK_SIZE]);
 
 static mut KERNEL_EL1_STACK: Stack = Stack([0; STACK_SIZE]);

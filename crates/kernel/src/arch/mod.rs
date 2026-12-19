@@ -27,28 +27,40 @@ pub(crate) use arm32::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_sched_smoke;
 #[cfg(all(feature = "smp-ipc-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_smp_ipc_smoke;
 #[cfg(all(feature = "smp-irq-tlb-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_smp_irq_tlb_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_smp_sched_smoke;
 #[cfg(all(feature = "smp-tlb-multi-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_smp_tlb_multi_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_smp_user_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_task_smoke;
 #[cfg(all(feature = "task-stress-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_task_stress_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_task_timer_smoke;
 #[cfg(all(feature = "task-tlb-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "arm"))]
+#[allow(unused_imports)]
 pub use arm32::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "arm"))]
 pub use arm32::sched::{sched_activate, sched_build_user_context};
@@ -67,7 +79,7 @@ pub use arm32::vm_teardown_self_test;
 #[cfg(target_arch = "arm")]
 pub use arm32::{
     cpu_hardware_id, halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory,
-    serial_init, serial_putc,
+    serial_putc,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::load_user_image;
@@ -90,32 +102,46 @@ pub(crate) use arm64::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
 #[cfg(all(feature = "init-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_init_smoke;
 #[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_sched_smoke;
 #[cfg(all(feature = "smp-exec-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_smp_exec_smoke;
 #[cfg(all(feature = "smp-ipc-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_smp_ipc_smoke;
 #[cfg(all(feature = "smp-irq-tlb-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_smp_irq_tlb_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_smp_sched_smoke;
 #[cfg(all(feature = "smp-tlb-multi-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_smp_tlb_multi_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_smp_user_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_task_smoke;
 #[cfg(all(feature = "task-stress-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_task_stress_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_task_timer_smoke;
 #[cfg(all(feature = "task-tlb-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "aarch64"))]
+#[allow(unused_imports)]
 pub use arm64::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::sched::sched_activate;
@@ -143,7 +169,7 @@ pub use arm64::vm_teardown_self_test;
 #[cfg(target_arch = "aarch64")]
 pub use arm64::{
     cpu_hardware_id, halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory,
-    serial_init, serial_putc,
+    serial_putc,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub(crate) use x86_32::mmu::destroy_user_address_space;
@@ -158,28 +184,40 @@ pub(crate) use x86_32::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
 #[cfg(all(feature = "sched-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_sched_smoke;
 #[cfg(all(feature = "smp-ipc-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_smp_ipc_smoke;
 #[cfg(all(feature = "smp-irq-tlb-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_smp_irq_tlb_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_smp_sched_smoke;
 #[cfg(all(feature = "smp-tlb-multi-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_smp_tlb_multi_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_smp_user_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_task_smoke;
 #[cfg(all(feature = "task-stress-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_task_stress_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_task_timer_smoke;
 #[cfg(all(feature = "task-tlb-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86"))]
+#[allow(unused_imports)]
 pub use x86_32::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86"))]
 pub use x86_32::sched::{sched_activate, sched_build_user_context};
@@ -198,7 +236,7 @@ pub use x86_32::vm_teardown_self_test;
 #[cfg(target_arch = "x86")]
 pub use x86_32::{
     cpu_hardware_id, halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory,
-    serial_init, serial_putc,
+    serial_putc,
 };
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub use x86_64::load_user_image;
@@ -221,30 +259,43 @@ pub(crate) use x86_64::mmu::{
     copy_from_user_current, copy_to_user_current, validate_user_write_current,
 };
 #[cfg(all(feature = "init-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_init_smoke;
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_sched_smoke;
 #[cfg(all(feature = "smp-ipc-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_smp_ipc_smoke;
 #[cfg(all(feature = "smp-irq-tlb-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_smp_irq_tlb_smoke;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_smp_sched_smoke;
 #[cfg(all(feature = "smp-tlb-multi-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_smp_tlb_multi_smoke;
 #[cfg(all(feature = "smp-user-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_smp_user_smoke;
 #[cfg(all(feature = "task-multi-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_task_multi_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_task_smoke;
 #[cfg(all(feature = "task-stress-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_task_stress_smoke;
 #[cfg(all(feature = "task-timer-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_task_timer_smoke;
 #[cfg(all(feature = "task-tlb-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_task_tlb_smoke;
 #[cfg(all(feature = "user-smoke", target_arch = "x86_64"))]
+#[allow(unused_imports)]
 pub use x86_64::run_user_smoke;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::sched::{pic_mask_irq, pic_unmask_irq};
@@ -265,7 +316,7 @@ pub use x86_64::vm_teardown_self_test;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{
     cpu_hardware_id, halt_forever, interrupts_disable, interrupts_restore, protect_kernel_memory,
-    serial_init, serial_putc,
+    serial_putc,
 };
 
 #[cfg(all(
