@@ -38,6 +38,7 @@ const MAX_FS_FDS: usize = 32;
 struct AppFd {
     used: bool,
     service_fd: u32,
+    socket: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -57,6 +58,7 @@ struct Client {
 const EMPTY_FD: AppFd = AppFd {
     used: false,
     service_fd: 0,
+    socket: false,
 };
 const EMPTY_CLIENT: Client = Client {
     used: false,
@@ -74,10 +76,13 @@ const EMPTY_CLIENT: Client = Client {
 static mut APP_FDS: [AppFd; MAX_APP_FDS] = [AppFd {
     used: false,
     service_fd: 0,
+    socket: false,
 }; MAX_APP_FDS];
 static mut CLIENTS: [Client; MAX_CLIENTS] = [EMPTY_CLIENT; MAX_CLIENTS];
 static mut FS_REFS: [u8; MAX_FS_FDS] = [0; MAX_FS_FDS];
 static mut SHARED_VA: u64 = 0;
+static mut NET_REQUEST: u32 = 0;
+static mut NET_REPLY: u32 = 0;
 static mut CWD: [u8; MAX_CWD] = [0; MAX_CWD];
 static mut CWD_LEN: usize = 1;
 static mut STAGED_PATH: [u8; MAX_APP_PATH] = [0; MAX_APP_PATH];
@@ -445,6 +450,7 @@ fn allocate_app_fd(service_fd: u32) -> Option<u32> {
             unsafe {
                 APP_FDS[index].used = true;
                 APP_FDS[index].service_fd = service_fd;
+                APP_FDS[index].socket = false;
             }
             ref_service_fd(service_fd);
             return Some(FIRST_APP_FD + index as u32);
@@ -454,13 +460,60 @@ fn allocate_app_fd(service_fd: u32) -> Option<u32> {
     None
 }
 
+fn allocate_socket_fd(net_id: u32) -> Option<u32> {
+    let mut index = 0usize;
+    while index < MAX_APP_FDS {
+        if !unsafe { APP_FDS[index].used } {
+            unsafe {
+                APP_FDS[index].used = true;
+                APP_FDS[index].service_fd = net_id;
+                APP_FDS[index].socket = true;
+            }
+            return Some(FIRST_APP_FD + index as u32);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn app_socket_fd(app_fd: u32) -> Option<u32> {
+    if app_fd < FIRST_APP_FD || app_fd >= FIRST_APP_FD + MAX_APP_FDS as u32 {
+        return None;
+    }
+    let index = (app_fd - FIRST_APP_FD) as usize;
+    unsafe {
+        if APP_FDS[index].used && APP_FDS[index].socket {
+            Some(APP_FDS[index].service_fd)
+        } else {
+            None
+        }
+    }
+}
+
+fn net_call(request: &rt::Message) -> Option<rt::Message> {
+    let net_request = unsafe { NET_REQUEST };
+    let net_reply = unsafe { NET_REPLY };
+    if net_request == 0 || net_reply == 0 {
+        return None;
+    }
+    rt::endpoint_send_blocking(net_request, request).ok()?;
+    rt::endpoint_recv_blocking(net_reply).ok()
+}
+
+fn net_close(net_id: u32) -> bool {
+    let mut request = rt::Message::new(rt::MSG_NET_CLOSE);
+    request.words[0] = net_id;
+    request.len = 1;
+    matches!(net_call(&request), Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0)
+}
+
 fn app_service_fd(app_fd: u32) -> Option<u32> {
     if app_fd < FIRST_APP_FD || app_fd >= FIRST_APP_FD + MAX_APP_FDS as u32 {
         return None;
     }
     let index = (app_fd - FIRST_APP_FD) as usize;
     unsafe {
-        if APP_FDS[index].used {
+        if APP_FDS[index].used && !APP_FDS[index].socket {
             Some(APP_FDS[index].service_fd)
         } else {
             None
@@ -474,16 +527,20 @@ fn close_app_fd(app_fd: u32) -> bool {
     } else {
         (app_fd - FIRST_APP_FD) as usize
     };
-    let service_fd = unsafe {
+    let (service_fd, socket) = unsafe {
         if !APP_FDS[index].used {
             return false;
         }
-        APP_FDS[index].service_fd
+        (APP_FDS[index].service_fd, APP_FDS[index].socket)
     };
     unsafe {
         APP_FDS[index].used = false;
     }
-    release_service_fd(service_fd)
+    if socket {
+        net_close(service_fd)
+    } else {
+        release_service_fd(service_fd)
+    }
 }
 
 fn client_by_pid(pid: u32) -> Option<usize> {
@@ -565,7 +622,7 @@ fn activate_client(pid: u32, ppid: u32) -> Option<usize> {
         unsafe {
             let mut fd_index = 0usize;
             while fd_index < MAX_APP_FDS {
-                if CLIENTS[parent].fds[fd_index].used {
+                if CLIENTS[parent].fds[fd_index].used && !CLIENTS[parent].fds[fd_index].socket {
                     client.fds[fd_index] = CLIENTS[parent].fds[fd_index];
                     ref_service_fd(CLIENTS[parent].fds[fd_index].service_fd);
                 }
@@ -588,8 +645,17 @@ fn cleanup_client(pid: u32) {
         while fd_index < MAX_APP_FDS {
             let used = unsafe { CLIENTS[index].fds[fd_index].used };
             if used {
-                let service_fd = unsafe { CLIENTS[index].fds[fd_index].service_fd };
-                let _ = release_service_fd(service_fd);
+                let (service_fd, socket) = unsafe {
+                    (
+                        CLIENTS[index].fds[fd_index].service_fd,
+                        CLIENTS[index].fds[fd_index].socket,
+                    )
+                };
+                if socket {
+                    let _ = net_close(service_fd);
+                } else {
+                    let _ = release_service_fd(service_fd);
+                }
                 unsafe {
                     CLIENTS[index].fds[fd_index].used = false;
                 }
@@ -933,6 +999,124 @@ fn handle_rmdir(reply_endpoint: u32, message: &rt::Message) {
     );
 }
 
+fn handle_socket(reply_endpoint: u32, message: &rt::Message) {
+    let kind = message.words[0];
+    if kind != 1 && kind != 2 {
+        send_fd(reply_endpoint, None);
+        return;
+    }
+    let mut request = rt::Message::new(rt::MSG_NET_SOCKET);
+    request.words[0] = kind;
+    request.len = 1;
+    let reply = match net_call(&request) {
+        Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0 => reply,
+        _ => {
+            send_fd(reply_endpoint, None);
+            return;
+        }
+    };
+    let net_id = reply.words[1];
+    match allocate_socket_fd(net_id) {
+        Some(fd) => send_fd(reply_endpoint, Some(fd)),
+        None => {
+            let _ = net_close(net_id);
+            send_fd(reply_endpoint, None);
+        }
+    }
+}
+
+fn handle_connect(reply_endpoint: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    let mut request = rt::Message::new(rt::MSG_NET_CONNECT);
+    request.words[0] = net_id;
+    request.words[1] = message.words[1];
+    request.words[2] = message.words[2];
+    request.len = 3;
+    let ok = matches!(net_call(&request), Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0);
+    send_done(reply_endpoint, if ok { 0 } else { 1 });
+}
+
+fn handle_send(reply_endpoint: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    let length = message.words[1] as usize;
+    if length > MAX_APP_WRITE {
+        send_done(reply_endpoint, 1);
+        return;
+    }
+    let mut buffer = [0u8; MAX_APP_WRITE];
+    if !message_bytes(message, 2, length, &mut buffer) {
+        send_done(reply_endpoint, 1);
+        return;
+    }
+    let sh = shared();
+    let mut index = 0usize;
+    while index < length {
+        sh[index] = buffer[index];
+        index += 1;
+    }
+    let mut request = rt::Message::new(rt::MSG_NET_SEND);
+    request.words[0] = net_id;
+    request.words[1] = length as u32;
+    request.len = 2;
+    let ok = matches!(net_call(&request), Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0);
+    send_done(reply_endpoint, if ok { 0 } else { 1 });
+}
+
+fn handle_recv(reply_endpoint: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    let maximum = message.words[1] as usize;
+    if maximum == 0 {
+        send_data(reply_endpoint, &[]);
+        return;
+    }
+    let limit = if maximum > MAX_APP_READ {
+        MAX_APP_READ
+    } else {
+        maximum
+    };
+    let mut request = rt::Message::new(rt::MSG_NET_RECV);
+    request.words[0] = net_id;
+    request.words[1] = limit as u32;
+    request.len = 2;
+    let reply = match net_call(&request) {
+        Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0 => reply,
+        _ => {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+    };
+    let length = core::cmp::min(reply.words[1] as usize, limit);
+    let sh = shared();
+    let mut buffer = [0u8; MAX_APP_READ];
+    let mut index = 0usize;
+    while index < length {
+        buffer[index] = sh[index];
+        index += 1;
+    }
+    send_data(reply_endpoint, &buffer[..length]);
+}
+
 fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
     let pid = message.words[12];
     let ppid = message.words[13];
@@ -1022,6 +1206,10 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_UNLINK => handle_unlink(reply, message),
         rt::MSG_POSIX_RMDIR => handle_rmdir(reply, message),
         rt::MSG_POSIX_LIST => handle_list(reply, message),
+        rt::MSG_POSIX_SOCKET => handle_socket(reply, message),
+        rt::MSG_POSIX_CONNECT => handle_connect(reply, message),
+        rt::MSG_POSIX_SEND => handle_send(reply, message),
+        rt::MSG_POSIX_RECV => handle_recv(reply, message),
         _ => {}
     }
     save_client(index);
@@ -1052,6 +1240,21 @@ pub extern "C" fn _start() -> ! {
         CWD_LEN = 1;
     }
     let _ = rt::write(READY);
+    let net_request = rt::BOOTSTRAP_CAP4;
+    let net_reply = rt::BOOTSTRAP_CAP5;
+    if net_request != 0 && net_reply != 0 {
+        let attach = rt::Message::new(rt::MSG_NET_ATTACH);
+        if rt::endpoint_send_cap_blocking(net_request, &attach, setup.capability).is_ok() {
+            if let Ok(reply) = rt::endpoint_recv_blocking(net_reply) {
+                if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0 {
+                    unsafe {
+                        NET_REQUEST = net_request;
+                        NET_REPLY = net_reply;
+                    }
+                }
+            }
+        }
+    }
     loop {
         let received = match rt::endpoint_recv_cap_blocking(rt::BOOTSTRAP_CAP2) {
             Ok(received) => received,

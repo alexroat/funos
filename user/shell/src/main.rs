@@ -512,7 +512,13 @@ fn execute(
     }
 }
 
-fn start_posix(fs_request: u32, fs_reply: u32, shared_cap: u32) -> (u32, u32) {
+fn start_posix(
+    fs_request: u32,
+    fs_reply: u32,
+    shared_cap: u32,
+    net_request: u32,
+    net_reply: u32,
+) -> (u32, u32) {
     if fs_request == 0 || fs_reply == 0 || shared_cap == 0 {
         return (0, 0);
     }
@@ -524,7 +530,19 @@ fn start_posix(fs_request: u32, fs_reply: u32, shared_cap: u32) -> (u32, u32) {
         Ok(handle) => handle,
         Err(_) => return (0, 0),
     };
-    if rt::spawn(b"posix", fs_request, fs_reply, posix_request, posix_reply).is_err() {
+    if rt::spawn_caps(
+        b"posix",
+        &[
+            fs_request,
+            fs_reply,
+            posix_request,
+            posix_reply,
+            net_request,
+            net_reply,
+        ],
+    )
+    .is_err()
+    {
         return (0, 0);
     }
     let setup = rt::Message::new(rt::MSG_POSIX_SETUP);
@@ -572,8 +590,22 @@ fn attach_filesystem() -> (u32, u32, u64, u32) {
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
     let (filesystem_request, filesystem_reply, shared, shared_cap) = attach_filesystem();
+    let net_request = match rt::cap_dup(rt::BOOTSTRAP_CAP4, rt::RIGHTS_SEND) {
+        Ok(duplicate) => {
+            let _ = rt::cap_revoke(duplicate);
+            rt::BOOTSTRAP_CAP4
+        }
+        Err(_) => 0,
+    };
+    let net_reply = match rt::cap_dup(rt::BOOTSTRAP_CAP5, rt::RIGHTS_RECV) {
+        Ok(duplicate) => {
+            let _ = rt::cap_revoke(duplicate);
+            rt::BOOTSTRAP_CAP5
+        }
+        Err(_) => 0,
+    };
     let (posix_request, posix_reply) =
-        start_posix(filesystem_request, filesystem_reply, shared_cap);
+        start_posix(filesystem_request, filesystem_reply, shared_cap, net_request, net_reply);
     send_output(b"capax-shell: ready\n");
     let mut line = [0u8; 127];
     let mut length = 0usize;

@@ -268,7 +268,7 @@ separate request/reply endpoints, and a separate filesystem service mounts a
 persistent CAPAXFS v1 format; the graphical terminal shell gets output, input,
 fs-request and fs-reply as its four bootstrap capabilities and exposes
 `ls`/`cat`/`save`/`rm` (ADR-0064..0066). A separate net service owns virtio-net
-and has completed ARP/ICMP over QEMU user-mode networking (ADR-0067); a
+and now runs smoltcp DHCP/TCP/UDP over QEMU user-mode networking (ADR-0099); a
 separate audio service owns virtio-snd and has verified S16/48 kHz stereo
 playback (ADR-0068). The terminal crate has a `desktop` feature that renders a
 640x480 desktop with panel, icons, taskbar and a 64x20 terminal window; a
@@ -288,7 +288,7 @@ init
  ├─ input:   Device, input-events
  ├─ terminal: input-events, display-control, fs-request, fs-reply
  │              (normal 80x30 or `desktop` 64x20 variant)
- ├─ net:      Device, control (M4c.1 ARP/ICMP self-test so far)
+ ├─ net:      Device, smoltcp DHCP/TCP/UDP + socket request/reply
  ├─ audio:    Device, control (M4d.1 playback self-test so far)
  └─ shell:  console/terminal output, input, fs-request, fs-reply
 ```
@@ -660,3 +660,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0096: FAT32 LFN and POSIX paths up to 255 bytes via chunked IPC.
 - ADR-0097: Rust 1.80.0 toolchain for the ext4 prerequisite.
 - ADR-0098: standard ext4 filesystem backend (ext4_rs, 4 KiB blocks, no journal).
+- ADR-0099: smoltcp DHCP/TCP/UDP network stack and POSIX client sockets.

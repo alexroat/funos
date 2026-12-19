@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Tiny one-shot host TCP server for the POSIX socket smoke test."""
+import socket
+import sys
+
+port = int(sys.argv[1]) if len(sys.argv) > 1 else 18080
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(("127.0.0.1", port))
+server.listen(4)
+for _ in range(4):
+    connection, _address = server.accept()
+    try:
+        connection.recv(128)
+        connection.sendall(b"capax-net-ok\n")
+    finally:
+        connection.close()

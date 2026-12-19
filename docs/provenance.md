@@ -12,6 +12,11 @@ only entry/context-switch/boot primitives use assembly where unavoidable.
 | Component | Version | Source | License | Use |
 | --- | --- | --- | --- | --- |
 | `compiler_builtins` | 0.1.71 | crates.io / https://github.com/rust-lang/compiler-builtins | MIT OR Apache-2.0 (declared in upstream `Cargo.toml`) | `vendor/compiler_builtins`: compiler intrinsics and memory primitives for the no_std kernels. Compiled directly with rustc; its Cargo build script is not executed. Full crate source (src, libm, build.rs, Cargo metadata, README) is kept; examples/tests are omitted. |
+| `smoltcp` | 0.11.0 | crates.io / https://github.com/smoltcp-rs/smoltcp | MIT | no_std TCP/IP stack in `vendor/smoltcp`; local path deps and std-only optional dependencies removed; warnings suppressed; DHCP/TCP/UDP. |
+| `heapless` | 0.8.0 | crates.io / https://github.com/rust-embedded/heapless | MIT/Apache-2.0 | smoltcp dependency; path deps, optional std-only deps removed, warnings suppressed. |
+| `managed` | 0.8.0 | crates.io | MIT/Apache-2.0 | smoltcp dependency. |
+| `hash32` | 0.3.1 | crates.io | MIT/Apache-2.0 | heapless dependency. |
+| `stable_deref_trait` | 1.2.0 | crates.io | MIT/Apache-2.0 | heapless dependency. |
 | `ext4_rs` | 1.3.3 | crates.io / https://github.com/yuoo655/ext4_rs | MIT | no_std ext4 driver in `vendor/ext4_rs`; local patches for path deps, public type re-exports, group-0 allocation and full-width mkdir modes. |
 | `bitflags` | 2.13.2 | crates.io | MIT/Apache-2.0 | `vendor/bitflags2`, used by ext4_rs alongside the 1.3.2 copy used by fatfs. |
 | Rust `core` | 1.80.0 | installed `rust-src` component | MIT OR Apache-2.0 | Compiled from the local toolchain into a per-target sysroot at build time. Not copied into this repository. |

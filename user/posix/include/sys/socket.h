@@ -1,0 +1,24 @@
+#ifndef CAPAX_SYS_SOCKET_H
+#define CAPAX_SYS_SOCKET_H
+
+#include <stddef.h>
+#include <unistd.h>
+
+typedef unsigned int socklen_t;
+typedef unsigned short sa_family_t;
+
+struct sockaddr {
+    sa_family_t sa_family;
+    char sa_data[14];
+};
+
+#define AF_INET 2
+#define SOCK_STREAM 1
+#define SOCK_DGRAM 2
+
+int socket(int domain, int type, int protocol);
+int connect(int fd, const struct sockaddr *address, socklen_t length);
+ssize_t send(int fd, const void *buffer, size_t length, int flags);
+ssize_t recv(int fd, void *buffer, size_t length, int flags);
+
+#endif

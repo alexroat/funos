@@ -26,6 +26,7 @@ static TICKS: [AtomicU32; MAX_CPUS] = [
     AtomicU32::new(0),
 ];
 static TIMER_OK: AtomicU32 = AtomicU32::new(0);
+static MONOTONIC_TICKS: AtomicU32 = AtomicU32::new(0);
 #[cfg(all(target_arch = "arm", feature = "sched-smoke"))]
 static TIMER_ANNOUNCED: AtomicU32 = AtomicU32::new(0);
 
@@ -107,6 +108,18 @@ pub fn note_timer_tick(index: usize) -> u32 {
         return 0;
     }
     TICKS[index].fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Advance the global monotonic clock from CPU 0's 100 Hz timer.
+#[allow(dead_code)]
+pub fn note_monotonic_tick(index: usize) {
+    if index == 0 {
+        MONOTONIC_TICKS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub fn monotonic_ticks() -> u32 {
+    MONOTONIC_TICKS.load(Ordering::Relaxed)
 }
 
 /// Mark a CPU's timer as having produced the required evidence ticks.

@@ -18,6 +18,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <unistd.h>
 
 struct message {
@@ -48,6 +51,11 @@ struct message {
 #define MSG_POSIX_NAME_PART 72
 #define MSG_POSIX_PATH_PART 73
 #define MSG_POSIX_DATA_PART 74
+#define MSG_POSIX_SOCKET 90
+#define MSG_POSIX_CONNECT 91
+#define MSG_POSIX_SEND 92
+#define MSG_POSIX_RECV 93
+#define AF_INET 2
 #define CAP_ARGV 0x8005u
 #define CAP_OUTPUT 0x8001u
 #define CAP_INPUT 0x8002u
@@ -61,6 +69,7 @@ static int posix_registered = 0;
 #define MAX_PATH_CHUNK 36
 #define MAX_WRITE 40
 #define MAX_READ 52
+#define MAX_SOCKET_SEND 40
 
 static inline long syscall3(unsigned long number, unsigned long arg0,
                             unsigned long arg1, unsigned long arg2) {
@@ -461,6 +470,197 @@ int open(const char *path, int flags) {
         return -1;
     }
     return (int)reply.words[1];
+}
+
+
+in_port_t htons(in_port_t value) {
+    return (in_port_t)((value << 8) | (value >> 8));
+}
+
+in_port_t ntohs(in_port_t value) {
+    return htons(value);
+}
+
+in_addr_t htonl(in_addr_t value) {
+    return (in_addr_t)((value << 24) | ((value & 0x0000ff00u) << 8) |
+                       ((value >> 8) & 0x0000ff00u) | (value >> 24));
+}
+
+in_addr_t ntohl(in_addr_t value) {
+    return htonl(value);
+}
+
+in_addr_t inet_addr(const char *text) {
+    unsigned int parts[4] = {0, 0, 0, 0};
+    unsigned int part = 0;
+    while (part < 4) {
+        if (text == 0 || *text < '0' || *text > '9') {
+            return INADDR_NONE;
+        }
+        unsigned int value = 0;
+        while (*text >= '0' && *text <= '9') {
+            value = value * 10u + (unsigned int)(*text - '0');
+            if (value > 255u) {
+                return INADDR_NONE;
+            }
+            text++;
+        }
+        parts[part++] = value;
+        if (part < 4) {
+            if (*text != '.') {
+                return INADDR_NONE;
+            }
+            text++;
+        }
+    }
+    if (*text != 0) {
+        return INADDR_NONE;
+    }
+    return htonl((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]);
+}
+
+int socket(int domain, int type, int protocol) {
+    if (domain != AF_INET || (type != SOCK_STREAM && type != SOCK_DGRAM)) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_SOCKET;
+    request.len = 2;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)type;
+    request.words[1] = (unsigned int)protocol;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_FD || reply.words[0] != 0) {
+        return -1;
+    }
+    return (int)reply.words[1];
+}
+
+int connect(int fd, const struct sockaddr *address, socklen_t length) {
+    if (fd < 3 || address == 0 || length < sizeof(struct sockaddr_in)) {
+        return -1;
+    }
+    const struct sockaddr_in *inet = (const struct sockaddr_in *)address;
+    if (inet->sin_family != AF_INET) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_CONNECT;
+    request.len = 3;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)ntohl(inet->sin_addr.s_addr);
+    request.words[2] = (unsigned int)ntohs(inet->sin_port);
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+ssize_t send(int fd, const void *buffer, size_t length, int flags) {
+    (void)flags;
+    if (fd < 3 || buffer == 0) {
+        return -1;
+    }
+    if (length > MAX_SOCKET_SEND) {
+        length = MAX_SOCKET_SEND;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_SEND;
+    request.len = 2 + (unsigned int)((length + 3) / 4);
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)length;
+    for (size_t i = 0; i < length; i++) {
+        request.words[2 + i / 4] |=
+            ((unsigned int)((const unsigned char *)buffer)[i]) << ((i % 4) * 8);
+    }
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return (ssize_t)length;
+}
+
+ssize_t recv(int fd, void *buffer, size_t length, int flags) {
+    (void)flags;
+    if (fd < 3 || buffer == 0) {
+        return -1;
+    }
+    if (length == 0) {
+        return 0;
+    }
+    if (length > MAX_READ) {
+        length = MAX_READ;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_RECV;
+    request.len = 2;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)length;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_DATA) {
+        return -1;
+    }
+    size_t received = reply.words[0];
+    if (received > length) {
+        received = length;
+    }
+    for (size_t i = 0; i < received; i++) {
+        ((unsigned char *)buffer)[i] =
+            (unsigned char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
+    }
+    return (ssize_t)received;
 }
 
 ssize_t read(int fd, void *buffer, size_t count) {

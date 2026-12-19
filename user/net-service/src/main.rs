@@ -1,15 +1,136 @@
-//! M4c.1 virtio-net network service.
+//! User-space virtio-net network stack service.
 //!
-//! This slice owns the virtio-net Device capability, configures one RX and one
-//! TX virtqueue, reads the negotiated MAC, and proves the data path against
-//! QEMU user-mode networking: ARP for 10.0.2.2, then an ICMP echo request and
-//! reply. DHCP, the network stack API, TCP and HTTP are later M4c increments.
+//! Owns the virtio-net device and runs smoltcp over it. The startup path
+//! performs a DHCP exchange and prints the configured address; the socket
+//! control API is layered on the same interface.
 
 #![no_std]
 #![no_main]
+#![feature(alloc_error_handler)]
+
+extern crate alloc;
+
+use alloc::vec;
+use alloc::vec::Vec;
 
 use capax_runtime as rt;
 use capax_virtio::{Buffer, PciConfig, Transport, VirtQueue};
+use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
+use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
+use smoltcp::socket::{dhcpv4, tcp, udp};
+use smoltcp::time::Instant;
+use smoltcp::wire::{EthernetAddress, IpAddress, IpCidr, IpEndpoint, Ipv4Address};
+
+const HEAP_SIZE: usize = 256 * 1024;
+const HEAP_ALIGN: usize = 16;
+const HEAP_HEADER: usize = 32;
+
+#[repr(align(16))]
+#[allow(dead_code)]
+struct HeapStorage([u8; HEAP_SIZE]);
+
+static mut HEAP_STORAGE: HeapStorage = HeapStorage([0; HEAP_SIZE]);
+static mut HEAP_FREE: usize = 0;
+
+#[repr(C)]
+struct HeapBlock {
+    size: usize,
+    next: usize,
+}
+
+struct Heap;
+
+unsafe impl Sync for Heap {}
+
+unsafe fn heap_init() {
+    let base = core::ptr::addr_of_mut!(HEAP_STORAGE) as *mut u8 as usize;
+    let aligned = (base + HEAP_ALIGN - 1) & !(HEAP_ALIGN - 1);
+    let block = aligned as *mut HeapBlock;
+    (*block).size = HEAP_SIZE - (aligned - base);
+    (*block).next = 0;
+    HEAP_FREE = aligned;
+}
+
+unsafe impl core::alloc::GlobalAlloc for Heap {
+    unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
+        if layout.align() > HEAP_ALIGN {
+            return core::ptr::null_mut();
+        }
+        let size = core::cmp::max(layout.size(), 1);
+        let mut needed = HEAP_HEADER + size;
+        needed = (needed + HEAP_ALIGN - 1) & !(HEAP_ALIGN - 1);
+        if HEAP_FREE == 0 {
+            heap_init();
+        }
+        let mut previous = 0usize;
+        let mut current = HEAP_FREE;
+        while current != 0 {
+            let block = current as *mut HeapBlock;
+            if (*block).size >= needed {
+                let next = (*block).next;
+                if (*block).size - needed >= HEAP_HEADER + HEAP_ALIGN {
+                    let remainder = current + needed;
+                    let remainder_block = remainder as *mut HeapBlock;
+                    (*remainder_block).size = (*block).size - needed;
+                    (*remainder_block).next = next;
+                    if previous == 0 {
+                        HEAP_FREE = remainder;
+                    } else {
+                        (*(previous as *mut HeapBlock)).next = remainder;
+                    }
+                    (*block).size = needed;
+                } else if previous == 0 {
+                    HEAP_FREE = next;
+                } else {
+                    (*(previous as *mut HeapBlock)).next = next;
+                }
+                (*block).next = 0;
+                return (current + HEAP_HEADER) as *mut u8;
+            }
+            previous = current;
+            current = (*block).next;
+        }
+        core::ptr::null_mut()
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, _layout: core::alloc::Layout) {
+        if pointer.is_null() {
+            return;
+        }
+        let block_start = pointer as usize - HEAP_HEADER;
+        let block = block_start as *mut HeapBlock;
+        let size = (*block).size;
+        let mut previous = 0usize;
+        let mut current = HEAP_FREE;
+        while current != 0 && current < block_start {
+            previous = current;
+            current = (*(current as *mut HeapBlock)).next;
+        }
+        (*block).next = current;
+        if previous == 0 {
+            HEAP_FREE = block_start;
+        } else {
+            (*(previous as *mut HeapBlock)).next = block_start;
+        }
+        if current != 0 && block_start + size == current {
+            (*block).size += (*(current as *mut HeapBlock)).size;
+            (*block).next = (*(current as *mut HeapBlock)).next;
+        }
+        if previous != 0 && previous + (*(previous as *mut HeapBlock)).size == block_start {
+            (*(previous as *mut HeapBlock)).size += (*block).size;
+            (*(previous as *mut HeapBlock)).next = (*block).next;
+        }
+    }
+}
+
+#[global_allocator]
+static HEAP_ALLOCATOR: Heap = Heap;
+
+#[alloc_error_handler]
+fn allocation_failed(_layout: core::alloc::Layout) -> ! {
+    send_bytes(b"capax-net: out of memory\n");
+    loop {}
+}
 
 static START: &[u8] = b"capax-net: start\n";
 static MAPPED: &[u8] = b"capax-net: device mapped\n";
@@ -17,10 +138,9 @@ static MMIO_OK: &[u8] = b"capax-net: virtio mmio ok\n";
 static PCI_OK: &[u8] = b"capax-net: virtio pci ok\n";
 static QUEUES_OK: &[u8] = b"capax-net: rx/tx queues ok\n";
 static MAC_PREFIX: &[u8] = b"capax-net: mac ";
-static ARP_OK: &[u8] = b"capax-net: arp ok\n";
-static ICMP_OK: &[u8] = b"capax-net: icmp ok\n";
+static STACK_OK: &[u8] = b"capax-net: stack ready\n";
+static DHCP_PREFIX: &[u8] = b"capax-net: dhcp ";
 static IO_OK: &[u8] = b"capax-net: io ok\n";
-static GW_PREFIX: &[u8] = b"capax-net: gateway mac ";
 static FAILED: &[u8] = b"capax-net: failed\n";
 
 const NET_DEVICE_ID: u32 = 1;
@@ -37,9 +157,43 @@ const TX_USED: u64 = 0x6000;
 const TX_DATA: u64 = 0x7000;
 const RX_LENGTH: u32 = 2048;
 const NET_HEADER: usize = 12;
-const FRAME_MIN: usize = 60;
-const SRC_IP: [u8; 4] = [10, 0, 2, 15];
-const GW_IP: [u8; 4] = [10, 0, 2, 2];
+
+struct NetState {
+    transport: Transport,
+    rx: VirtQueue,
+    tx: VirtQueue,
+    block: u32,
+    rx_va: u64,
+    rx_pa: u64,
+    tx_va: u64,
+    tx_pa: u64,
+}
+
+static mut NET: Option<NetState> = None;
+static mut NET_SHARED: u64 = 0;
+
+const MAX_NET_SOCKETS: usize = 8;
+
+#[derive(Clone, Copy)]
+struct NetSocket {
+    used: bool,
+    kind: u8,
+    handle: Option<SocketHandle>,
+    peer: Option<IpEndpoint>,
+    local_port: u16,
+}
+
+const EMPTY_NET_SOCKET: NetSocket = NetSocket {
+    used: false,
+    kind: 0,
+    handle: None,
+    peer: None,
+    local_port: 0,
+};
+
+fn net_shared() -> &'static mut [u8; 4096] {
+    unsafe { &mut *(NET_SHARED as *mut [u8; 4096]) }
+}
 
 fn send_bytes(bytes: &[u8]) {
     let _ = rt::write(bytes);
@@ -51,20 +205,13 @@ fn fail() -> ! {
 }
 
 fn rd(address: u64, offset: usize) -> u8 {
-    // SAFETY: address points into the service's mapped DMA buffer.
     unsafe { (address as *const u8).add(offset).read_volatile() }
 }
 
 fn wr(address: u64, offset: usize, value: u8) {
-    // SAFETY: same mapped-DMA contract as rd.
     unsafe {
         (address as *mut u8).add(offset).write_volatile(value);
     }
-}
-
-fn wr16(address: u64, offset: usize, value: u16) {
-    wr(address, offset, (value >> 8) as u8);
-    wr(address, offset + 1, value as u8);
 }
 
 fn print_hex(value: u8) {
@@ -84,6 +231,30 @@ fn print_mac(prefix: &[u8], mac: &[u8; 6]) {
         index += 1;
     }
     let _ = rt::write(b"\n");
+}
+
+fn print_ip(prefix: &[u8], ip: &[u8; 4], suffix: &[u8]) {
+    send_bytes(prefix);
+    let mut index = 0usize;
+    while index < 4 {
+        let mut value = ip[index];
+        let mut divisor = 100u32;
+        let mut started = false;
+        while divisor > 0 {
+            let digit = (value as u32 / divisor) as u8;
+            value = (value as u32 % divisor) as u8;
+            if digit != 0 || started || divisor == 1 {
+                let _ = rt::write(&[b'0' + digit]);
+                started = true;
+            }
+            divisor /= 10;
+        }
+        if index + 1 < 4 {
+            let _ = rt::write(b".");
+        }
+        index += 1;
+    }
+    send_bytes(suffix);
 }
 
 fn wait_queue(transport: &Transport, queue: &VirtQueue, block: u32) -> bool {
@@ -127,264 +298,453 @@ fn finish_queue(transport: &Transport, queue: &mut VirtQueue, block: u32) -> boo
     rt::device_irq_ack(block).is_ok()
 }
 
-fn submit_rx(transport: &Transport, queue: &mut VirtQueue, data_va: u64, data_pa: u64) -> bool {
+fn submit_rx(state: &mut NetState) -> bool {
+    if state.rx.in_flight() {
+        return true;
+    }
     let buffer = Buffer {
-        va: data_va,
-        pa: data_pa,
+        va: state.rx_va,
+        pa: state.rx_pa,
         len: RX_LENGTH,
     };
-    if !queue.submit_one(buffer, true) {
+    if !state.rx.submit_one(buffer, true) {
         return false;
     }
-    transport.notify(0);
+    state.transport.notify(0);
     true
 }
 
-fn send_frame(
-    transport: &Transport,
-    queue: &mut VirtQueue,
-    block: u32,
-    data_va: u64,
-    data_pa: u64,
-    length: usize,
-) -> bool {
-    let buffer = Buffer {
-        va: data_va,
-        pa: data_pa,
-        len: length as u32,
+fn send_frame(frame: &[u8]) -> bool {
+    unsafe {
+        let state = match NET.as_mut() {
+            Some(state) => state,
+            None => return false,
+        };
+        if state.tx.in_flight() || frame.len() + NET_HEADER > RX_LENGTH as usize {
+            return false;
+        }
+        let mut index = 0usize;
+        while index < NET_HEADER {
+            wr(state.tx_va, index, 0);
+            index += 1;
+        }
+        index = 0;
+        while index < frame.len() {
+            wr(state.tx_va, NET_HEADER + index, frame[index]);
+            index += 1;
+        }
+        let buffer = Buffer {
+            va: state.tx_va,
+            pa: state.tx_pa,
+            len: (NET_HEADER + frame.len()) as u32,
+        };
+        if !state.tx.submit_one(buffer, false) {
+            return false;
+        }
+        state.transport.notify(1);
+        if !wait_queue(&state.transport, &state.tx, state.block) {
+            return false;
+        }
+        finish_queue(&state.transport, &mut state.tx, state.block)
+    }
+}
+
+fn receive_frame() -> Option<Vec<u8>> {
+    unsafe {
+        let state = NET.as_mut()?;
+        if !state.rx.used_pending() {
+            return None;
+        }
+        let (_, length) = state.rx.consume_used()?;
+        if length <= NET_HEADER as u32 {
+            let _ = submit_rx(state);
+            return None;
+        }
+        let frame_length = core::cmp::min((length as usize) - NET_HEADER, RX_LENGTH as usize);
+        let mut frame = vec![0u8; frame_length];
+        let mut index = 0usize;
+        while index < frame_length {
+            frame[index] = rd(state.rx_va + NET_HEADER as u64, index);
+            index += 1;
+        }
+        if !submit_rx(state) {
+            return None;
+        }
+        Some(frame)
+    }
+}
+
+fn net_reply(reply: u32, status: u32, value: u32) {
+    let mut message = rt::Message::new(rt::MSG_NET_REPLY);
+    message.words[0] = status;
+    message.words[1] = value;
+    message.len = 2;
+    let _ = rt::endpoint_send_blocking(reply, &message);
+}
+
+fn net_reply2(reply: u32, status: u32, value: u32, value2: u32) {
+    let mut message = rt::Message::new(rt::MSG_NET_REPLY);
+    message.words[0] = status;
+    message.words[1] = value;
+    message.words[2] = value2;
+    message.len = 3;
+    let _ = rt::endpoint_send_blocking(reply, &message);
+}
+
+fn net_reply3(reply: u32, status: u32, value: u32, value2: u32, value3: u32) {
+    let mut message = rt::Message::new(rt::MSG_NET_REPLY);
+    message.words[0] = status;
+    message.words[1] = value;
+    message.words[2] = value2;
+    message.words[3] = value3;
+    message.len = 4;
+    let _ = rt::endpoint_send_blocking(reply, &message);
+}
+
+fn find_socket(clients: &mut [NetSocket; MAX_NET_SOCKETS], id: u32) -> Option<&mut NetSocket> {
+    let index = id as usize;
+    if index >= MAX_NET_SOCKETS {
+        return None;
+    }
+    if !clients[index].used {
+        return None;
+    }
+    Some(&mut clients[index])
+}
+
+fn alloc_socket(
+    sockets: &mut SocketSet<'static>,
+    clients: &mut [NetSocket; MAX_NET_SOCKETS],
+    kind: u8,
+) -> Option<u32> {
+    let mut index = 0usize;
+    while index < MAX_NET_SOCKETS && clients[index].used {
+        index += 1;
+    }
+    if index >= MAX_NET_SOCKETS {
+        return None;
+    }
+    let handle = match kind {
+        1 => {
+            let socket = tcp::Socket::new(
+                tcp::SocketBuffer::new(alloc::vec![0u8; 2048]),
+                tcp::SocketBuffer::new(alloc::vec![0u8; 2048]),
+            );
+            sockets.add(socket)
+        }
+        2 => {
+            let socket = udp::Socket::new(
+                udp::PacketBuffer::new(
+                    alloc::vec![udp::PacketMetadata::EMPTY; 4],
+                    alloc::vec![0u8; 2048],
+                ),
+                udp::PacketBuffer::new(
+                    alloc::vec![udp::PacketMetadata::EMPTY; 4],
+                    alloc::vec![0u8; 2048],
+                ),
+            );
+            sockets.add(socket)
+        }
+        _ => return None,
     };
-    if !queue.submit_one(buffer, false) {
-        return false;
-    }
-    transport.notify(1);
-    if !wait_queue(transport, queue, block) {
-        return false;
-    }
-    finish_queue(transport, queue, block)
+    clients[index] = NetSocket {
+        used: true,
+        kind,
+        handle: Some(handle),
+        peer: None,
+        local_port: 49152 + index as u16,
+    };
+    Some(index as u32)
 }
 
-fn checksum(address: u64, offset: usize, length: usize) -> u16 {
-    let mut sum = 0u32;
-    let mut index = 0usize;
-    while index + 1 < length {
-        sum += ((rd(address, offset + index) as u32) << 8) | rd(address, offset + index + 1) as u32;
-        index += 2;
-    }
-    if index < length {
-        sum += (rd(address, offset + index) as u32) << 8;
-    }
-    while (sum >> 16) != 0 {
-        sum = (sum & 0xffff) + (sum >> 16);
-    }
-    !(sum as u16)
+fn ipv4_from_word(word: u32) -> Ipv4Address {
+    Ipv4Address::new(
+        ((word >> 24) & 0xff) as u8,
+        ((word >> 16) & 0xff) as u8,
+        ((word >> 8) & 0xff) as u8,
+        (word & 0xff) as u8,
+    )
 }
 
-fn zero(address: u64, length: usize) {
-    let mut index = 0usize;
-    while index < length {
-        wr(address, index, 0);
-        index += 1;
-    }
+fn ipv4_word(address: Ipv4Address) -> u32 {
+    u32::from_be_bytes(address.0)
 }
 
-fn build_arp_request(tx_va: u64, mac: &[u8; 6]) -> usize {
-    zero(tx_va, 128);
-    let frame = tx_va + NET_HEADER as u64;
-    let mut index = 0usize;
-    while index < 6 {
-        wr(frame, index, 0xff);
-        wr(frame, 6 + index, mac[index]);
-        index += 1;
-    }
-    wr(frame, 12, 0x08);
-    wr(frame, 13, 0x06);
-    let arp = 14usize;
-    wr16(frame, arp, 1);
-    wr16(frame, arp + 2, 0x0800);
-    wr(frame, arp + 4, 6);
-    wr(frame, arp + 5, 4);
-    wr16(frame, arp + 6, 1);
-    index = 0;
-    while index < 6 {
-        wr(frame, arp + 8 + index, mac[index]);
-        index += 1;
-    }
-    while index < 10 {
-        wr(frame, arp + 8 + index, 0);
-        index += 1;
-    }
-    index = 0;
-    while index < 4 {
-        wr(frame, arp + 14 + index, SRC_IP[index]);
-        wr(frame, arp + 18 + index, 0);
-        wr(frame, arp + 24 + index, GW_IP[index]);
-        index += 1;
-    }
-    NET_HEADER + FRAME_MIN
-}
-
-fn build_icmp_request(tx_va: u64, mac: &[u8; 6], gateway_mac: &[u8; 6]) -> usize {
-    zero(tx_va, 128);
-    let frame = tx_va + NET_HEADER as u64;
-    let mut index = 0usize;
-    while index < 6 {
-        wr(frame, index, gateway_mac[index]);
-        wr(frame, 6 + index, mac[index]);
-        index += 1;
-    }
-    wr(frame, 12, 0x08);
-    wr(frame, 13, 0x00);
-    let ip = 14usize;
-    let payload = b"capax-net";
-    let total = 20usize + 8 + payload.len();
-    wr(frame, ip, 0x45);
-    wr(frame, ip + 1, 0);
-    wr16(frame, ip + 2, total as u16);
-    wr16(frame, ip + 4, 0x1234);
-    wr16(frame, ip + 6, 0x4000);
-    wr(frame, ip + 8, 64);
-    wr(frame, ip + 9, 1);
-    wr16(frame, ip + 10, 0);
-    index = 0;
-    while index < 4 {
-        wr(frame, ip + 12 + index, SRC_IP[index]);
-        wr(frame, ip + 16 + index, GW_IP[index]);
-        index += 1;
-    }
-    let ip_sum = checksum(tx_va, NET_HEADER + ip, 20);
-    wr16(frame, ip + 10, ip_sum);
-    let icmp = ip + 20;
-    wr(frame, icmp, 8);
-    wr(frame, icmp + 1, 0);
-    wr16(frame, icmp + 4, 0x1234);
-    wr16(frame, icmp + 6, 1);
-    index = 0;
-    while index < payload.len() {
-        wr(frame, icmp + 8 + index, payload[index]);
-        index += 1;
-    }
-    let icmp_sum = checksum(tx_va, NET_HEADER + icmp, 8 + payload.len());
-    wr16(frame, icmp + 2, icmp_sum);
-    NET_HEADER + FRAME_MIN
-}
-
-fn frame_ethertype(rx_va: u64) -> u16 {
-    let frame = rx_va + NET_HEADER as u64;
-    ((rd(frame, 12) as u16) << 8) | rd(frame, 13) as u16
-}
-
-fn parse_arp_reply(rx_va: u64) -> Option<[u8; 6]> {
-    if frame_ethertype(rx_va) != 0x0806 {
-        return None;
-    }
-    let frame = rx_va + NET_HEADER as u64;
-    let arp = 14usize;
-    if rd(frame, arp + 6) != 0 || rd(frame, arp + 7) != 2 {
-        return None;
-    }
-    let mut source_ip = [0u8; 4];
-    let mut index = 0usize;
-    while index < 4 {
-        source_ip[index] = rd(frame, arp + 14 + index);
-        index += 1;
-    }
-    if source_ip != GW_IP {
-        return None;
-    }
-    let mut mac = [0u8; 6];
-    index = 0;
-    while index < 6 {
-        mac[index] = rd(frame, arp + 8 + index);
-        index += 1;
-    }
-    Some(mac)
-}
-
-fn parse_icmp_reply(rx_va: u64) -> bool {
-    if frame_ethertype(rx_va) != 0x0800 {
-        return false;
-    }
-    let frame = rx_va + NET_HEADER as u64;
-    let ip = 14usize;
-    if rd(frame, ip + 9) != 1 {
-        return false;
-    }
-    let mut source = [0u8; 4];
-    let mut index = 0usize;
-    while index < 4 {
-        source[index] = rd(frame, ip + 12 + index);
-        index += 1;
-    }
-    if source != GW_IP {
-        return false;
-    }
-    rd(frame, ip + 20) == 0
-}
-
-fn arp_and_icmp(
-    transport: &Transport,
-    rx: &mut VirtQueue,
-    tx: &mut VirtQueue,
-    block: u32,
-    rx_va: u64,
-    rx_pa: u64,
-    tx_va: u64,
-    tx_pa: u64,
-    mac: &[u8; 6],
-) -> Option<[u8; 6]> {
-    if !submit_rx(transport, rx, rx_va, rx_pa) {
-        return None;
-    }
-    let length = build_arp_request(tx_va, mac);
-    if !send_frame(transport, tx, block, tx_va, tx_pa, length) {
-        return None;
-    }
-    let mut frames = 0usize;
-    let gateway_mac = loop {
-        if frames > 16 {
-            return None;
+fn handle_net_request(
+    message: &rt::Message,
+    reply: u32,
+    iface: &mut Interface,
+    device: &mut NetDevice,
+    sockets: &mut SocketSet<'static>,
+    clients: &mut [NetSocket; MAX_NET_SOCKETS],
+) {
+    if message.tag == rt::MSG_NET_SOCKET {
+        let kind = message.words[0] as u8;
+        match alloc_socket(sockets, clients, kind) {
+            Some(identifier) => net_reply(reply, 0, identifier),
+            None => net_reply(reply, 1, 0),
         }
-        frames += 1;
-        if !wait_queue(transport, rx, block) || !finish_queue(transport, rx, block) {
-            return None;
+        return;
+    }
+    if message.tag == rt::MSG_NET_CLOSE {
+        let identifier = message.words[0];
+        if let Some(client) = find_socket(clients, identifier) {
+            if let Some(handle) = client.handle {
+                if client.kind == 1 {
+                    let _ = sockets.get_mut::<tcp::Socket>(handle).close();
+                }
+                let _ = sockets.remove(handle);
+            }
+            client.used = false;
+            client.handle = None;
+            net_reply(reply, 0, 0);
+        } else {
+            net_reply(reply, 1, 0);
         }
-        if frame_ethertype(rx_va) == 0x0806 {
-            if let Some(found) = parse_arp_reply(rx_va) {
-                break found;
+        return;
+    }
+    if message.tag == rt::MSG_NET_CONNECT {
+        let identifier = message.words[0];
+        let address = ipv4_from_word(message.words[1]);
+        let port = message.words[2] as u16;
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        let mut local_port = 0u16;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+            local_port = client.local_port;
+        }
+        if !found || handle.is_none() {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        let handle = handle.unwrap();
+        let remote = (IpAddress::Ipv4(address), port);
+        if kind == 2 {
+            let socket = sockets.get_mut::<udp::Socket>(handle);
+            if socket.bind(local_port).is_err() {
+                net_reply(reply, 1, 0);
+                return;
+            }
+            if let Some(client) = find_socket(clients, identifier) {
+                client.peer = Some(IpEndpoint::new(IpAddress::Ipv4(address), port));
+            }
+            net_reply(reply, 0, 0);
+            return;
+        }
+        {
+            let cx = iface.context();
+            let socket = sockets.get_mut::<tcp::Socket>(handle);
+            if socket.connect(cx, remote, local_port).is_err() {
+                net_reply(reply, 1, 0);
+                return;
             }
         }
-        if !submit_rx(transport, rx, rx_va, rx_pa) {
-            return None;
+        let start = rt::monotonic_millis();
+        loop {
+            let now = Instant::from_millis(rt::monotonic_millis() as i64);
+            iface.poll(now, device, sockets);
+            let state = sockets.get_mut::<tcp::Socket>(handle).state();
+            if state == tcp::State::Established {
+                net_reply(reply, 0, 0);
+                return;
+            }
+            if state == tcp::State::Closed || state == tcp::State::TimeWait {
+                net_reply(reply, 1, 0);
+                return;
+            }
+            if rt::monotonic_millis().saturating_sub(start) > 10_000 {
+                net_reply(reply, 1, 0);
+                return;
+            }
+            core::hint::spin_loop();
         }
-    };
-    send_bytes(ARP_OK);
-    print_mac(GW_PREFIX, &gateway_mac);
+    }
+    if message.tag == rt::MSG_NET_SEND {
+        let identifier = message.words[0];
+        let length = core::cmp::min(message.words[1] as usize, 4096);
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        let mut peer = None;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+            peer = client.peer;
+        }
+        if !found || handle.is_none() {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        let handle = handle.unwrap();
+        let data = &net_shared()[..length];
+        if kind == 2 {
+            let endpoint = match peer {
+                Some(endpoint) => endpoint,
+                None => {
+                    net_reply(reply, 1, 0);
+                    return;
+                }
+            };
+            let socket = sockets.get_mut::<udp::Socket>(handle);
+            if socket.send_slice(data, endpoint).is_err() {
+                net_reply(reply, 1, 0);
+                return;
+            }
+            let now = Instant::from_millis(rt::monotonic_millis() as i64);
+            iface.poll(now, device, sockets);
+            net_reply(reply, 0, length as u32);
+            return;
+        }
+        let start = rt::monotonic_millis();
+        loop {
+            let sent = {
+                let socket = sockets.get_mut::<tcp::Socket>(handle);
+                if socket.can_send() {
+                    match socket.send_slice(data) {
+                        Ok(count) => count,
+                        Err(_) => 0,
+                    }
+                } else {
+                    0
+                }
+            };
+            if sent > 0 {
+                let now = Instant::from_millis(rt::monotonic_millis() as i64);
+                iface.poll(now, device, sockets);
+                net_reply(reply, 0, sent as u32);
+                return;
+            }
+            let now = Instant::from_millis(rt::monotonic_millis() as i64);
+            iface.poll(now, device, sockets);
+            if rt::monotonic_millis().saturating_sub(start) > 10_000 {
+                net_reply(reply, 1, 0);
+                return;
+            }
+            core::hint::spin_loop();
+        }
+    }
+    if message.tag == rt::MSG_NET_RECV {
+        let identifier = message.words[0];
+        let maximum = core::cmp::min(message.words[1] as usize, 4096);
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+        }
+        if !found || handle.is_none() || maximum == 0 {
+            net_reply2(reply, 1, 0, 0);
+            return;
+        }
+        let handle = handle.unwrap();
+        let start = rt::monotonic_millis();
+        loop {
+            let now = Instant::from_millis(rt::monotonic_millis() as i64);
+            iface.poll(now, device, sockets);
+            if kind == 2 {
+                let result = {
+                    let socket = sockets.get_mut::<udp::Socket>(handle);
+                    if socket.can_recv() {
+                        if let Ok((count, meta)) = socket.recv_slice(&mut net_shared()[..maximum]) {
+                            Some((count, meta.endpoint))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                };
+                if let Some((count, endpoint)) = result {
+                    let IpAddress::Ipv4(address) = endpoint.addr;
+                    let address_word = ipv4_word(address);
+                    net_reply3(reply, 0, count as u32, address_word, endpoint.port as u32);
+                    return;
+                }
+            } else {
+                let done = {
+                    let socket = sockets.get_mut::<tcp::Socket>(handle);
+                    if socket.can_recv() {
+                        match socket.recv_slice(&mut net_shared()[..maximum]) {
+                            Ok(count) => Some((count, true)),
+                            Err(_) => Some((0, true)),
+                        }
+                    } else if !socket.may_recv() {
+                        Some((0, true))
+                    } else {
+                        None
+                    }
+                };
+                if let Some((count, _)) = done {
+                    net_reply(reply, 0, count as u32);
+                    return;
+                }
+            }
+            if rt::monotonic_millis().saturating_sub(start) > 10_000 {
+                net_reply(reply, 1, 0);
+                return;
+            }
+            core::hint::spin_loop();
+        }
+    }
+    net_reply(reply, 1, 0);
+}
 
-    if !submit_rx(transport, rx, rx_va, rx_pa) {
-        return None;
+struct NetRx {
+    frame: Vec<u8>,
+}
+
+impl RxToken for NetRx {
+    fn consume<R, F>(self, f: F) -> R
+    where
+        F: FnOnce(&mut [u8]) -> R,
+    {
+        let mut frame = self.frame;
+        f(&mut frame)
     }
-    let length = build_icmp_request(tx_va, mac, &gateway_mac);
-    if !send_frame(transport, tx, block, tx_va, tx_pa, length) {
-        return None;
+}
+
+struct NetTx;
+
+impl TxToken for NetTx {
+    fn consume<R, F>(self, len: usize, f: F) -> R
+    where
+        F: FnOnce(&mut [u8]) -> R,
+    {
+        let mut frame = vec![0u8; len];
+        let result = f(&mut frame);
+        let _ = send_frame(&frame);
+        result
     }
-    frames = 0;
-    loop {
-        if frames > 16 {
-            return None;
-        }
-        frames += 1;
-        if !wait_queue(transport, rx, block) || !finish_queue(transport, rx, block) {
-            return None;
-        }
-        if parse_icmp_reply(rx_va) {
-            break;
-        }
-        if !submit_rx(transport, rx, rx_va, rx_pa) {
-            return None;
-        }
+}
+
+struct NetDevice;
+
+impl Device for NetDevice {
+    type RxToken<'a> = NetRx;
+    type TxToken<'a> = NetTx;
+
+    fn receive(&mut self, _timestamp: Instant) -> Option<(NetRx, NetTx)> {
+        receive_frame().map(|frame| (NetRx { frame }, NetTx))
     }
-    send_bytes(ICMP_OK);
-    Some(gateway_mac)
+
+    fn transmit(&mut self, _timestamp: Instant) -> Option<NetTx> {
+        Some(NetTx)
+    }
+
+    fn capabilities(&self) -> DeviceCapabilities {
+        let mut capabilities = DeviceCapabilities::default();
+        capabilities.medium = Medium::Ethernet;
+        capabilities.max_transmission_unit = 1514;
+        capabilities.max_burst_size = Some(1);
+        capabilities
+    }
 }
 
 #[link_section = ".text._start"]
@@ -392,7 +752,8 @@ fn arp_and_icmp(
 pub extern "C" fn _start() -> ! {
     send_bytes(START);
     let block = rt::BOOTSTRAP_CAP0;
-    let control = rt::BOOTSTRAP_CAP1;
+    let request = rt::BOOTSTRAP_CAP1;
+    let reply = rt::BOOTSTRAP_CAP2;
     let mmio_address = match rt::device_map(block) {
         Ok(address) => address,
         Err(_) => fail(),
@@ -460,13 +821,13 @@ pub extern "C" fn _start() -> ! {
         fail();
     }
     transport.driver_ok();
-    let mut rx = VirtQueue::new(
+    let rx = VirtQueue::new(
         QUEUE_NUM,
         queue_va + RX_DESC,
         queue_va + RX_AVAIL,
         queue_va + RX_USED,
     );
-    let mut tx = VirtQueue::new(
+    let tx = VirtQueue::new(
         QUEUE_NUM,
         queue_va + TX_DESC,
         queue_va + TX_AVAIL,
@@ -488,22 +849,104 @@ pub extern "C" fn _start() -> ! {
     }
     print_mac(MAC_PREFIX, &mac);
 
-    let rx_va = queue_va + RX_DATA;
-    let rx_pa = queue_pa + RX_DATA;
-    let tx_va = queue_va + TX_DATA;
-    let tx_pa = queue_pa + TX_DATA;
-    match arp_and_icmp(
-        &transport, &mut rx, &mut tx, block, rx_va, rx_pa, tx_va, tx_pa, &mac,
-    ) {
-        Some(_) => {}
-        None => fail(),
+    let state = NetState {
+        transport,
+        rx,
+        tx,
+        block,
+        rx_va: queue_va + RX_DATA,
+        rx_pa: queue_pa + RX_DATA,
+        tx_va: queue_va + TX_DATA,
+        tx_pa: queue_pa + TX_DATA,
+    };
+    unsafe {
+        NET = Some(state);
     }
-    send_bytes(IO_OK);
+    unsafe {
+        if let Some(state) = NET.as_mut() {
+            if !submit_rx(state) {
+                fail();
+            }
+        }
+    }
 
-    loop {
-        if rt::endpoint_recv_blocking(control).is_err() {
+    let mut device = NetDevice;
+    let mut config = IfaceConfig::new(EthernetAddress(mac).into());
+    config.random_seed = rt::monotonic_ticks().unwrap_or(0);
+    let now = Instant::from_millis(rt::monotonic_millis() as i64);
+    let mut iface = Interface::new(config, &mut device, now);
+    let mut sockets = SocketSet::new(Vec::new());
+    let dhcp_handle = sockets.add(dhcpv4::Socket::new());
+    let start = rt::monotonic_millis();
+    let mut configured = false;
+    while !configured {
+        let now = Instant::from_millis(rt::monotonic_millis() as i64);
+        iface.poll(now, &mut device, &mut sockets);
+        match sockets.get_mut::<dhcpv4::Socket>(dhcp_handle).poll() {
+            Some(dhcpv4::Event::Configured(config)) => {
+                let address = config.address;
+                let router = config.router;
+                iface.update_ip_addrs(|addrs| {
+                    addrs.clear();
+                    let _ = addrs.push(IpCidr::Ipv4(address));
+                });
+                if let Some(router) = router {
+                    let _ = iface.routes_mut().add_default_ipv4_route(router);
+                }
+                print_ip(DHCP_PREFIX, &address.address().0, b"\n");
+                configured = true;
+            }
+            Some(dhcpv4::Event::Deconfigured) => {
+                iface.update_ip_addrs(|addrs| addrs.clear());
+            }
+            None => {}
+        }
+        if !configured && rt::monotonic_millis().saturating_sub(start) > 15_000 {
             fail();
         }
+        core::hint::spin_loop();
+    }
+    send_bytes(STACK_OK);
+    send_bytes(IO_OK);
+
+    let attach = match rt::endpoint_recv_cap_blocking(request) {
+        Ok(received) if received.message.tag == rt::MSG_NET_ATTACH && received.capability != 0 => {
+            received
+        }
+        _ => fail(),
+    };
+    let shared_address = match rt::shared_map(attach.capability) {
+        Ok(address) => address,
+        Err(_) => fail(),
+    };
+    unsafe {
+        NET_SHARED = shared_address;
+    }
+    let mut ack = rt::Message::new(rt::MSG_NET_REPLY);
+    ack.words[0] = 0;
+    ack.len = 1;
+    if rt::endpoint_send_blocking(reply, &ack).is_err() {
+        fail();
+    }
+    let mut clients = [EMPTY_NET_SOCKET; MAX_NET_SOCKETS];
+    loop {
+        let now = Instant::from_millis(rt::monotonic_millis() as i64);
+        iface.poll(now, &mut device, &mut sockets);
+        match rt::endpoint_recv(request) {
+            Ok(message) => {
+                handle_net_request(
+                    &message,
+                    reply,
+                    &mut iface,
+                    &mut device,
+                    &mut sockets,
+                    &mut clients,
+                );
+            }
+            Err(rt::ERROR_WOULD_BLOCK) => {}
+            Err(_) => fail(),
+        }
+        core::hint::spin_loop();
     }
 }
 

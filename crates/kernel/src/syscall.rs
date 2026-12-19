@@ -12,7 +12,7 @@
 use crate::process::Blockable;
 use capax_abi::{
     Badge, DeviceDescription, Error, Handle, Message, Rights, SysResult, DMA_FLAG_SURFACE,
-    SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE, SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM,
+    SYSCALL_CAP_DUP, SYSCALL_CAP_REVOKE, SYSCALL_CLOCK, SYSCALL_CONSOLE_READ, SYSCALL_DEVICE_CLAIM,
     SYSCALL_DEVICE_COUNT, SYSCALL_DEVICE_INFO, SYSCALL_DEVICE_IRQ_ACK, SYSCALL_DEVICE_IRQ_WAIT,
     SYSCALL_DEVICE_MAP, SYSCALL_DMA_CREATE, SYSCALL_DMA_MAP, SYSCALL_DMA_PHYS,
     SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV, SYSCALL_ENDPOINT_RECV_CAP,
@@ -414,6 +414,7 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_WAIT => Some(wait(process, args)),
         SYSCALL_CONSOLE_READ => Some(console_read()),
         SYSCALL_EXEC => Some(Error::NotSupported.as_wire()),
+        SYSCALL_CLOCK => Some(crate::percpu::monotonic_ticks() as isize),
         SYSCALL_SHARED_CREATE => Some(shared_create(process, args)),
         SYSCALL_SHARED_MAP => Some(shared_map(process, args)),
         _ => None,
@@ -453,7 +454,8 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_CONSOLE_READ
         | SYSCALL_EXEC
         | SYSCALL_SHARED_CREATE
-        | SYSCALL_SHARED_MAP => {
+        | SYSCALL_SHARED_MAP
+        | SYSCALL_CLOCK => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),

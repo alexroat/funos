@@ -199,12 +199,13 @@ x86_64 block/fs remain future work (ADR-0065/0066).
 #### M4c - network
 
 `virtio-net`, packet-queue service, network stack service using smoltcp, and
-native endpoint/queue APIs. No sockets in the driver or native network service.
-Acceptance: DHCP, ICMP (ping), UDP, TCP, DNS, and a minimal HTTP GET demo over
-QEMU user-mode networking on all targets.
-**M4c.1 status:** a separate arm64 virtio-net service reads the MAC, owns RX/TX
-virtqueues and completes ARP + ICMP echo over QEMU user-mode networking
-(ADR-0067). The control API, DHCP, DNS, UDP, TCP and HTTP client remain next.
+native endpoint/queue APIs. Acceptance: DHCP, ICMP (ping), UDP, TCP, DNS, and a
+minimal HTTP GET demo over QEMU user-mode networking on all targets.
+**M4c status:** a separate arm64 virtio-net service now runs smoltcp with DHCP;
+the POSIX service exposes TCP/UDP client sockets `socket/connect/send/recv`
+(ADR-0099; ADR-0067 was the device-path self-test). DNS, HTTP client, UDP
+POSIX smoke and server/listen/accept remain next; process/signal semantics and
+POSIX-first UI are the other open POSIX work.
 
 #### M4d - audio
 

@@ -63,7 +63,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   name, verifies it through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a
   58-byte directory; native terminal smoke uses a 57-byte name and
   host-verifies it after reboot. Host `tools/fat32.py` parses LFN entries.
-- H618 reduced initrd is 341,864 bytes (below the 512 KiB limit at this
+- H618 reduced initrd is 386,944 bytes (below the 512 KiB limit at this
   checkpoint).
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
@@ -117,7 +117,7 @@ stereo, sixteen 440 Hz playback periods, control/TX queue verification
 (ADR-0068). M4e.1 adds a desktop shell on QEMU arm64 virt with a panel, launcher
 icons, taskbar and a framed 64x20 terminal window running the real shell and
 filesystem (ADR-0069). M4e.2 adds an opt-in mouse, pointer, clickable launchers
-and window hide/show (ADR-0074). The network API/DHCP/TCP/HTTP stack, pointer/window
+and window hide/show (ADR-0074). The network stack now runs smoltcp/DHCP and provides POSIX client sockets; network servers/DNS/HTTP, process/signals, pointer/window
 management UX, H618 firmware flashing/UART validation and physical drivers are
 next. ADR-0070 adds the H618 early-boot kernel/DTB/boot-script scaffold,
 ADR-0071 the optional mainline U-Boot/SPL/ATF build (931,409-byte combined
@@ -137,20 +137,21 @@ arm64 (M4a.3b2), a user-space virtio-gpu 2D display service with QMP-verified
 keys (M4a.5), a terminal service with a native visual shell (M4a.6), and the
 same visual stack on x86_64 through virtio-pci (M4a.7), now with PCI INTx/PIC
 interrupt completion (ADR-0058), but still no general MSI/IOAPIC framework,
-kernel framebuffer, restartable device manager, network protocol API or POSIX
-layer; audio now has a virtio-snd playback self-test. The device manager is a separate service (ADR-0059); terminal scrollback
+kernel framebuffer, restartable device manager or a full POSIX process/signal
+layer; the network stack now provides DHCP and POSIX client sockets; audio has a
+virtio-snd playback self-test. The device manager is a separate service (ADR-0059); terminal scrollback
 and QMP Shift are present (ADR-0060), and x86_64 exec/exec-smoke is present
 (ADR-0061). M4a is accepted and the remediation is complete; M4b is in
 progress. Board target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64 virt is
 the pre-hardware path. The arm32 H3 QEMU target boots with serial output
 (ADR-0062) but is only a board-like test, not the target. M4b.2, M4c.1, M4d.1 and M4e.1 now provide
-persistent CAPAXFS files/block I/O, a desktop shell with a terminal window,
-virtio-net ARP/ICMP and virtio-snd playback on QEMU arm64 virt
+persistent FAT32/ext4 files/block I/O, a desktop shell with a terminal window,
+smoltcp DHCP/TCP/UDP with POSIX client sockets and virtio-snd playback on QEMU arm64 virt
 (ADR-0064..0069), the H618 early-boot scaffold is build-checked (ADR-0070), and
 the optional U-Boot/SPL/ATF firmware build is verified (ADR-0071), the early SD
 image is mount-checked (ADR-0072) and the serial-initrd variant is build-checked
-(ADR-0073); network API/protocols, mouse/window UX, H618 flashing/UART
-validation and physical drivers are next. The reopened M3.5
+(ADR-0073); network servers/DNS/HTTP, POSIX process/signals, mouse/window UX,
+H618 flashing/UART validation and physical drivers are next. The reopened M3.5
 gate is closed green by ADR-0046.
 
 ## M3.5h: scheduler lock split (complete 2026-12-18)
@@ -1460,7 +1461,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 385.78 s with Rust 1.80 and FAT32+ext4 (154 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (virtio-net ARP/ICMP), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 195.47 s with Rust 1.80, FAT32/ext4 and POSIX network sockets (155 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1597,11 +1598,12 @@ M4a.7 (x86_64 user boot, virtio-pci and visual stack) are complete. The
 post-acceptance remediation (INTx/PIC, separate device manager, scrollback/QMP
 Shift, x86_64 exec-smoke) is also complete (ADR-0058..0061). The current target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64
 virt is the pre-hardware path. M4b.2 now provides persistent CAPAXFS files and
-`ls`/`cat`/`save`/`rm` in the graphical terminal shell; M4c.1 adds a virtio-net
-ARP/ICMP service, M4d.1 adds virtio-snd playback and M4e.1 adds the desktop
-shell (ADR-0065..0069). Next: network API/DHCP and protocol stack, mouse/window
-management, H618 U-Boot/SPL/DTB and physical drivers including the H618 audio
-codec (early kernel/DTB/boot-script scaffold now build-checked, ADR-0070). The H3 QEMU target remains a board-like arm32
+`ls`/`cat`/`save`/`rm` in the graphical terminal shell; M4c.1 added a virtio-net ARP/ICMP service; ADR-0099 replaces it with a
+smoltcp DHCP/TCP/UDP stack and POSIX client sockets. M4d.1 adds virtio-snd
+playback and M4e.1 adds the desktop shell (ADR-0065..0069). Next: network
+servers/DNS/HTTP, process/signal semantics, mouse/window management, H618
+U-Boot/SPL/DTB and physical drivers including the H618 audio codec (early
+kernel/DTB/boot-script scaffold now build-checked, ADR-0070). The H3 QEMU target remains a board-like arm32
 test. See `docs/m4a-plan.md` and ADR-0063..0068.
 
 Still required before M3 service code hardens: fix the kernel virtual
@@ -1748,4 +1750,5 @@ boundary
 - 2026-12-18: M4e.2 desktop pointer/launchers: opt-in virtio mouse, second input service, save-under pointer, clickable icons/window hide, `desktop-mouse-smoke`, 149 smokes. See ADR-0074.
 - 2026-12-18: H618 serial-initrd variant: init-smoke kernel, 256 KiB initrd, serial DTBs with capax.initrd bootargs and a second 64 MiB SD image. Built/mount-checked on macOS; not booted. See ADR-0073. `make ci` passed in 72.80 s with 0 warnings, 143 smokes, h618-check and h618-serial-check.
 - 2026-12-20: Rust 1.80.0 toolchain migration (ADR-0097): target/LLVM data-layout, large-section linker scripts, core_io compatibility, clippy/cfg warning cleanup; CI 330.00 s, 150 smokes, 0 warnings, 105 host tests; H618 base 299,840 bytes. Next: integrate ext4_rs.
-- 2026-12-20: standard ext4 backend (ADR-0098): ext4_rs 1.3.3 + bitflags 2.13.2, FS protocol branch, 4 KiB block adapter with 64-sector cache, 128 KiB user stacks, 256 KiB FS heap, mke2fs images, native/POSIX ext4 smokes and reboot persistence; H618 base 341,864 bytes; clean CI 385.78 s, 154 smokes, 0 warnings, 105 host tests.
+- 2026-12-20: standard ext4 backend (ADR-0098): ext4_rs 1.3.3 + bitflags 2.13.2, FS protocol branch, 4 KiB block adapter with 64-sector cache, 128 KiB user stacks, 256 KiB FS heap, mke2fs images, native/POSIX ext4 smokes and reboot persistence; H618 base 341,864 bytes at that milestone; clean CI 385.78 s, 154 smokes, 0 warnings, 105 host tests.
+- 2026-12-20: smoltcp network stack and POSIX TCP sockets (ADR-0099): DHCP, net request/reply + shared-page attach, SYSCALL_CLOCK, C socket/connect/send/recv; posix-net-smoke reaches a host server through QEMU user-mode networking; CI 195.47 s, 155 smokes, 0 warnings, 105 host tests; H618 base 386,944 bytes.

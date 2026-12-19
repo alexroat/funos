@@ -939,6 +939,20 @@ pub extern "C" fn _start() -> ! {
         filesystem_request = 0;
         filesystem_reply = 0;
     }
+    let net_request = match rt::cap_dup(rt::BOOTSTRAP_CAP4, rt::RIGHTS_SEND) {
+        Ok(duplicate) => {
+            let _ = rt::cap_revoke(duplicate);
+            rt::BOOTSTRAP_CAP4
+        }
+        Err(_) => 0,
+    };
+    let net_reply = match rt::cap_dup(rt::BOOTSTRAP_CAP5, rt::RIGHTS_RECV) {
+        Ok(duplicate) => {
+            let _ = rt::cap_revoke(duplicate);
+            rt::BOOTSTRAP_CAP5
+        }
+        Err(_) => 0,
+    };
 
     let surface_message = match rt::endpoint_recv_cap_blocking(control) {
         Ok(received) => received,
@@ -991,12 +1005,16 @@ pub extern "C" fn _start() -> ! {
         Ok(handle) => handle,
         Err(_) => fail(),
     };
-    let _shell = match rt::spawn(
+    let _shell = match rt::spawn_caps(
         b"shell",
-        shell_output,
-        shell_input,
-        filesystem_request,
-        filesystem_reply,
+        &[
+            shell_output,
+            shell_input,
+            filesystem_request,
+            filesystem_reply,
+            net_request,
+            net_reply,
+        ],
     ) {
         Ok(handle) => handle,
         Err(_) => fail(),

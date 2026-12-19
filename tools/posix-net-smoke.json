@@ -1,0 +1,10 @@
+[
+  {
+    "expect": "capax-shell: ready",
+    "send": "run nettest\r"
+  },
+  {
+    "expect": "capax-nettest: reply capax-net-ok",
+    "send": "echo done\r"
+  }
+]

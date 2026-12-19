@@ -1128,3 +1128,18 @@ Observed markers (QEMU/TCG, one vCPU):
   bytes. Journal replay and metadata checksum maintenance are not implemented.
 - Full CI with ext4 smokes: exit 0 in **385.78 s**, **154 smoke OK**, **0
   warnings**, **105 host tests**. FAT32 smokes continue to pass.
+
+## M4c.2 smoltcp/DHCP and POSIX sockets (2026-12-20)
+
+- Net service: smoltcp 0.11.0, DHCP against QEMU user-mode networking; markers
+  `capax-net: stack ready`, `capax-net: dhcp 10.0.2.15`, `capax-net: io ok`.
+  `m4c-net-smoke` boots to these markers in ~0.1 s QEMU wall time.
+- POSIX TCP client: `posix-net-smoke` (C `socket/connect/send/recv`) against a
+  host Python server at 10.0.2.2:18080; QEMU boot + request + reply completes
+  in ~0.5 s. Max 40-byte send / 52-byte recv per call; 8 sockets.
+- H618 reduced serial initrd base: 386,944 bytes; full QEMU initrd: 454,224
+  bytes. Host initrd and H618 padding remain under 512 KiB.
+- Limits: no socket server/listen/accept, UDP POSIX smoke, DNS/HTTP, nonblocking,
+  IPv6, AF_UNIX, or socket inheritance across fork.
+- CI with network/socket tests: exit 0 in **195.47 s**, **155 smoke OK**,
+  **0 warnings**, **105 host tests**.

@@ -30,6 +30,8 @@ pub const SYSCALL_FORK: u32 = 0x2a;
 pub const SYSCALL_GETPID: u32 = 0x2b;
 pub const SYSCALL_PROCESS_PID: u32 = 0x2c;
 pub const SYSCALL_GETPPID: u32 = 0x2d;
+/// Monotonic 100 Hz kernel ticks since boot. A mechanism, not a wall clock.
+pub const SYSCALL_CLOCK: u32 = 0x2e;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -77,6 +79,7 @@ mod tests {
             SYSCALL_GETPID,
             SYSCALL_PROCESS_PID,
             SYSCALL_GETPPID,
+            SYSCALL_CLOCK,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

@@ -19,6 +19,7 @@ pub const SYSCALL_FORK: u64 = 0x2a;
 pub const SYSCALL_GETPID: u64 = 0x2b;
 pub const SYSCALL_PROCESS_PID: u64 = 0x2c;
 pub const SYSCALL_GETPPID: u64 = 0x2d;
+pub const SYSCALL_CLOCK: u64 = 0x2e;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
@@ -144,6 +145,18 @@ pub const MSG_POSIX_REGISTER: u32 = 69;
 pub const MSG_POSIX_NAME_PART: u32 = 72;
 pub const MSG_POSIX_PATH_PART: u32 = 73;
 pub const MSG_POSIX_DATA_PART: u32 = 74;
+pub const MSG_NET_ATTACH: u32 = 80;
+pub const MSG_NET_SOCKET: u32 = 81;
+pub const MSG_NET_CONNECT: u32 = 82;
+pub const MSG_NET_BIND: u32 = 83;
+pub const MSG_NET_SEND: u32 = 84;
+pub const MSG_NET_RECV: u32 = 85;
+pub const MSG_NET_CLOSE: u32 = 86;
+pub const MSG_NET_REPLY: u32 = 87;
+pub const MSG_POSIX_SOCKET: u32 = 90;
+pub const MSG_POSIX_CONNECT: u32 = 91;
+pub const MSG_POSIX_SEND: u32 = 92;
+pub const MSG_POSIX_RECV: u32 = 93;
 
 pub type SysResult<T> = Result<T, i64>;
 
@@ -787,6 +800,18 @@ pub fn spawn_caps(name: &[u8], caps: &[u32]) -> SysResult<u32> {
 pub fn getpid() -> SysResult<u32> {
     let value = unsafe { syscall3(SYSCALL_GETPID, 0, 0, 0) };
     decode(value).map(|value| value as u32)
+}
+
+pub fn monotonic_ticks() -> SysResult<u64> {
+    let value = unsafe { syscall3(SYSCALL_CLOCK, 0, 0, 0) };
+    decode(value)
+}
+
+pub fn monotonic_millis() -> u64 {
+    match monotonic_ticks() {
+        Ok(ticks) => ticks * 10,
+        Err(_) => 0,
+    }
 }
 
 pub fn getppid() -> SysResult<u32> {

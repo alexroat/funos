@@ -647,6 +647,7 @@ fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {
         let mut queue = runqueue(cpu).lock();
         if count_tick {
             queue.tick();
+            crate::percpu::note_monotonic_tick(cpu);
             #[cfg(feature = "task-tlb-smoke")]
             if let Some(current) = queue.current() {
                 if let Some(root) = threads.address_space(current) {

@@ -18,9 +18,9 @@ remain future milestones. The current target is Orange Pi Zero 3 / H618 64-bit (
 virt is the pre-hardware path. M4b.2 provides a virtio-blk block service, a
 persistent CAPAXFS filesystem service and a graphical terminal shell with file
 commands on arm64 QEMU virt (ADR-0064..0066); M4c.1 adds a virtio-net service
-with ARP/ICMP over QEMU user-mode networking (ADR-0067); M4d.1 adds virtio-snd
+with smoltcp DHCP/TCP/UDP over QEMU user-mode networking and POSIX client sockets (ADR-0099; earlier ARP/ICMP path ADR-0067); M4d.1 adds virtio-snd
 playback (ADR-0068) and M4e.1 adds a keyboard-only desktop shell with a terminal
-window (ADR-0069). The network protocol API/DHCP/TCP stack, pointer/window
+window (ADR-0069). The network server API/DNS/HTTP, pointer/window
 management, H618 audio codec and physical drivers are not implemented yet. The
 H618 early-boot kernel/DTB/U-Boot-script scaffold is build-checked (ADR-0070)
 and mainline U-Boot/SPL/ATF are built (ADR-0071), a 64 MiB SD image is

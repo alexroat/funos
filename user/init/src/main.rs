@@ -406,6 +406,16 @@ fn spawn_required4(name: &[u8], cap0: u32, cap1: u32, cap2: u32, cap3: u32) -> u
     }
 }
 
+fn spawn_required6(name: &[u8], caps: [u32; 6]) -> u32 {
+    match rt::spawn_caps(name, &caps) {
+        Ok(handle) => handle,
+        Err(_) => {
+            let _ = rt::write(SPAWN_FAILED);
+            rt::exit(1);
+        }
+    }
+}
+
 #[link_section = ".text._start"]
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
@@ -606,16 +616,24 @@ pub extern "C" fn _start() -> ! {
     } else {
         0
     };
-    let mut net_control = 0u32;
+    let mut net_request = 0u32;
+    let mut net_reply = 0u32;
     let _net_service = if devices.net != 0 {
-        net_control = match rt::endpoint_create() {
+        net_request = match rt::endpoint_create() {
             Ok(handle) => handle,
             Err(_) => {
                 let _ = rt::write(SPAWN_FAILED);
                 rt::exit(2);
             }
         };
-        let handle = spawn_required(NET_NAME, devices.net, net_control);
+        net_reply = match rt::endpoint_create() {
+            Ok(handle) => handle,
+            Err(_) => {
+                let _ = rt::write(SPAWN_FAILED);
+                rt::exit(2);
+            }
+        };
+        let handle = spawn_required3(NET_NAME, devices.net, net_request, net_reply);
         let _ = rt::write(NET_STARTED);
         let _ = rt::cap_revoke(devices.net);
         handle
@@ -688,8 +706,17 @@ pub extern "C" fn _start() -> ! {
         let ui_name = DESKTOP_NAME;
         #[cfg(not(feature = "desktop-ui"))]
         let ui_name = TERMINAL_NAME;
-        let terminal =
-            spawn_required4(ui_name, input_events, display_control, fs_request, fs_reply);
+        let terminal = spawn_required6(
+            ui_name,
+            [
+                input_events,
+                display_control,
+                fs_request,
+                fs_reply,
+                net_request,
+                net_reply,
+            ],
+        );
         #[cfg(feature = "desktop-ui")]
         let _ = rt::write(DESKTOP_STARTED);
         #[cfg(not(feature = "desktop-ui"))]
@@ -702,7 +729,8 @@ pub extern "C" fn _start() -> ! {
             _block_service,
             _filesystem_service,
             _net_service,
-            net_control,
+            net_request,
+            net_reply,
             _audio_service,
             audio_control,
             block_request,
@@ -731,12 +759,16 @@ pub extern "C" fn _start() -> ! {
         }
     };
     let _console = spawn_required(CONSOLE_NAME, output_endpoint, input_endpoint);
-    let shell = spawn_required4(
+    let shell = spawn_required6(
         SHELL_NAME,
-        output_endpoint,
-        input_endpoint,
-        fs_request,
-        fs_reply,
+        [
+            output_endpoint,
+            input_endpoint,
+            fs_request,
+            fs_reply,
+            net_request,
+            net_reply,
+        ],
     );
     let _ = rt::cap_revoke(input_endpoint);
     let _ = rt::write(SERVICES);
