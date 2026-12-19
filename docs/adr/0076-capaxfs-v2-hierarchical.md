@@ -1,6 +1,6 @@
 # ADR-0076: CAPAXFS v2 hierarchical filesystem and path-aware shell
 
-- Status: Implemented milestone (2026-12-18); POSIX API still not implemented
+- Status: Superseded by ADR-0094 (FAT32); kept as history. Implemented milestone (2026-12-18); POSIX API still not implemented
 - Date: 2026-12-18
 - Related: ADR-0066, ADR-0075
 

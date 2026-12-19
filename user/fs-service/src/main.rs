@@ -1,89 +1,98 @@
-//! M4 POSIX bootstrap filesystem: CAPAXFS v2 (hierarchical, persistent).
+//! Filesystem service backed by a standard FAT32 volume (fatfs crate).
 //!
-//! Sector 0 is the superblock, sectors 1..8 the 64 x 64-byte inode table,
-//! sector 9 the block bitmap and sectors 10..2047 data blocks. Inodes carry
-//! eight direct block pointers (4 KiB per file/directory), parent links and
-//! POSIX-style mode bits. Directory entries are 32 bytes: name[16], inode u16,
-//! type u8, length u8. Paths may be absolute or relative to the service cwd.
+//! The service keeps the Capax FS protocol (paths, file descriptors, shared
+//! page) but no proprietary on-disk format. FAT short (8.3) names are used;
+//! the image is created/prepared by tools/fat32.py and is readable by Linux,
+//! BSD and Windows. LFN source names are a future extension (they need the
+//! `alloc` feature and an allocator in this no_std service).
 //!
-//! Request/reply messages use a shared page: path bytes at offset 2048 and
-//! file data at offset 0. The old flat tags are intentionally retired; the
-//! shell speaks the path protocol.
+//! Disk I/O is implemented as a seekable byte stream over the block service.
+//! Request/reply messages still use the shared page: path bytes at offset 2048
+//! and file data at offset 0.
 
 #![no_std]
 #![no_main]
 
 use capax_runtime as rt;
+use core_io::{Read, Seek, SeekFrom, Write};
 
 static START: &[u8] = b"capax-fs: start\n";
 static READY: &[u8] = b"capax-fs: ready\n";
 static MOUNTED: &[u8] = b"capax-fs: mounted\n";
 static FAILED: &[u8] = b"capax-fs: failed\n";
 
-const MAGIC: [u8; 8] = *b"CAPAXFS2";
-const VERSION: u32 = 2;
 const SECTOR: usize = 512;
-const TOTAL_BLOCKS: usize = 2048;
-const INODE_COUNT: usize = 64;
-const INODE_SIZE: usize = 64;
-const INODE_TABLE_SECTOR: u32 = 1;
-const INODE_SECTORS: u32 = 8;
-const BITMAP_SECTOR: u32 = 9;
-const DATA_START: u32 = 10;
-const ROOT_INODE: u16 = 1;
-const MAX_FILE_BLOCKS: usize = 8;
-const MAX_FILE: usize = 4096;
-const DIR_ENTRY: usize = 32;
-const MAX_NAME: usize = 16;
 const MAX_PATH: usize = 255;
-const MODE_FILE: u32 = 0o100644;
-const MODE_DIR: u32 = 0o040755;
+const MAX_NAME: usize = 16;
 const MAX_FDS: usize = 32;
+const MAX_FD_PATH: usize = 128;
+const MAX_INPUT_NAME: usize = 12; // 8.3
 const O_RDONLY: u32 = 0;
 const O_WRONLY: u32 = 1;
 const O_ACCMODE: u32 = 3;
 const O_CREAT: u32 = 0x40;
 const O_TRUNC: u32 = 0x200;
+const MODE_FILE: u32 = 0o100644;
+const MODE_DIR: u32 = 0o040755;
 
 #[derive(Clone, Copy)]
 struct Fd {
-    inode: u16,
+    path: [u8; MAX_FD_PATH],
+    path_len: usize,
     offset: u32,
     flags: u32,
     used: bool,
 }
 
-static mut SUPERBLOCK: [u8; SECTOR] = [0; SECTOR];
-static mut INODES: [u8; INODE_COUNT * INODE_SIZE] = [0; INODE_COUNT * INODE_SIZE];
-static mut BITMAP: [u8; SECTOR] = [0; SECTOR];
-static mut IO: [u8; SECTOR] = [0; SECTOR];
-static mut DATA: [u8; SECTOR] = [0; SECTOR];
-static mut CWD_INODE: u16 = ROOT_INODE;
 static mut FDS: [Fd; MAX_FDS] = [Fd {
-    inode: 0,
+    path: [0; MAX_FD_PATH],
+    path_len: 0,
     offset: 0,
     flags: 0,
     used: false,
 }; MAX_FDS];
+static mut CWD: [u8; MAX_PATH + 1] = [0; MAX_PATH + 1];
+static mut CWD_LEN: usize = 1;
 static mut SHARED_VA: u64 = 0;
+static mut BLOCK_REQUEST: u32 = 0;
+static mut BLOCK_REPLY: u32 = 0;
+static mut IO: [u8; SECTOR] = [0; SECTOR];
+static mut DATA: [u8; SECTOR] = [0; SECTOR];
+static mut FS: Option<fatfs::FileSystem<Disk>> = None;
 
-fn send_bytes(bytes: &[u8]) {
-    let _ = rt::write(bytes);
+const SECTOR_CACHE_SLOTS: usize = 16;
+
+struct Disk {
+    position: u64,
+    cache: [[u8; SECTOR]; SECTOR_CACHE_SLOTS],
+    tags: [u32; SECTOR_CACHE_SLOTS],
+    valid: [bool; SECTOR_CACHE_SLOTS],
+    next_evict: usize,
 }
 
-fn fail() -> ! {
-    send_bytes(FAILED);
-    rt::exit(1)
+impl Disk {
+    fn load_sector(&mut self, sector: u32) -> Option<usize> {
+        let mut index = 0usize;
+        while index < SECTOR_CACHE_SLOTS {
+            if self.valid[index] && self.tags[index] == sector {
+                return Some(index);
+            }
+            index += 1;
+        }
+        let slot = self.next_evict;
+        self.next_evict = (self.next_evict + 1) % SECTOR_CACHE_SLOTS;
+        if !read_sector(sector, &mut self.cache[slot]) {
+            self.valid[slot] = false;
+            return None;
+        }
+        self.tags[slot] = sector;
+        self.valid[slot] = true;
+        Some(slot)
+    }
 }
 
-fn superblock() -> &'static mut [u8; SECTOR] {
-    unsafe { &mut *core::ptr::addr_of_mut!(SUPERBLOCK) }
-}
-fn inodes() -> &'static mut [u8; INODE_COUNT * INODE_SIZE] {
-    unsafe { &mut *core::ptr::addr_of_mut!(INODES) }
-}
-fn bitmap() -> &'static mut [u8; SECTOR] {
-    unsafe { &mut *core::ptr::addr_of_mut!(BITMAP) }
+fn shared() -> &'static mut [u8; 4096] {
+    unsafe { &mut *(SHARED_VA as *mut [u8; 4096]) }
 }
 fn io() -> &'static mut [u8; SECTOR] {
     unsafe { &mut *core::ptr::addr_of_mut!(IO) }
@@ -91,45 +100,32 @@ fn io() -> &'static mut [u8; SECTOR] {
 fn data_buf() -> &'static mut [u8; SECTOR] {
     unsafe { &mut *core::ptr::addr_of_mut!(DATA) }
 }
-fn shared() -> &'static mut [u8; 4096] {
-    unsafe { &mut *(SHARED_VA as *mut [u8; 4096]) }
+fn send_bytes(bytes: &[u8]) {
+    let _ = rt::write(bytes);
+}
+fn fail() -> ! {
+    send_bytes(FAILED);
+    rt::exit(1)
+}
+fn io_error() -> core_io::Error {
+    core_io::Error::new(core_io::ErrorKind::Other, "capax block device")
 }
 
-fn read_u16(data: &[u8], offset: usize) -> u16 {
-    (data[offset] as u16) | ((data[offset + 1] as u16) << 8)
-}
-fn read_u32(data: &[u8], offset: usize) -> u32 {
-    (data[offset] as u32)
-        | ((data[offset + 1] as u32) << 8)
-        | ((data[offset + 2] as u32) << 16)
-        | ((data[offset + 3] as u32) << 24)
-}
-fn write_u16(data: &mut [u8], offset: usize, value: u16) {
-    data[offset] = (value & 0xff) as u8;
-    data[offset + 1] = ((value >> 8) & 0xff) as u8;
-}
-fn write_u32(data: &mut [u8], offset: usize, value: u32) {
-    data[offset] = (value & 0xff) as u8;
-    data[offset + 1] = ((value >> 8) & 0xff) as u8;
-    data[offset + 2] = ((value >> 16) & 0xff) as u8;
-    data[offset + 3] = ((value >> 24) & 0xff) as u8;
-}
-
-fn block_io(block_request: u32, block_reply: u32, tag: u32, sector: u32) -> bool {
+fn block_io(tag: u32, sector: u32) -> bool {
     let mut message = rt::Message::new(tag);
     message.words[0] = sector;
     message.len = 1;
-    if rt::endpoint_send_blocking(block_request, &message).is_err() {
+    if rt::endpoint_send_blocking(unsafe { BLOCK_REQUEST }, &message).is_err() {
         return false;
     }
-    match rt::endpoint_recv_blocking(block_reply) {
+    match rt::endpoint_recv_blocking(unsafe { BLOCK_REPLY }) {
         Ok(reply) => reply.tag == rt::MSG_BLOCK_DONE && reply.words[0] == 0,
         Err(_) => false,
     }
 }
 
-fn block_read(block_request: u32, block_reply: u32, sector: u32, out: &mut [u8; SECTOR]) -> bool {
-    if !block_io(block_request, block_reply, rt::MSG_BLOCK_READ, sector) {
+fn read_sector(sector: u32, out: &mut [u8; SECTOR]) -> bool {
+    if !block_io(rt::MSG_BLOCK_READ, sector) {
         return false;
     }
     let sh = shared();
@@ -141,667 +137,118 @@ fn block_read(block_request: u32, block_reply: u32, sector: u32, out: &mut [u8; 
     true
 }
 
-fn block_write(block_request: u32, block_reply: u32, sector: u32, input: &[u8; SECTOR]) -> bool {
+fn write_sector(sector: u32, input: &[u8; SECTOR]) -> bool {
     let sh = shared();
     let mut index = 0usize;
     while index < SECTOR {
         sh[index] = input[index];
         index += 1;
     }
-    block_io(block_request, block_reply, rt::MSG_BLOCK_WRITE, sector)
+    block_io(rt::MSG_BLOCK_WRITE, sector)
 }
 
-fn bit_test(block: usize) -> bool {
-    (bitmap()[block / 8] & (1 << (block % 8))) != 0
-}
-fn bit_set(block: usize) {
-    bitmap()[block / 8] |= 1 << (block % 8);
-}
-fn bit_clear(block: usize) {
-    bitmap()[block / 8] &= !(1 << (block % 8));
-}
-
-fn inode_base(inode: u16) -> usize {
-    inode as usize * INODE_SIZE
-}
-fn inode_mode(inode: u16) -> u32 {
-    if inode == 0 || inode as usize >= INODE_COUNT {
-        return 0;
-    }
-    read_u32(inodes(), inode_base(inode))
-}
-fn inode_set_mode(inode: u16, mode: u32) {
-    write_u32(inodes(), inode_base(inode), mode);
-}
-fn inode_size(inode: u16) -> u32 {
-    read_u32(inodes(), inode_base(inode) + 4)
-}
-fn inode_set_size(inode: u16, size: u32) {
-    write_u32(inodes(), inode_base(inode) + 4, size);
-}
-fn inode_parent(inode: u16) -> u16 {
-    read_u16(inodes(), inode_base(inode) + 8)
-}
-fn inode_set_parent(inode: u16, parent: u16) {
-    write_u16(inodes(), inode_base(inode) + 8, parent);
-}
-fn inode_direct(inode: u16, index: usize) -> u16 {
-    read_u16(inodes(), inode_base(inode) + 12 + index * 2)
-}
-fn inode_set_direct(inode: u16, index: usize, block: u16) {
-    write_u16(inodes(), inode_base(inode) + 12 + index * 2, block);
-}
-fn is_dir(inode: u16) -> bool {
-    (inode_mode(inode) & 0o170000) == 0o040000
-}
-fn is_file(inode: u16) -> bool {
-    (inode_mode(inode) & 0o170000) == 0o100000
-}
-
-fn write_bitmap(block_request: u32, block_reply: u32) -> bool {
-    block_write(block_request, block_reply, BITMAP_SECTOR, bitmap())
-}
-fn write_inodes(block_request: u32, block_reply: u32) -> bool {
-    let inode_table = inodes();
-    let mut sector = 0u32;
-    while sector < INODE_SECTORS {
-        let mut index = 0usize;
-        while index < SECTOR {
-            io()[index] = inode_table[(sector as usize) * SECTOR + index];
-            index += 1;
-        }
-        if !block_write(
-            block_request,
-            block_reply,
-            INODE_TABLE_SECTOR + sector,
-            io(),
-        ) {
-            return false;
-        }
-        sector += 1;
-    }
-    true
-}
-fn read_inodes(block_request: u32, block_reply: u32) -> bool {
-    let inode_table = inodes();
-    let mut sector = 0u32;
-    while sector < INODE_SECTORS {
-        if !block_read(
-            block_request,
-            block_reply,
-            INODE_TABLE_SECTOR + sector,
-            io(),
-        ) {
-            return false;
-        }
-        let mut index = 0usize;
-        while index < SECTOR {
-            inode_table[(sector as usize) * SECTOR + index] = io()[index];
-            index += 1;
-        }
-        sector += 1;
-    }
-    true
-}
-fn read_bitmap(block_request: u32, block_reply: u32) -> bool {
-    block_read(block_request, block_reply, BITMAP_SECTOR, bitmap())
-}
-
-fn format_disk(block_request: u32, block_reply: u32) -> bool {
-    let sb = superblock();
-    let mut index = 0usize;
-    while index < SECTOR {
-        sb[index] = 0;
-        index += 1;
-    }
-    index = 0usize;
-    while index < MAGIC.len() {
-        sb[index] = MAGIC[index];
-        index += 1;
-    }
-    write_u32(sb, 8, VERSION);
-    write_u32(sb, 12, SECTOR as u32);
-    write_u32(sb, 16, TOTAL_BLOCKS as u32);
-    write_u32(sb, 20, INODE_COUNT as u32);
-    write_u32(sb, 24, ROOT_INODE as u32);
-    write_u32(sb, 28, INODE_TABLE_SECTOR);
-    write_u32(sb, 32, INODE_SECTORS);
-    write_u32(sb, 36, BITMAP_SECTOR);
-    write_u32(sb, 40, DATA_START);
-    let inode_table = inodes();
-    index = 0usize;
-    while index < INODE_COUNT * INODE_SIZE {
-        inode_table[index] = 0;
-        index += 1;
-    }
-    let bits = bitmap();
-    index = 0usize;
-    while index < SECTOR {
-        bits[index] = 0;
-        index += 1;
-    }
-    index = 0usize;
-    while index < DATA_START as usize {
-        bit_set(index);
-        index += 1;
-    }
-    inode_set_mode(ROOT_INODE, MODE_DIR);
-    inode_set_parent(ROOT_INODE, ROOT_INODE);
-    inode_set_size(ROOT_INODE, 0);
-    if !block_write(block_request, block_reply, 0, sb) {
-        return false;
-    }
-    write_inodes(block_request, block_reply) && write_bitmap(block_request, block_reply)
-}
-
-fn mount(block_request: u32, block_reply: u32) -> bool {
-    if !block_read(block_request, block_reply, 0, superblock()) {
-        return false;
-    }
-    let sb = superblock();
-    let mut valid = true;
-    let mut index = 0usize;
-    while index < MAGIC.len() {
-        if sb[index] != MAGIC[index] {
-            valid = false;
-        }
-        index += 1;
-    }
-    if read_u32(sb, 8) != VERSION {
-        valid = false;
-    }
-    if !valid {
-        return format_disk(block_request, block_reply);
-    }
-    if !read_inodes(block_request, block_reply) || !read_bitmap(block_request, block_reply) {
-        return false;
-    }
-    let root = inode_mode(ROOT_INODE);
-    if (root & 0o170000) != 0o040000 {
-        return format_disk(block_request, block_reply);
-    }
-    true
-}
-
-fn alloc_block(block_request: u32, block_reply: u32) -> Option<u16> {
-    let mut block = DATA_START as usize;
-    while block < TOTAL_BLOCKS {
-        if !bit_test(block) {
-            bit_set(block);
-            if !write_bitmap(block_request, block_reply) {
-                return None;
-            }
-            let zero = [0u8; SECTOR];
-            if !block_write(block_request, block_reply, block as u32, &zero) {
-                return None;
-            }
-            return Some(block as u16);
-        }
-        block += 1;
-    }
-    None
-}
-
-fn free_block(block_request: u32, block_reply: u32, block: u16) -> bool {
-    if block as usize >= DATA_START as usize && (block as usize) < TOTAL_BLOCKS {
-        bit_clear(block as usize);
-        return write_bitmap(block_request, block_reply);
-    }
-    true
-}
-
-fn alloc_inode(block_request: u32, block_reply: u32) -> Option<u16> {
-    let mut inode = 2u16;
-    while (inode as usize) < INODE_COUNT {
-        if inode_mode(inode) == 0 {
-            let table = inodes();
-            let base = inode_base(inode);
-            let mut index = 0usize;
-            while index < INODE_SIZE {
-                table[base + index] = 0;
-                index += 1;
-            }
-            if write_inodes(block_request, block_reply) {
-                return Some(inode);
-            }
-            return None;
-        }
-        inode += 1;
-    }
-    None
-}
-
-fn truncate_inode(block_request: u32, block_reply: u32, inode: u16) -> bool {
-    let mut index = 0usize;
-    while index < MAX_FILE_BLOCKS {
-        let block = inode_direct(inode, index);
-        if block != 0 {
-            if !free_block(block_request, block_reply, block) {
-                return false;
-            }
-            inode_set_direct(inode, index, 0);
-        }
-        index += 1;
-    }
-    inode_set_size(inode, 0);
-    write_inodes(block_request, block_reply)
-}
-
-fn free_inode(block_request: u32, block_reply: u32, inode: u16) -> bool {
-    if !truncate_inode(block_request, block_reply, inode) {
-        return false;
-    }
-    inode_set_mode(inode, 0);
-    write_inodes(block_request, block_reply)
-}
-
-fn inode_read(
-    block_request: u32,
-    block_reply: u32,
-    inode: u16,
-    offset: usize,
-    out: &mut [u8],
-) -> bool {
-    let size = inode_size(inode) as usize;
-    if offset >= size || out.is_empty() {
-        return true;
-    }
-    let total = if offset + out.len() > size {
-        size - offset
-    } else {
-        out.len()
-    };
-    let mut copied = 0usize;
-    while copied < total {
-        let position = offset + copied;
-        let block_index = position / SECTOR;
-        if block_index >= MAX_FILE_BLOCKS {
-            return false;
-        }
-        let block = inode_direct(inode, block_index);
-        let in_block = position % SECTOR;
-        let mut count = SECTOR - in_block;
-        if count > total - copied {
-            count = total - copied;
-        }
-        if block == 0 {
-            let mut index = 0usize;
-            while index < count {
-                out[copied + index] = 0;
-                index += 1;
-            }
-        } else {
-            if !block_read(block_request, block_reply, block as u32, io()) {
-                return false;
-            }
-            let mut index = 0usize;
-            while index < count {
-                out[copied + index] = io()[in_block + index];
-                index += 1;
-            }
-        }
-        copied += count;
-    }
-    true
-}
-
-fn inode_write(
-    block_request: u32,
-    block_reply: u32,
-    inode: u16,
-    offset: usize,
-    input: &[u8],
-) -> bool {
-    if input.is_empty() {
-        return true;
-    }
-    if offset + input.len() > MAX_FILE {
-        return false;
-    }
-    let mut copied = 0usize;
-    while copied < input.len() {
-        let position = offset + copied;
-        let block_index = position / SECTOR;
-        if block_index >= MAX_FILE_BLOCKS {
-            return false;
-        }
-        let mut block = inode_direct(inode, block_index);
-        if block == 0 {
-            block = match alloc_block(block_request, block_reply) {
-                Some(block) => block,
-                None => return false,
+impl Read for Disk {
+    fn read(&mut self, buf: &mut [u8]) -> core_io::Result<usize> {
+        let mut done = 0usize;
+        while done < buf.len() {
+            let sector = (self.position / SECTOR as u64) as u32;
+            let within = (self.position % SECTOR as u64) as usize;
+            let slot = match self.load_sector(sector) {
+                Some(slot) => slot,
+                None => return Err(io_error()),
             };
-            inode_set_direct(inode, block_index, block);
+            let available = SECTOR - within;
+            let wanted = buf.len() - done;
+            let amount = if wanted < available {
+                wanted
+            } else {
+                available
+            };
+            buf[done..done + amount].copy_from_slice(&self.cache[slot][within..within + amount]);
+            self.position += amount as u64;
+            done += amount;
         }
-        if !block_read(block_request, block_reply, block as u32, io()) {
-            return false;
-        }
-        let in_block = position % SECTOR;
-        let mut count = SECTOR - in_block;
-        if count > input.len() - copied {
-            count = input.len() - copied;
-        }
-        let mut index = 0usize;
-        while index < count {
-            io()[in_block + index] = input[copied + index];
-            index += 1;
-        }
-        if !block_write(block_request, block_reply, block as u32, io()) {
-            return false;
-        }
-        copied += count;
+        Ok(done)
     }
-    let end = offset + input.len();
-    if end > inode_size(inode) as usize {
-        inode_set_size(inode, end as u32);
-    }
-    write_inodes(block_request, block_reply)
 }
 
-fn dir_lookup(block_request: u32, block_reply: u32, dir: u16, name: &[u8]) -> Option<(u16, u8)> {
-    if !is_dir(dir) || name.is_empty() || name.len() > MAX_NAME {
-        return None;
-    }
-    let entries = (inode_size(dir) as usize) / DIR_ENTRY;
-    let mut index = 0usize;
-    let mut entry = [0u8; DIR_ENTRY];
-    while index < entries {
-        if !inode_read(
-            block_request,
-            block_reply,
-            dir,
-            index * DIR_ENTRY,
-            &mut entry,
-        ) {
-            return None;
-        }
-        let length = entry[19] as usize;
-        if length == name.len() && length <= MAX_NAME {
-            let mut same = true;
-            let mut byte = 0usize;
-            while byte < length {
-                if entry[byte] != name[byte] {
-                    same = false;
-                }
-                byte += 1;
+impl Write for Disk {
+    fn write(&mut self, buf: &[u8]) -> core_io::Result<usize> {
+        let mut done = 0usize;
+        while done < buf.len() {
+            let sector = (self.position / SECTOR as u64) as u32;
+            let within = (self.position % SECTOR as u64) as usize;
+            let slot = match self.load_sector(sector) {
+                Some(slot) => slot,
+                None => return Err(io_error()),
+            };
+            let available = SECTOR - within;
+            let wanted = buf.len() - done;
+            let amount = if wanted < available {
+                wanted
+            } else {
+                available
+            };
+            self.cache[slot][within..within + amount].copy_from_slice(&buf[done..done + amount]);
+            if !write_sector(sector, &self.cache[slot]) {
+                self.valid[slot] = false;
+                return Err(io_error());
             }
-            if same {
-                return Some((read_u16(&entry, 16), entry[18]));
+            self.position += amount as u64;
+            done += amount;
+        }
+        Ok(done)
+    }
+
+    fn flush(&mut self) -> core_io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Seek for Disk {
+    fn seek(&mut self, pos: SeekFrom) -> core_io::Result<u64> {
+        let next = match pos {
+            SeekFrom::Start(value) => value as i128,
+            SeekFrom::Current(delta) => self.position as i128 + delta as i128,
+            SeekFrom::End(_) => {
+                return Err(core_io::Error::new(
+                    core_io::ErrorKind::InvalidInput,
+                    "end seek on raw volume",
+                ));
             }
-        }
-        index += 1;
-    }
-    None
-}
-
-fn dir_add(
-    block_request: u32,
-    block_reply: u32,
-    dir: u16,
-    name: &[u8],
-    child: u16,
-    kind: u8,
-) -> bool {
-    if !is_dir(dir) || name.is_empty() || name.len() > MAX_NAME {
-        return false;
-    }
-    if name == b"." || name == b".." {
-        return false;
-    }
-    let mut entries = (inode_size(dir) as usize) / DIR_ENTRY;
-    let mut index = 0usize;
-    let mut entry = [0u8; DIR_ENTRY];
-    while index < entries {
-        if !inode_read(
-            block_request,
-            block_reply,
-            dir,
-            index * DIR_ENTRY,
-            &mut entry,
-        ) {
-            return false;
-        }
-        if read_u16(&entry, 16) == 0 {
-            break;
-        }
-        index += 1;
-    }
-    if index == entries {
-        let offset = entries * DIR_ENTRY;
-        if offset + DIR_ENTRY > MAX_FILE {
-            return false;
-        }
-        entries += 1;
-        let mut empty = [0u8; DIR_ENTRY];
-        if !inode_write(block_request, block_reply, dir, offset, &empty) {
-            return false;
-        }
-        index = entries - 1;
-        let _ = &mut empty;
-    }
-    let mut new_entry = [0u8; DIR_ENTRY];
-    let mut byte = 0usize;
-    while byte < name.len() {
-        new_entry[byte] = name[byte];
-        byte += 1;
-    }
-    new_entry[19] = name.len() as u8;
-    write_u16(&mut new_entry, 16, child);
-    new_entry[18] = kind;
-    inode_write(
-        block_request,
-        block_reply,
-        dir,
-        index * DIR_ENTRY,
-        &new_entry,
-    )
-}
-
-fn dir_find_name(
-    block_request: u32,
-    block_reply: u32,
-    dir: u16,
-    child: u16,
-    out: &mut [u8; MAX_NAME],
-) -> Option<usize> {
-    let entries = (inode_size(dir) as usize) / DIR_ENTRY;
-    let mut index = 0usize;
-    let mut entry = [0u8; DIR_ENTRY];
-    while index < entries {
-        if !inode_read(
-            block_request,
-            block_reply,
-            dir,
-            index * DIR_ENTRY,
-            &mut entry,
-        ) {
-            return None;
-        }
-        if read_u16(&entry, 16) == child && child != 0 {
-            let length = entry[19] as usize;
-            if length > 0 && length <= MAX_NAME {
-                let mut byte = 0usize;
-                while byte < length {
-                    out[byte] = entry[byte];
-                    byte += 1;
-                }
-                return Some(length);
-            }
-        }
-        index += 1;
-    }
-    None
-}
-
-fn dir_remove(block_request: u32, block_reply: u32, dir: u16, name: &[u8]) -> bool {
-    let entries = (inode_size(dir) as usize) / DIR_ENTRY;
-    let mut index = 0usize;
-    let mut entry = [0u8; DIR_ENTRY];
-    while index < entries {
-        if !inode_read(
-            block_request,
-            block_reply,
-            dir,
-            index * DIR_ENTRY,
-            &mut entry,
-        ) {
-            return false;
-        }
-        let length = entry[19] as usize;
-        if length == name.len() && length <= MAX_NAME {
-            let mut same = true;
-            let mut byte = 0usize;
-            while byte < length {
-                if entry[byte] != name[byte] {
-                    same = false;
-                }
-                byte += 1;
-            }
-            if same {
-                let zero = [0u8; DIR_ENTRY];
-                return inode_write(block_request, block_reply, dir, index * DIR_ENTRY, &zero);
-            }
-        }
-        index += 1;
-    }
-    false
-}
-
-fn dir_empty(block_request: u32, block_reply: u32, dir: u16) -> bool {
-    let entries = (inode_size(dir) as usize) / DIR_ENTRY;
-    let mut index = 0usize;
-    let mut entry = [0u8; DIR_ENTRY];
-    while index < entries {
-        if !inode_read(
-            block_request,
-            block_reply,
-            dir,
-            index * DIR_ENTRY,
-            &mut entry,
-        ) {
-            return false;
-        }
-        if read_u16(&entry, 16) != 0 {
-            return false;
-        }
-        index += 1;
-    }
-    true
-}
-
-fn resolve_path(block_request: u32, block_reply: u32, path: &[u8]) -> Option<u16> {
-    let mut current = if !path.is_empty() && path[0] == b'/' {
-        ROOT_INODE
-    } else {
-        unsafe { CWD_INODE }
-    };
-    let mut index = 0usize;
-    if !path.is_empty() && path[0] == b'/' {
-        index = 1;
-    }
-    while index < path.len() {
-        while index < path.len() && path[index] == b'/' {
-            index += 1;
-        }
-        if index >= path.len() {
-            break;
-        }
-        let start = index;
-        while index < path.len() && path[index] != b'/' {
-            index += 1;
-        }
-        let component = &path[start..index];
-        if component == b"." {
-            continue;
-        }
-        if component == b".." {
-            let parent = inode_parent(current);
-            current = if parent == 0 { ROOT_INODE } else { parent };
-            continue;
-        }
-        if component.len() > MAX_NAME || !is_dir(current) {
-            return None;
-        }
-        current = match dir_lookup(block_request, block_reply, current, component) {
-            Some((inode, _kind)) => inode,
-            None => return None,
         };
+        if next < 0 {
+            return Err(core_io::Error::new(
+                core_io::ErrorKind::InvalidInput,
+                "negative volume seek",
+            ));
+        }
+        self.position = next as u64;
+        Ok(self.position)
     }
-    Some(current)
 }
 
-fn resolve_parent(block_request: u32, block_reply: u32, path: &[u8]) -> Option<(u16, &[u8])> {
-    if path.is_empty() || path == b"/" {
-        return None;
-    }
-    let mut end = path.len();
-    while end > 0 && path[end - 1] == b'/' {
-        end -= 1;
-    }
-    if end == 0 {
-        return None;
-    }
-    let path = &path[..end];
-    let mut slash = path.len();
-    while slash > 0 && path[slash - 1] != b'/' {
-        slash -= 1;
-    }
-    let name = &path[slash..];
-    if name.is_empty() || name.len() > MAX_NAME || name == b"." || name == b".." {
-        return None;
-    }
-    let parent = if slash == 0 {
-        unsafe { CWD_INODE }
-    } else {
-        resolve_path(block_request, block_reply, &path[..slash])?
+fn filesystem() -> Option<&'static fatfs::FileSystem<Disk>> {
+    unsafe { FS.as_ref() }
+}
+
+fn mount() -> bool {
+    let disk = Disk {
+        position: 0,
+        cache: [[0; SECTOR]; SECTOR_CACHE_SLOTS],
+        tags: [0; SECTOR_CACHE_SLOTS],
+        valid: [false; SECTOR_CACHE_SLOTS],
+        next_evict: 0,
     };
-    if !is_dir(parent) {
-        return None;
+    match fatfs::FileSystem::new(disk, fatfs::FsOptions::new()) {
+        Ok(fs) => {
+            unsafe {
+                FS = Some(fs);
+            }
+            true
+        }
+        Err(_) => false,
     }
-    Some((parent, name))
-}
-
-fn cwd_path(block_request: u32, block_reply: u32, out: &mut [u8; 256]) -> Option<usize> {
-    let mut names = [[0u8; MAX_NAME]; 16];
-    let mut lengths = [0usize; 16];
-    let mut depth = 0usize;
-    let mut current = unsafe { CWD_INODE };
-    while current != ROOT_INODE {
-        if depth >= names.len() {
-            return None;
-        }
-        let parent = inode_parent(current);
-        if parent == 0 || parent == current {
-            return None;
-        }
-        let mut name = [0u8; MAX_NAME];
-        let length = dir_find_name(block_request, block_reply, parent, current, &mut name)?;
-        names[depth] = name;
-        lengths[depth] = length;
-        depth += 1;
-        current = parent;
-    }
-    let mut length = 0usize;
-    out[length] = b'/';
-    length += 1;
-    let mut index = depth;
-    while index > 0 {
-        index -= 1;
-        if length + lengths[index] + 1 > 255 {
-            return None;
-        }
-        if length > 1 {
-            out[length] = b'/';
-            length += 1;
-        }
-        let mut byte = 0usize;
-        while byte < lengths[index] {
-            out[length] = names[index][byte];
-            length += 1;
-            byte += 1;
-        }
-    }
-    Some(length)
 }
 
 fn copy_path_from_shared(message: &rt::Message, out: &mut [u8; MAX_PATH + 1]) -> Option<usize> {
@@ -817,24 +264,203 @@ fn copy_path_from_shared(message: &rt::Message, out: &mut [u8; MAX_PATH + 1]) ->
     }
     Some(length)
 }
-fn copy_data_from_shared(length: usize) -> bool {
-    if length > SECTOR {
+
+fn valid_component(component: &[u8]) -> bool {
+    if component.is_empty() || component == b"." || component == b".." {
         return false;
     }
-    let sh = shared();
+    let mut base_len = component.len();
+    let mut ext_len = 0usize;
+    let mut seen_dot = false;
     let mut index = 0usize;
-    while index < length {
-        data_buf()[index] = sh[index];
+    while index < component.len() {
+        let byte = component[index];
+        if byte == b'.' {
+            if seen_dot {
+                return false;
+            }
+            seen_dot = true;
+            base_len = index;
+            ext_len = component.len() - index - 1;
+        } else if byte <= 0x20 {
+            return false;
+        } else if byte == b'/'
+            || byte == b'\\'
+            || byte == b':'
+            || byte == b'*'
+            || byte == b'?'
+            || byte == b'"'
+            || byte == b'<'
+            || byte == b'>'
+            || byte == b'|'
+        {
+            return false;
+        }
         index += 1;
+    }
+    if base_len == 0 || base_len > 8 || ext_len > 3 {
+        return false;
     }
     true
 }
-fn copy_data_to_shared(length: usize) {
-    let sh = shared();
+
+fn normalize_path(base: &[u8], input: &[u8], out: &mut [u8; MAX_PATH + 1]) -> Option<usize> {
+    let mut length: usize;
+    if input.first() == Some(&b'/') {
+        out[0] = b'/';
+        length = 1;
+    } else {
+        if base.first() != Some(&b'/') || base.len() > MAX_PATH {
+            return None;
+        }
+        let mut index = 0usize;
+        while index < base.len() {
+            out[index] = base[index];
+            index += 1;
+        }
+        length = base.len();
+    }
     let mut index = 0usize;
-    while index < length {
-        sh[index] = data_buf()[index];
+    while index < input.len() {
+        while index < input.len() && input[index] == b'/' {
+            index += 1;
+        }
+        if index >= input.len() {
+            break;
+        }
+        let start = index;
+        while index < input.len() && input[index] != b'/' {
+            index += 1;
+        }
+        let component = &input[start..index];
+        if component == b"." {
+            continue;
+        }
+        if component == b".." {
+            if length > 1 {
+                let mut slash = length;
+                while slash > 0 && out[slash - 1] != b'/' {
+                    slash -= 1;
+                }
+                length = if slash <= 1 { 1 } else { slash - 1 };
+            }
+            continue;
+        }
+        if component.len() > MAX_INPUT_NAME || !valid_component(component) {
+            return None;
+        }
+        if length > 1 {
+            if length >= MAX_PATH {
+                return None;
+            }
+            out[length] = b'/';
+            length += 1;
+        }
+        if length + component.len() > MAX_PATH {
+            return None;
+        }
+        out[length..length + component.len()].copy_from_slice(component);
+        length += component.len();
+    }
+    Some(length)
+}
+
+fn cwd_bytes() -> &'static [u8] {
+    unsafe { core::slice::from_raw_parts(core::ptr::addr_of!(CWD) as *const u8, CWD_LEN) }
+}
+
+fn set_cwd(path: &[u8]) -> bool {
+    if path.is_empty() || path.len() > MAX_PATH {
+        return false;
+    }
+    unsafe {
+        let mut index = 0usize;
+        while index < path.len() {
+            CWD[index] = path[index];
+            index += 1;
+        }
+        CWD_LEN = path.len();
+    }
+    true
+}
+
+fn absolute_path(base: &[u8], input: &[u8], out: &mut [u8; MAX_PATH + 1]) -> Option<usize> {
+    normalize_path(base, input, out)
+}
+
+fn relative_str(path: &[u8]) -> Option<&str> {
+    if path.first() != Some(&b'/') {
+        return None;
+    }
+    core::str::from_utf8(&path[1..]).ok()
+}
+
+fn list_dir(fs_reply: u32, absolute: &[u8]) -> bool {
+    let fs = match filesystem() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    if !relative.is_empty() {
+        match lookup_entry(relative) {
+            Some((true, _)) => {}
+            _ => return false,
+        }
+    }
+    let root = fs.root_dir();
+    let directory = if relative.is_empty() {
+        root
+    } else {
+        match root.open_dir(relative) {
+            Ok(dir) => dir,
+            Err(_) => return false,
+        }
+    };
+    for item in directory.iter() {
+        let entry = match item {
+            Ok(entry) => entry,
+            Err(_) => return false,
+        };
+        if entry
+            .attributes()
+            .contains(fatfs::FileAttributes::VOLUME_ID)
+        {
+            continue;
+        }
+        let raw = entry.short_file_name_as_bytes();
+        if raw.is_empty() || raw[0] == b'.' {
+            continue;
+        }
+        let mut name = [0u8; MAX_NAME];
+        let length = display_short_name(raw, &mut name);
+        if length == 0 {
+            continue;
+        }
+        send_name(fs_reply, &name[..length]);
+    }
+    true
+}
+
+fn display_short_name(raw: &[u8], out: &mut [u8; MAX_NAME]) -> usize {
+    if raw.is_empty() || raw.len() > 12 || raw.len() > out.len() {
+        return 0;
+    }
+    let mut index = 0usize;
+    while index < raw.len() {
+        out[index] = lower(raw[index]);
         index += 1;
+    }
+    raw.len()
+}
+
+fn lower(byte: u8) -> u8 {
+    if byte >= b'A' && byte <= b'Z' {
+        byte + (b'a' - b'A')
+    } else {
+        byte
     }
 }
 
@@ -846,18 +472,21 @@ fn encode_name(message: &mut rt::Message, name: &[u8]) {
         index += 1;
     }
 }
+
 fn send_done(fs_reply: u32, status: u32) {
     let mut message = rt::Message::new(rt::MSG_FS_DONE);
     message.words[0] = status;
     message.len = 1;
     let _ = rt::endpoint_send_blocking(fs_reply, &message);
 }
+
 fn send_data(fs_reply: u32, length: usize) {
     let mut message = rt::Message::new(rt::MSG_FS_DATA);
     message.words[0] = length as u32;
     message.len = 1;
     let _ = rt::endpoint_send_blocking(fs_reply, &message);
 }
+
 fn send_fd_reply(fs_reply: u32, fd: Option<u32>) {
     let mut message = rt::Message::new(rt::MSG_FS_FD);
     match fd {
@@ -890,263 +519,358 @@ fn send_name(fs_reply: u32, name: &[u8]) {
     let _ = rt::endpoint_send_blocking(fs_reply, &message);
 }
 
-fn list_dir(fs_reply: u32, block_request: u32, block_reply: u32, dir: u16) -> bool {
-    if !is_dir(dir) {
+fn copy_data_from_shared(length: usize) -> bool {
+    if length > SECTOR {
         return false;
     }
-    let entries = (inode_size(dir) as usize) / DIR_ENTRY;
+    let sh = shared();
     let mut index = 0usize;
-    let mut entry = [0u8; DIR_ENTRY];
-    while index < entries {
-        if !inode_read(
-            block_request,
-            block_reply,
-            dir,
-            index * DIR_ENTRY,
-            &mut entry,
-        ) {
+    while index < length {
+        data_buf()[index] = sh[index];
+        index += 1;
+    }
+    true
+}
+
+fn copy_data_to_shared(length: usize) {
+    let sh = shared();
+    let mut index = 0usize;
+    while index < length {
+        sh[index] = data_buf()[index];
+        index += 1;
+    }
+}
+
+fn ascii_eq_ignore_case(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut index = 0usize;
+    while index < left.len() {
+        if lower(left[index]) != lower(right[index]) {
             return false;
-        }
-        let inode = read_u16(&entry, 16);
-        let length = entry[19] as usize;
-        if inode != 0 && length > 0 && length <= MAX_NAME {
-            send_name(fs_reply, &entry[..length]);
         }
         index += 1;
     }
     true
 }
 
-fn open_path(block_request: u32, block_reply: u32, path: &[u8], flags: u32) -> Option<u32> {
-    let (parent, name) = resolve_parent(block_request, block_reply, path)?;
-    let inode = match dir_lookup(block_request, block_reply, parent, name) {
-        Some((inode, kind)) => {
-            if kind != 1 {
-                return None;
-            }
-            inode
+/// Look up one path component by scanning its parent directory. This avoids
+/// fatfs' cross-type open probes, which can stall on a file in a subdirectory
+/// when the no-alloc crate is used.
+fn lookup_entry(relative: &str) -> Option<(bool, u32)> {
+    if relative.is_empty() {
+        return Some((true, 0));
+    }
+    let bytes = relative.as_bytes();
+    let mut split = bytes.len();
+    while split > 0 && bytes[split - 1] != b'/' {
+        split -= 1;
+    }
+    let name = &bytes[split..];
+    if name.is_empty() {
+        return None;
+    }
+    let parent = if split == 0 {
+        ""
+    } else {
+        core::str::from_utf8(&bytes[..split - 1]).ok()?
+    };
+    let fs = filesystem()?;
+    let root = fs.root_dir();
+    let directory = if parent.is_empty() {
+        root
+    } else {
+        root.open_dir(parent).ok()?
+    };
+    for item in directory.iter() {
+        let entry = item.ok()?;
+        if entry
+            .attributes()
+            .contains(fatfs::FileAttributes::VOLUME_ID)
+        {
+            continue;
+        }
+        let raw = entry.short_file_name_as_bytes();
+        if raw.is_empty() || raw[0] == b'.' {
+            continue;
+        }
+        if ascii_eq_ignore_case(raw, name) {
+            let size = if entry.is_dir() {
+                0
+            } else {
+                entry.len() as u32
+            };
+            return Some((entry.is_dir(), size));
+        }
+    }
+    None
+}
+
+fn stat_path(fs_reply: u32, absolute: &[u8]) -> bool {
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    match lookup_entry(relative) {
+        Some((is_dir, size)) => {
+            send_stat(fs_reply, 0, if is_dir { MODE_DIR } else { MODE_FILE }, size);
+            true
         }
         None => {
-            if (flags & O_CREAT) == 0 {
-                return None;
-            }
-            let inode = alloc_inode(block_request, block_reply)?;
-            inode_set_mode(inode, MODE_FILE);
-            inode_set_parent(inode, parent);
-            if !write_inodes(block_request, block_reply) {
-                let _ = free_inode(block_request, block_reply, inode);
-                return None;
-            }
-            if !dir_add(block_request, block_reply, parent, name, inode, 1) {
-                let _ = free_inode(block_request, block_reply, inode);
-                return None;
-            }
-            inode
+            send_stat(fs_reply, 1, 0, 0);
+            false
         }
-    };
-    if (flags & O_TRUNC) != 0 {
-        if (flags & O_ACCMODE) == O_RDONLY {
-            return None;
-        }
-        if !truncate_inode(block_request, block_reply, inode) {
+    }
+}
+
+fn open_path(absolute: &[u8], flags: u32) -> Option<u32> {
+    let fs = filesystem()?;
+    let relative = relative_str(absolute)?;
+    if relative.is_empty() {
+        return None;
+    }
+    let root = fs.root_dir();
+    let existing = lookup_entry(relative);
+    if let Some((true, _)) = existing {
+        return None;
+    }
+    if existing.is_none() && (flags & O_CREAT) == 0 {
+        return None;
+    }
+    if existing.is_some() && (flags & O_TRUNC) != 0 && (flags & O_ACCMODE) == O_RDONLY {
+        return None;
+    }
+    if existing.is_none() {
+        if root.create_file(relative).is_err() {
             return None;
         }
     }
+    if existing.is_some() && (flags & O_TRUNC) != 0 {
+        let mut file = root.open_file(relative).ok()?;
+        if file.truncate().is_err() {
+            return None;
+        }
+    }
+    let mut path = [0u8; MAX_FD_PATH];
+    if relative.len() > MAX_FD_PATH {
+        return None;
+    }
     let mut index = 0usize;
-    while index < MAX_FDS {
-        if !unsafe { FDS[index].used } {
+    while index < relative.len() {
+        path[index] = relative.as_bytes()[index];
+        index += 1;
+    }
+    let mut slot = 0usize;
+    while slot < MAX_FDS {
+        if !unsafe { FDS[slot].used } {
             unsafe {
-                FDS[index] = Fd {
-                    inode,
+                FDS[slot] = Fd {
+                    path,
+                    path_len: relative.len(),
                     offset: 0,
                     flags,
                     used: true,
                 };
             }
-            return Some(index as u32);
+            return Some(slot as u32);
         }
-        index += 1;
+        slot += 1;
     }
     None
 }
 
-fn fd_close(fd_index: u32) -> bool {
-    if fd_index as usize >= MAX_FDS {
+fn fd_close(index: u32) -> bool {
+    if index as usize >= MAX_FDS || !unsafe { FDS[index as usize].used } {
         return false;
     }
     unsafe {
-        if !FDS[fd_index as usize].used {
-            return false;
-        }
-        FDS[fd_index as usize].used = false;
+        FDS[index as usize].used = false;
     }
     true
 }
 
-fn fd_read(
-    block_request: u32,
-    block_reply: u32,
-    fs_reply: u32,
-    fd_index: u32,
-    maximum: usize,
-) -> bool {
-    if fd_index as usize >= MAX_FDS || maximum > SECTOR {
+fn fd_read(fs_reply: u32, index: u32, maximum: usize) -> bool {
+    if index as usize >= MAX_FDS || maximum > SECTOR {
         return false;
     }
-    let (inode, offset, flags) = unsafe {
-        let fd = FDS[fd_index as usize];
+    let (path, path_len, offset, flags) = unsafe {
+        let fd = FDS[index as usize];
         if !fd.used {
             return false;
         }
-        (fd.inode, fd.offset, fd.flags)
+        (fd.path, fd.path_len, fd.offset, fd.flags)
     };
-    if (flags & O_ACCMODE) == O_WRONLY || !is_file(inode) {
+    if (flags & O_ACCMODE) == O_WRONLY {
         return false;
     }
-    let size = inode_size(inode);
-    if offset >= size {
-        send_data(fs_reply, 0);
-        send_done(fs_reply, 0);
-        return true;
-    }
-    let available = (size - offset) as usize;
-    let amount = if available > maximum {
-        maximum
-    } else {
-        available
+    let fs = match filesystem() {
+        Some(fs) => fs,
+        None => return false,
     };
-    if !inode_read(
-        block_request,
-        block_reply,
-        inode,
-        offset as usize,
-        &mut data_buf()[..amount],
-    ) {
+    let relative = match core::str::from_utf8(&path[..path_len]) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let root = fs.root_dir();
+    let mut file = match root.open_file(relative) {
+        Ok(file) => file,
+        Err(_) => return false,
+    };
+    if file.seek(SeekFrom::Start(offset as u64)).is_err() {
         return false;
     }
+    let amount = match file.read(&mut data_buf()[..maximum]) {
+        Ok(amount) => amount,
+        Err(_) => return false,
+    };
     copy_data_to_shared(amount);
     send_data(fs_reply, amount);
     send_done(fs_reply, 0);
     unsafe {
-        FDS[fd_index as usize].offset = offset + amount as u32;
+        FDS[index as usize].offset = offset + amount as u32;
     }
     true
 }
 
-fn fd_write(block_request: u32, block_reply: u32, fd_index: u32, length: usize) -> bool {
-    if fd_index as usize >= MAX_FDS || length > SECTOR || !copy_data_from_shared(length) {
+fn fd_write(index: u32, length: usize) -> bool {
+    if index as usize >= MAX_FDS || length > SECTOR || !copy_data_from_shared(length) {
         return false;
     }
-    let (inode, offset, flags) = unsafe {
-        let fd = FDS[fd_index as usize];
+    let (path, path_len, offset, flags) = unsafe {
+        let fd = FDS[index as usize];
         if !fd.used {
             return false;
         }
-        (fd.inode, fd.offset, fd.flags)
+        (fd.path, fd.path_len, fd.offset, fd.flags)
     };
-    if (flags & O_ACCMODE) == O_RDONLY || !is_file(inode) {
+    if (flags & O_ACCMODE) == O_RDONLY {
         return false;
     }
-    if !inode_write(
-        block_request,
-        block_reply,
-        inode,
-        offset as usize,
-        &data_buf()[..length],
-    ) {
+    let fs = match filesystem() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let relative = match core::str::from_utf8(&path[..path_len]) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let root = fs.root_dir();
+    let mut file = match root.open_file(relative) {
+        Ok(file) => file,
+        Err(_) => return false,
+    };
+    if file.seek(SeekFrom::Start(offset as u64)).is_err() {
+        return false;
+    }
+    if file.write_all(&data_buf()[..length]).is_err() {
         return false;
     }
     unsafe {
-        FDS[fd_index as usize].offset = offset + length as u32;
+        FDS[index as usize].offset = offset + length as u32;
     }
     true
 }
 
-fn mkdir_path(block_request: u32, block_reply: u32, path: &[u8]) -> bool {
-    let (parent, name) = match resolve_parent(block_request, block_reply, path) {
+fn read_path(fs_reply: u32, absolute: &[u8]) -> bool {
+    let fs = match filesystem() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let relative = match relative_str(absolute) {
         Some(value) => value,
         None => return false,
     };
-    if dir_lookup(block_request, block_reply, parent, name).is_some() {
+    if relative.is_empty() {
         return false;
     }
-    let inode = match alloc_inode(block_request, block_reply) {
-        Some(inode) => inode,
-        None => return false,
+    let root = fs.root_dir();
+    let mut file = match root.open_file(relative) {
+        Ok(file) => file,
+        Err(_) => return false,
     };
-    inode_set_mode(inode, MODE_DIR);
-    inode_set_parent(inode, parent);
-    inode_set_size(inode, 0);
-    if !write_inodes(block_request, block_reply) {
-        let _ = free_inode(block_request, block_reply, inode);
-        return false;
-    }
-    if !dir_add(block_request, block_reply, parent, name, inode, 2) {
-        let _ = free_inode(block_request, block_reply, inode);
-        return false;
-    }
+    let amount = match file.read(&mut data_buf()[..]) {
+        Ok(amount) => amount,
+        Err(_) => return false,
+    };
+    copy_data_to_shared(amount);
+    send_data(fs_reply, amount);
     true
 }
 
-fn save_path(block_request: u32, block_reply: u32, path: &[u8], length: usize) -> bool {
+fn save_path(absolute: &[u8], length: usize) -> bool {
     if length > SECTOR || !copy_data_from_shared(length) {
         return false;
     }
-    let (parent, name) = match resolve_parent(block_request, block_reply, path) {
+    let fs = match filesystem() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let relative = match relative_str(absolute) {
         Some(value) => value,
         None => return false,
     };
-    let existing = dir_lookup(block_request, block_reply, parent, name);
-    let inode = match existing {
-        Some((inode, kind)) => {
-            if kind != 1 {
-                return false;
-            }
-            inode
-        }
-        None => {
-            let inode = match alloc_inode(block_request, block_reply) {
-                Some(inode) => inode,
-                None => return false,
-            };
-            inode_set_mode(inode, MODE_FILE);
-            inode_set_parent(inode, parent);
-            if !write_inodes(block_request, block_reply) {
-                let _ = free_inode(block_request, block_reply, inode);
-                return false;
-            }
-            if !dir_add(block_request, block_reply, parent, name, inode, 1) {
-                let _ = free_inode(block_request, block_reply, inode);
-                return false;
-            }
-            inode
-        }
-    };
-    if !truncate_inode(block_request, block_reply, inode) {
+    if relative.is_empty() {
         return false;
     }
-    inode_write(block_request, block_reply, inode, 0, &data_buf()[..length])
+    let root = fs.root_dir();
+    if let Some((true, _)) = lookup_entry(relative) {
+        return false;
+    }
+    let mut file = match root.create_file(relative) {
+        Ok(file) => file,
+        Err(_) => return false,
+    };
+    if file.truncate().is_err() {
+        return false;
+    }
+    file.write_all(&data_buf()[..length]).is_ok()
 }
 
-fn remove_path(block_request: u32, block_reply: u32, path: &[u8]) -> bool {
-    let (parent, name) = match resolve_parent(block_request, block_reply, path) {
+fn mkdir_path(absolute: &[u8]) -> bool {
+    let fs = match filesystem() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let relative = match relative_str(absolute) {
         Some(value) => value,
         None => return false,
     };
-    let (inode, kind) = match dir_lookup(block_request, block_reply, parent, name) {
+    if relative.is_empty() {
+        return false;
+    }
+    let root = fs.root_dir();
+    if lookup_entry(relative).is_some() {
+        return false;
+    }
+    root.create_dir(relative).is_ok()
+}
+
+fn chdir_path(absolute: &[u8]) -> bool {
+    let relative = match relative_str(absolute) {
         Some(value) => value,
         None => return false,
     };
-    if inode == ROOT_INODE {
+    let valid = match lookup_entry(relative) {
+        Some((is_dir, _)) => is_dir,
+        None => false,
+    };
+    valid && set_cwd(absolute)
+}
+
+fn remove_path(absolute: &[u8]) -> bool {
+    let fs = match filesystem() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let relative = match relative_str(absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    if relative.is_empty() {
         return false;
     }
-    if kind == 2 && !dir_empty(block_request, block_reply, inode) {
-        return false;
-    }
-    if !dir_remove(block_request, block_reply, parent, name) {
-        return false;
-    }
-    free_inode(block_request, block_reply, inode)
+    fs.root_dir().remove(relative).is_ok()
 }
 
 #[link_section = ".text._start"]
@@ -1157,6 +881,10 @@ pub extern "C" fn _start() -> ! {
     let block_reply = rt::BOOTSTRAP_CAP1;
     let fs_request = rt::BOOTSTRAP_CAP2;
     let fs_reply = rt::BOOTSTRAP_CAP3;
+    unsafe {
+        BLOCK_REQUEST = block_request;
+        BLOCK_REPLY = block_reply;
+    }
     let shared_cap = match rt::shared_create(1) {
         Ok(handle) => handle,
         Err(_) => fail(),
@@ -1167,6 +895,8 @@ pub extern "C" fn _start() -> ! {
     };
     unsafe {
         SHARED_VA = shared_va;
+        CWD[0] = b'/';
+        CWD_LEN = 1;
     }
     let rights = rt::RIGHTS_MAP
         | rt::RIGHTS_READ
@@ -1185,7 +915,7 @@ pub extern "C" fn _start() -> ! {
         Ok(reply) if reply.tag == rt::MSG_BLOCK_ATTACHED => {}
         _ => fail(),
     }
-    if !mount(block_request, block_reply) {
+    if !mount() {
         fail();
     }
     let shell_cap = match rt::cap_dup(shared_cap, rights) {
@@ -1198,145 +928,125 @@ pub extern "C" fn _start() -> ! {
     }
     send_bytes(MOUNTED);
     send_bytes(READY);
-    let mut path = [0u8; MAX_PATH + 1];
+    let mut input_path = [0u8; MAX_PATH + 1];
+    let mut absolute = [0u8; MAX_PATH + 1];
     loop {
         let message = match rt::endpoint_recv_blocking(fs_request) {
             Ok(message) => message,
             Err(_) => fail(),
         };
         if message.tag == rt::MSG_FS_GETCWD {
-            let mut cwd = [0u8; 256];
-            match cwd_path(block_request, block_reply, &mut cwd) {
-                Some(length) => {
-                    let mut index = 0usize;
-                    while index < length {
-                        shared()[index] = cwd[index];
-                        index += 1;
-                    }
-                    send_data(fs_reply, length);
-                    send_done(fs_reply, 0);
-                }
-                None => send_done(fs_reply, 1),
+            let cwd = cwd_bytes();
+            let mut index = 0usize;
+            while index < cwd.len() {
+                shared()[index] = cwd[index];
+                index += 1;
             }
+            send_data(fs_reply, cwd.len());
+            send_done(fs_reply, 0);
             continue;
         }
         if message.tag == rt::MSG_FS_STAT_PATH {
-            let length = match copy_path_from_shared(&message, &mut path) {
+            let length = match copy_path_from_shared(&message, &mut input_path) {
                 Some(length) => length,
                 None => {
                     send_stat(fs_reply, 1, 0, 0);
                     continue;
                 }
             };
-            match resolve_path(block_request, block_reply, &path[..length]) {
-                Some(inode) => send_stat(fs_reply, 0, inode_mode(inode), inode_size(inode)),
-                None => send_stat(fs_reply, 1, 0, 0),
-            }
+            let base = cwd_bytes();
+            let absolute_len = match absolute_path(base, &input_path[..length], &mut absolute) {
+                Some(value) => value,
+                None => {
+                    send_stat(fs_reply, 1, 0, 0);
+                    continue;
+                }
+            };
+            stat_path(fs_reply, &absolute[..absolute_len]);
             continue;
         }
         if message.tag == rt::MSG_FS_OPEN {
-            let length = match copy_path_from_shared(&message, &mut path) {
+            let length = match copy_path_from_shared(&message, &mut input_path) {
                 Some(length) => length,
                 None => {
                     send_fd_reply(fs_reply, None);
                     continue;
                 }
             };
-            let fd = open_path(
-                block_request,
-                block_reply,
-                &path[..length],
-                message.words[1],
-            );
+            let base = cwd_bytes();
+            let fd = match absolute_path(base, &input_path[..length], &mut absolute) {
+                Some(absolute_len) => open_path(&absolute[..absolute_len], message.words[1]),
+                None => None,
+            };
             send_fd_reply(fs_reply, fd);
             continue;
         }
         if message.tag == rt::MSG_FS_CLOSE {
-            let _ = fd_close(message.words[0]);
-            send_done(fs_reply, 0);
+            let ok = fd_close(message.words[0]);
+            send_done(fs_reply, if ok { 0 } else { 1 });
             continue;
         }
         if message.tag == rt::MSG_FS_READ_FD {
-            let ok = fd_read(
-                block_request,
-                block_reply,
-                fs_reply,
-                message.words[0],
-                message.words[1] as usize,
-            );
+            let ok = fd_read(fs_reply, message.words[0], message.words[1] as usize);
             if !ok {
                 send_done(fs_reply, 1);
             }
             continue;
         }
         if message.tag == rt::MSG_FS_WRITE_FD {
-            let ok = fd_write(
-                block_request,
-                block_reply,
-                message.words[0],
-                message.words[1] as usize,
-            );
+            let ok = fd_write(message.words[0], message.words[1] as usize);
             send_done(fs_reply, if ok { 0 } else { 1 });
             continue;
         }
-
-        let length = match copy_path_from_shared(&message, &mut path) {
+        let length = match copy_path_from_shared(&message, &mut input_path) {
             Some(length) => length,
             None => {
                 send_done(fs_reply, 1);
                 continue;
             }
         };
-        let path = &path[..length];
-        let ok = match message.tag {
-            rt::MSG_FS_MKDIR => mkdir_path(block_request, block_reply, path),
-            rt::MSG_FS_LIST_PATH => match resolve_path(block_request, block_reply, path) {
-                Some(dir) => list_dir(fs_reply, block_request, block_reply, dir),
-                None => false,
-            },
-            rt::MSG_FS_READ_PATH => match resolve_path(block_request, block_reply, path) {
-                Some(inode) if is_file(inode) => {
-                    let size = inode_size(inode) as usize;
-                    let amount = if size > SECTOR { SECTOR } else { size };
-                    let ok = inode_read(
-                        block_request,
-                        block_reply,
-                        inode,
-                        0,
-                        &mut data_buf()[..amount],
-                    );
-                    if ok {
-                        copy_data_to_shared(amount);
-                        send_data(fs_reply, amount);
-                    }
-                    ok
-                }
-                _ => false,
-            },
-            rt::MSG_FS_SAVE_PATH => {
-                save_path(block_request, block_reply, path, message.words[1] as usize)
+        let base = cwd_bytes();
+        let absolute_len = match absolute_path(base, &input_path[..length], &mut absolute) {
+            Some(value) => value,
+            None => {
+                send_done(fs_reply, 1);
+                continue;
             }
-            rt::MSG_FS_REMOVE_PATH => remove_path(block_request, block_reply, path),
-            rt::MSG_FS_CHDIR => match resolve_path(block_request, block_reply, path) {
-                Some(dir) if is_dir(dir) => {
-                    unsafe {
-                        CWD_INODE = dir;
-                    }
-                    true
-                }
-                _ => false,
-            },
+        };
+        let absolute_path = &absolute[..absolute_len];
+        let ok = match message.tag {
+            rt::MSG_FS_MKDIR => mkdir_path(absolute_path),
+            rt::MSG_FS_LIST_PATH => list_dir(fs_reply, absolute_path),
+            rt::MSG_FS_READ_PATH => read_path(fs_reply, absolute_path),
+            rt::MSG_FS_SAVE_PATH => save_path(absolute_path, message.words[1] as usize),
+            rt::MSG_FS_REMOVE_PATH => remove_path(absolute_path),
+            rt::MSG_FS_CHDIR => chdir_path(absolute_path),
             _ => false,
         };
-        if message.tag == rt::MSG_FS_LIST_PATH && ok {
-            send_done(fs_reply, 0);
-        } else {
-            send_done(fs_reply, if ok { 0 } else { 1 });
-        }
+        send_done(fs_reply, if ok { 0 } else { 1 });
     }
 }
 
+fn print_u32(mut value: u32) {
+    let mut buffer = [0u8; 10];
+    let mut index = 10usize;
+    if value == 0 {
+        let _ = rt::write(b"0");
+    }
+    while value > 0 {
+        index -= 1;
+        buffer[index] = b'0' + (value % 10) as u8;
+        value /= 10;
+    }
+    let _ = rt::write(&buffer[index..]);
+}
+
 #[panic_handler]
-fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
+fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+    let _ = rt::write(b"capax-fs: PANIC line ");
+    if let Some(location) = info.location() {
+        print_u32(location.line());
+    }
+    let _ = rt::write(b"\n");
     loop {}
 }

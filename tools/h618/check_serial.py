@@ -29,8 +29,8 @@ def main():
         return 1
     with open(args.initrd, "rb") as handle:
         initrd = handle.read()
-    if len(initrd) != 0x40000 or initrd[:8] != b"CAPXIRD1":
-        print("H618 serial initrd is not a 0x40000 CAPXIRD1 archive", file=sys.stderr)
+    if len(initrd) != 0x80000 or initrd[:8] != b"CAPXIRD1":
+        print("H618 serial initrd is not a 0x80000 CAPXIRD1 archive", file=sys.stderr)
         return 1
     dtc = shutil.which("dtc")
     if dtc is None:
@@ -44,7 +44,7 @@ def main():
     for name, memory in expected.items():
         path = "{}/capax-h618-{}.dtb".format(args.dtb_dir, name)
         text = subprocess.check_output([dtc, "-I", "dtb", "-O", "dts", path], stderr=subprocess.DEVNULL).decode("utf-8", "replace")
-        if "capax.initrd=0x4f000000,0x40000" not in text or memory not in text:
+        if "capax.initrd=0x4f000000,0x80000" not in text or memory not in text:
             print("{} lacks the serial initrd bootargs or memory map".format(path), file=sys.stderr)
             return 1
     with open(args.boot, "r", encoding="utf-8") as handle:
@@ -58,7 +58,7 @@ def main():
     if len(scr) < 8 or scr[:4] != b"\x27\x05\x19\x56":
         print("H618 serial boot.scr is not a U-Boot script image", file=sys.stderr)
         return 1
-    print("capax-h618-serial: ok (init-smoke ELF/raw, 256 KiB initrd, 1g/2g/4g DTBs, serial boot script/scr)")
+    print("capax-h618-serial: ok (init-smoke ELF/raw, 512 KiB initrd, 1g/2g/4g DTBs, serial boot script/scr)")
     return 0
 
 

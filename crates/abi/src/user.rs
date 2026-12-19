@@ -80,6 +80,10 @@ pub const USER_DEVICE_PAGES_MAX: u64 = 256;
 /// Top of the usable 64-bit user stack. This is the start of the top guard
 /// page; mapped stack pages lie immediately below it.
 pub const USER_STACK_TOP_64: u64 = USER_SPACE_END_64 - USER_PAGE_SIZE;
+/// Number of mapped 64-bit user-stack pages below the top guard page.
+/// The filesystem service needs more than one page with fatfs; all ELF tasks
+/// get the same stack size so behaviour does not depend on the service.
+pub const USER_STACK_PAGES_64: u64 = 8;
 /// Top of the usable 32-bit user stack (0xFFFF_F000).
 pub const USER_STACK_TOP_32: u64 = USER_SPACE_END_32 - USER_PAGE_SIZE;
 

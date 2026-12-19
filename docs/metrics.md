@@ -1057,6 +1057,22 @@ Observed markers (QEMU/TCG, one vCPU):
   3 GiB usable on a 4 GiB board. The firmware build uses local source patches
   and the optional network build.
 
+## Standard FAT32 backend evidence (2026-12-19)
+
+- Standard 64 MiB FAT32 images via `tools/fat32.py`; `fsck_msdos -n` reports
+  0 files, 128,991 free clusters (64,495 KiB free).
+- FAT32 service path: mount, save/cat/ls/mkdir/cd/pwd, unlink/rmdir, reboot
+  persistence, host file readback. Same protocol used by native shell and POSIX.
+- Performance: 16-sector write-through disk cache reduced POSIX FS smokes from
+  >20 s to roughly 4.7 s (`posix-dir`) and 8.1 s (`posix-shell`) on QEMU TCG;
+  `m4b-fs-smoke` first boot ~12.4 s, reboot phase ~5.8 s.
+- 64-bit user ELF stacks are 8 pages (32 KiB) below the unchanged guard page.
+- H618 serial initrd: 279,872-byte reduced archive, padded to 524,288 bytes
+  (`0x80000`); serial checker and boot-script CRCs updated.
+- Full CI: exit 0 in **115.65 s**, **150 smoke OK**, **0 warnings**, **105 host
+  tests**. Limits: FAT 8.3 names only (no LFN), no mkfs in the OS, ext4 pending.
+- CAPAXFS/FUNOFS were retired; old CAPAXFS disk images are not readable.
+
 ## Next metrics to add
 
 - IPC round trip latency and context switches for a minimal request/reply.

@@ -31,7 +31,7 @@ board/SD/UART test is the next step.
 make h618-check        # early kernel, raw image, 1/2/4 GiB DTBs, boot.cmd/scr
 make h618-firmware     # optional: downloads/builds mainline U-Boot + ATF
 make h618-sd           # assemble out/h618/capax-h618-sd.img (uses the above)
-make h618-serial-check # init-smoke kernel, 256 KiB initrd, serial DTBs/script
+make h618-serial-check # init-smoke kernel, 512 KiB initrd, serial DTBs/script
 make h618-serial-sd    # assemble out/h618/capax-h618-serial-sd.img
 ```
 
@@ -68,7 +68,7 @@ images are available without touching a device:
 
 - `make h618-sd` -> `out/h618/capax-h618-sd.img`: early kernel, no initrd;
 - `make h618-serial-sd` -> `out/h618/capax-h618-serial-sd.img`: init-smoke
-  kernel + 256 KiB initrd; expected to reach the serial shell (no GPU/input).
+  kernel + 512 KiB initrd; expected to reach the serial shell (no GPU/input).
 
 Both are 64 MiB with MBR, U-Boot/SPL at 8 KiB and FAT16 payload; macOS mounts
 them showing the expected files. Write the image to a **spare** SD with Etcher

@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use capax_abi::{
     SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE,
-    USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_TOP_64,
+    USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_PAGES_64, USER_STACK_TOP_64,
 };
 #[cfg(feature = "task-smoke")]
 use capax_kernel_core::elf::{parse_elf64, ElfImage, PF_W, PF_X};
@@ -1067,10 +1067,13 @@ fn load_init_address_space(bytes: &[u8], image: &ElfImage) -> Option<mmu::UserAd
             page += USER_PAGE_SIZE;
         }
     }
-    let stack_page = USER_STACK_TOP_64 - USER_PAGE_SIZE;
-    let stack_frame = crate::memory::alloc_zeroed_page()?;
-    if !aspace.map_page(stack_page, stack_frame, true, false) {
-        return None;
+    let mut stack_page = USER_STACK_TOP_64 - USER_STACK_PAGES_64 * USER_PAGE_SIZE;
+    while stack_page < USER_STACK_TOP_64 {
+        let stack_frame = crate::memory::alloc_zeroed_page()?;
+        if !aspace.map_page(stack_page, stack_frame, true, false) {
+            return None;
+        }
+        stack_page += USER_PAGE_SIZE;
     }
     Some(aspace)
 }

@@ -238,9 +238,9 @@ capabilities are fully inherited and native PIDs are exposed to C
 per-PID with lazy parent cloning (ADR-0088), clients register per-client reply
 endpoints (ADR-0089), H618 uses a reduced initrd (ADR-0090), fork has CoW and
 special-mapping inheritance (ADR-0091), the graphical terminal exposes a POSIX
-shell entry point (ADR-0092), the project is renamed Capax and the target is
-standard FAT32/ext4 plus POSIX-first UI/userland (ADR-0093), and the working
-status matrix is docs/posix-conformance.md.
+shell entry point (ADR-0092), the project is renamed Capax, FAT32 is implemented with 8.3 names and ext4 is
+next plus POSIX-first UI/userland (ADR-0093/0094); the H618 serial initrd region is 512 KiB (ADR-0095), and the working status
+matrix is docs/posix-conformance.md.
 
 ### M5 - native services and demos
 

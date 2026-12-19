@@ -1,0 +1,21 @@
+# Vendored third-party crates
+
+These crates are vendored for the FAT32 filesystem backend so the Rust 1.62.0
+toolchain and offline builds keep working. They retain their upstream licenses
+(MIT, or MIT/Apache-2.0; see each crate's LICENSE files).
+
+| Crate | Version | License | Local modifications |
+| --- | --- | --- | --- |
+| `fatfs` | 0.3.0 | MIT | Path/no-std dependencies, no `std`/`alloc` default features, obsolete `feature(alloc)` removed, canonical `.`/`..` entries on `create_dir` (upstream no-alloc generated malformed names), alloc imports made path-correct, warnings suppressed. |
+| `core_io` | 0.1.20210325 | MIT/Apache-2.0 | Removed Rust features that no longer exist (`question_mark`, `doc_spotlight`, etc.), retained `specialization` under `RUSTC_BOOTSTRAP`, fixed the pre-1.62 compiler-commit mapping to the bundled snapshot, local build dependencies. Only the used I/O snapshot is kept. |
+| `byteorder` | 1.4.3 | MIT/Apache-2.0 | Local path dependency, no-std defaults for the FS build, warnings suppressed. |
+| `bitflags` | 1.3.2 | MIT/Apache-2.0 | Local path dependency, warnings suppressed. |
+| `log` | 0.4.14 | MIT/Apache-2.0 | Local path dependency to `cfg-if`, no-std defaults, warnings suppressed. |
+| `cfg-if` | 1.0.0 | MIT/Apache-2.0 | Local path dependency, warnings suppressed. |
+| `rustc_version` | 0.1.7 | MIT/Apache-2.0 | Local path dependency to `semver`, host build tool, warnings suppressed. |
+| `semver` | 0.1.20 | MIT/Apache-2.0 | Local path dependency, warnings suppressed. |
+
+The FAT filesystem is a standard on-disk FAT32 volume; the patches do not
+change the format. `tools/fat32.py` formats standard images and verifies files
+from the host. The current service uses FAT short (8.3) names; LFN support is a
+future extension (it needs an allocator in this no_std service).

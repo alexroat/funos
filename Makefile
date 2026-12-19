@@ -121,6 +121,9 @@ INITRD_IMAGE_X86_64 := out/x86_64/initrd.img
 
 ROOT := $(CURDIR)
 PYTHON ?= python3
+FAT32 := $(PYTHON) tools/fat32.py
+FAT32_SIZE_MB := 64
+FS_VENDOR_SOURCES := $(shell find vendor/fatfs vendor/core_io vendor/byteorder vendor/bitflags vendor/log vendor/cfg-if vendor/rustc_version vendor/semver -type f 2>/dev/null)
 RUSTC ?= rustc
 RUSTC_SYSROOT := $(shell $(RUSTC) --print sysroot)
 HOST_TRIPLE := $(shell $(RUSTC) -vV | sed -n 's/^host: //p')
@@ -1003,7 +1006,8 @@ $(BLOCK_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
 
 $(FS_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
-                    user/fs-service/Cargo.toml user/fs-service/src/main.rs
+                    user/fs-service/Cargo.toml user/fs-service/src/main.rs \
+                    $(FS_VENDOR_SOURCES)
 	@mkdir -p out/arm64 target/build/user-fs-arm64
 	@set -eu; \
 	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
@@ -1047,10 +1051,10 @@ desktop-smoke: desktop-smoke-arm64
 
 desktop-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@rm -f out/arm64/desktop.img out/arm64/desktop.ppm
-	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/desktop.img","wb"); f.truncate(1048576); f.close()'
+	@$(FAT32) format --output $(ROOT)/out/arm64/desktop.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd-desktop.img --block out/arm64/desktop.img \
-	        --timeout 35 --script tools/desktop-smoke.json \
+	        --timeout 60 --script tools/desktop-smoke.json \
 	        --expect "capax-init: display started" \
 	        --expect "capax-init: input started" \
 	        --expect "capax-init: desktop started" \
@@ -1072,10 +1076,10 @@ desktop-mouse-smoke: desktop-mouse-smoke-arm64
 
 desktop-mouse-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@rm -f out/arm64/desktop-mouse.img out/arm64/desktop-mouse.ppm
-	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/desktop-mouse.img","wb"); f.truncate(1048576); f.close()'
+	@$(FAT32) format --output $(ROOT)/out/arm64/desktop-mouse.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --mouse --initrd out/arm64/initrd-desktop.img --block out/arm64/desktop-mouse.img \
-	        --timeout 35 --script tools/desktop-mouse-smoke.json \
+	        --timeout 60 --script tools/desktop-mouse-smoke.json \
 	        --expect "capax-init: input device found" \
 	        --expect "capax-init: second input device found" \
 	        --expect "capax-init: pointer input started" \
@@ -1093,10 +1097,10 @@ desktop-posix-smoke: desktop-posix-smoke-arm64
 
 desktop-posix-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@rm -f out/arm64/desktop-posix.img
-	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/desktop-posix.img","wb"); f.truncate(1048576); f.close()'
+	@$(FAT32) format --output $(ROOT)/out/arm64/desktop-posix.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd-desktop.img --block out/arm64/desktop-posix.img \
-	        --timeout 35 --script tools/desktop-posix-smoke.json \
+	        --timeout 60 --script tools/desktop-posix-smoke.json \
 	        --expect "capax-init: display started" \
 	        --expect "capax-init: input started" \
 	        --expect "capax-init: desktop started" \
@@ -1112,7 +1116,7 @@ desktop-posix-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 
 desktop-demo: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@mkdir -p out/arm64
-	@if [ ! -f out/arm64/desktop-demo.img ]; then $(PYTHON) -c 'f=open("$(ROOT)/out/arm64/desktop-demo.img","wb"); f.truncate(1048576); f.close()'; fi
+	@$(FAT32) format --output $(ROOT)/out/arm64/desktop-demo.img --size-mb $(FAT32_SIZE_MB) --if-needed
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --initrd out/arm64/initrd-desktop.img --block out/arm64/desktop-demo.img --visual --mouse --interactive
 
@@ -1158,7 +1162,7 @@ m4c-net-smoke-arm64: init-smoke-build-arm64
 
 m4b-fs-demo: init-smoke-build-arm64
 	@mkdir -p out/arm64
-	@if [ ! -f out/arm64/fs-demo.img ]; then $(PYTHON) -c 'f=open("$(ROOT)/out/arm64/fs-demo.img","wb"); f.truncate(1048576); f.close()'; fi
+	@$(FAT32) format --output $(ROOT)/out/arm64/fs-demo.img --size-mb $(FAT32_SIZE_MB) --if-needed
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --initrd out/arm64/initrd.img --block out/arm64/fs-demo.img --visual --interactive
 
@@ -1166,10 +1170,10 @@ m4b-fs-smoke: m4b-fs-smoke-arm64
 
 m4b-fs-smoke-arm64: init-smoke-build-arm64
 	@rm -f out/arm64/block.img out/arm64/fs-terminal.ppm
-	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/block.img","wb"); f.truncate(1048576); f.close()'
+	@$(FAT32) format --output $(ROOT)/out/arm64/block.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block.img \
-	        --timeout 35 --script tools/fs-terminal-smoke.json \
+	        --timeout 60 --script tools/fs-terminal-smoke.json \
 	        --expect "capax-init: display started" \
 	        --expect "capax-init: input started" \
 	        --expect "capax-init: terminal started" \
@@ -1186,12 +1190,14 @@ m4b-fs-smoke-arm64: init-smoke-build-arm64
 	        --expect-pixel 630,470,000000
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block.img \
-	        --timeout 35 --script tools/fs-terminal-reboot.json \
+	        --timeout 60 --script tools/fs-terminal-reboot.json \
 	        --expect "capax-fs: mounted" \
 	        --expect "capax-terminal: out capax-shell: ready" \
 	        --expect "capax-terminal: out world" \
 	        --expect "capax-terminal: out hello"
-	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/block.img","rb").read(); assert d[0:8] == b"CAPAXFS2", d[0:8]; assert b"world\n" in d; print("capax-fs: host image verify ok")'
+	@$(FAT32) verify out/arm64/block.img hello --contains "world"
+	@$(FAT32) verify out/arm64/block.img docs/note --contains "hello2"
+	@echo "capax-fs: host FAT32 image verify ok"
 
 m4b-block-smoke: m4b-block-smoke-arm64
 
@@ -1318,7 +1324,7 @@ h618-serial-build: target/sysroot/arm64-capax/.stamp targets/arm64.ld $(H618_INI
 	        -p capax-kernel --target-dir $(ROOT)/target/build/h618-init; \
 	    cp target/build/h618-init/arm64-capax/release/capax-kernel $(H618_SERIAL_KERNEL_ELF)
 	@$(PYTHON) tools/h618/elf_to_bin.py --input $(H618_SERIAL_KERNEL_ELF) --output $(H618_SERIAL_KERNEL_BIN)
-	@$(PYTHON) -c 'src=open("$(H618_INITRD)","rb").read(); assert len(src)<=0x40000; open("$(H618_SERIAL_INITRD)","wb").write(src+b"\0"*(0x40000-len(src)))'
+	@$(PYTHON) -c 'src=open("$(H618_INITRD)","rb").read(); assert len(src)<=0x80000; open("$(H618_SERIAL_INITRD)","wb").write(src+b"\0"*(0x80000-len(src)))'
 	@for size in 1g 2g 4g; do \
 	    $(DTC) -I dts -O dtb -o $(H618_SERIAL_DTB_DIR)/capax-h618-$$size.dtb -i tools/h618 tools/h618/capax-h618-serial-$$size.dts; \
 	done
@@ -1508,14 +1514,15 @@ posix-file-smoke: posix-file-smoke-arm64
 
 posix-file-smoke-arm64: init-smoke-build-arm64 $(POSIX_CFILE_ELF)
 	@rm -f out/arm64/posix-file.img
-	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/posix-file.img","wb"); f.truncate(1048576); f.close()'
+	@$(FAT32) format --output $(ROOT)/out/arm64/posix-file.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-file.img \
-	        --timeout 20 --script tools/posix-file-smoke.json \
+	        --timeout 45 --script tools/posix-file-smoke.json \
 	        --expect "capax-fs: mounted" --expect "capax-fs: ready" \
 	        --expect "capax-console: ready" --expect "capax-shell: ready" \
 	        --expect "capax-cfile: read: capax-cfile: written from C" --expect "exit 0"
-	@$(PYTHON) -c 'd=open("$(ROOT)/out/arm64/posix-file.img","rb").read(); assert d[0:8] == b"CAPAXFS2", d[0:8]; assert b"written from C\n" in d; print("capax-cfile: host image verify ok")'
+	@$(FAT32) verify out/arm64/posix-file.img cfile --contains "written from C"
+	@echo "capax-cfile: host FAT32 image verify ok"
 
 posix-stdin-smoke: posix-stdin-smoke-arm64
 
@@ -1531,10 +1538,10 @@ posix-dir-smoke: posix-dir-smoke-arm64
 
 posix-dir-smoke-arm64: init-smoke-build-arm64 $(POSIX_DIR_ELF)
 	@rm -f out/arm64/posix-dir.img
-	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/posix-dir.img","wb"); f.truncate(1048576); f.close()'
+	@$(FAT32) format --output $(ROOT)/out/arm64/posix-dir.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-dir.img \
-	        --timeout 20 --script tools/posix-dir-smoke.json \
+	        --timeout 45 --script tools/posix-dir-smoke.json \
 	        --expect "capax-fs: mounted" --expect "capax-posix: ready" \
 	        --expect "capax-shell: ready" --expect "capax-dir: cwd /cdir" \
 	        --expect "capax-dir: ok" --expect "exit 0"
@@ -1543,10 +1550,10 @@ posix-shell-smoke: posix-shell-smoke-arm64
 
 posix-shell-smoke-arm64: init-smoke-build-arm64 $(POSIX_SHELL_ELF)
 	@rm -f out/arm64/posix-shell.img
-	@$(PYTHON) -c 'f=open("$(ROOT)/out/arm64/posix-shell.img","wb"); f.truncate(1048576); f.close()'
+	@$(FAT32) format --output $(ROOT)/out/arm64/posix-shell.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-shell.img \
-	        --timeout 25 --script tools/posix-shell-smoke.json \
+	        --timeout 60 --script tools/posix-shell-smoke.json \
 	        --expect "capax-posix: ready" --expect "capax-shell: ready" \
 	        --expect "capax-sh: ready" --expect "capax-hello: hello from C" \
 	        --expect "capax-args: 3 echoargs one two" \

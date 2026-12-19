@@ -193,7 +193,7 @@ library. It constructs the MBR, FAT16 filesystem, 8.3 directory entries and
 file cluster chains itself; no mtools, dosfstools or third-party image builder
 is required. The SD image contains the project's kernel/DTB/boot.scr plus the
 downloaded U-Boot/SPL/ATF binaries described above. The serial-initrd variant
-adds the project's 256 KiB padded initrd (the same arm64 userland archive built
+adds the project's 512 KiB padded initrd (the same arm64 userland archive built
 for QEMU) and serial DTBs; no third-party code is added.
 
 ## Build-time tools (not vendored)

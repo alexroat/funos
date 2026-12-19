@@ -1,6 +1,6 @@
 # POSIX base conformance matrix (working status)
 
-**Status date: 2026-12-18.** This is a **worked status matrix for the current
+**Status date: 2026-12-19.** This is a **worked status matrix for the current
 bring-up subset**, not a conformance claim. No POSIX.1-2017/2024 conformance is
 declared. The target profile remains [docs/posix-profile.md](posix-profile.md).
 
@@ -11,7 +11,7 @@ bring-up bridge with listed limits; **N** not implemented.
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| Persistent hierarchical FS | P | CAPAXFS v2 bring-up format (inodes, directories, path resolution, 4 KiB files, 16-byte names, ADR-0076); legacy—FAT32 then ext4 are the target standard formats (ADR-0093, not implemented yet). |
+| Persistent hierarchical FS | I | Standard FAT32 through the existing VFS protocol (ADR-0094): mount, directories, read/write, unlink/rmdir, persistence; no-alloc 8.3 names, no LFN; ext4 pending. CAPAXFS retired. |
 | Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per client PID. |
 | open/read/write/close | P | C wrappers over `MSG_POSIX_*`; per-PID fd tables (16 clients, 16 fds, 3..18), chunks 40/52 bytes, ref-counted shared FS descriptors; no `O_APPEND`/`O_EXCL`, mode ignored (ADRs 0080/0088). |
 | chdir/getcwd | P | C wrappers; cwd ≤48 bytes per PID, lazily cloned from parent at first POSIX request; not inherited from native shell (ADRs 0081/0088). |
@@ -69,10 +69,10 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
-- Full rebuild after the per-client reply-endpoint/H618-initrd changes:
-  **113.34 s**; incremental follow-up: **107.33 s**, 149 smoke OK, 0 warnings,
-  105 host tests. Smoke evidence includes external utilities,
-  argv, fork/waitpid/execv, per-PID cwd isolation and concurrent POSIX calls.
+- Full rebuild after the FAT32 backend and H618 512 KiB serial initrd:
+  **115.65 s**, **150 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  file/dir/shell smokes now use standard FAT32 images (8.3 names); FS
+  persistence and host FAT32 readback are verified. LFN and ext4 remain open.
   The matrix is not a POSIX conformance claim.
 
 The matrix will be revised before any declared conformance subset; entries are

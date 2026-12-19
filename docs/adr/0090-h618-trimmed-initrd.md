@@ -1,6 +1,6 @@
 # ADR-0090: reduced H618 serial initrd packaging
 
-- Status: Build/packaging implemented; physical boot still deferred
+- Status: Superseded for initrd size by ADR-0095 (512 KiB); packaging/check history; physical boot still deferred
 - Date: 2026-12-18
 - Related: ADR-0071, ADR-0073, ADR-0085–0089
 

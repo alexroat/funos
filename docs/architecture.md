@@ -260,7 +260,7 @@ build-checked but not physically booted (ADR-0070). Mainline U-Boot 2027.01-rc4,
 SPL and ATF v2.16.0 are built by an optional host-clang firmware script into
 `out/h618/firmware`; they are not flashed (ADR-0071). A Python-generated
 64 MiB SD image places U-Boot at 8 KiB and a FAT16 payload at 1 MiB
-(ADR-0072). A serial-initrd variant boots the init-smoke kernel with a 256 KiB
+(ADR-0072). A serial-initrd variant boots the init-smoke kernel with a 512 KiB
 initrd and falls back to the serial console/shell when no GPU/input is present
 (ADR-0073). M4b.2 is complete on arm64 virt: init hands
 the block Device to a block service, the block service serves sector I/O over
@@ -656,3 +656,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0091: copy-on-write fork and shared/device/DMA/surface mapping inheritance.
 - ADR-0092: graphical POSIX shell access (`posix` command and desktop icon).
 - ADR-0093: Capax rename; standard FAT32/ext4 filesystem and POSIX-first UI direction.
+- ADR-0094: FAT32 filesystem backend (standard images, no-alloc fatfs, disk cache, 8-page user stack).
+- ADR-0095: H618 serial initrd region grows to 512 KiB for the FAT32-sized userland.

@@ -1,6 +1,6 @@
 # ADR-0093: Capax rename, standard filesystems and POSIX-first UI direction
 
-- Status: Rename implemented; FS/UI migration direction recorded
+- Status: Rename implemented; FAT32 implemented by ADR-0094; ext4/UI migration pending
 - Date: 2026-12-18
 - Related: ADR-0075, ADR-0076, ADR-0079, ADR-0080, ADR-0092
 
@@ -61,6 +61,14 @@ filesystem. It was useful for bring-up but is not a compatibility target.
 - The current terminal/desktop are native user-space **system services** (not
   kernel code). Moving the window server/terminal to POSIX requires a stable
   display/input API; this is a target, not an accomplished change.
+
+## Implementation update (2026-12-19)
+
+FAT32 is now implemented by ADR-0094: standard 64 MiB FAT32 images,
+`tools/fat32.py`, `fatfs` 0.3.0 no_std/no-alloc, the same FS protocol and the
+16-sector write-through disk cache. CAPAXFS was removed from the FS service.
+Only FAT 8.3 names are supported so far; LFN and ext4 remain targets. The
+UI/userland POSIX migration is still not complete.
 
 ## Remaining gaps (honest)
 
