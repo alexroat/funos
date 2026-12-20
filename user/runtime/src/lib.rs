@@ -20,6 +20,7 @@ pub const SYSCALL_GETPID: u64 = 0x2b;
 pub const SYSCALL_PROCESS_PID: u64 = 0x2c;
 pub const SYSCALL_GETPPID: u64 = 0x2d;
 pub const SYSCALL_CLOCK: u64 = 0x2e;
+pub const SYSCALL_SLEEP_UNTIL: u64 = 0x2f;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
@@ -812,6 +813,27 @@ pub fn monotonic_millis() -> u64 {
         Ok(ticks) => ticks * 10,
         Err(_) => 0,
     }
+}
+
+pub fn sleep_until(deadline_ticks: u64) -> SysResult<()> {
+    loop {
+        let now = monotonic_ticks()?;
+        if now >= deadline_ticks {
+            return Ok(());
+        }
+        let value = unsafe { syscall3(SYSCALL_SLEEP_UNTIL, deadline_ticks, 0, 0) };
+        match decode(value) {
+            Ok(_) => return Ok(()),
+            Err(ERROR_WOULD_BLOCK) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+pub fn sleep_millis(milliseconds: u64) -> SysResult<()> {
+    let ticks = (milliseconds + 9) / 10;
+    let deadline = monotonic_ticks()?.saturating_add(ticks);
+    sleep_until(deadline)
 }
 
 pub fn getppid() -> SysResult<u32> {

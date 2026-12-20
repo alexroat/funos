@@ -398,8 +398,9 @@ pub fn current_thread() -> Option<ThreadId> {
     runqueue(current_cpu()).lock().current()
 }
 
-/// Test-only thread state query used by the cross-core wakeup smoke.
-#[cfg(feature = "smp-ipc-smoke")]
+/// Query a thread's scheduler state. Used by the cross-core wakeup smoke and
+/// the monotonic sleep queue to wake only threads that have reached Blocked.
+#[cfg(feature = "task-smoke")]
 pub fn thread_state(id: ThreadId) -> Option<ThreadState> {
     THREADS.lock().state(id)
 }
@@ -663,6 +664,10 @@ fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {
     #[cfg(feature = "task-tlb-smoke")]
     if let Some(root) = shootdown_root {
         crate::tlb_test::after_tick(root);
+    }
+    #[cfg(feature = "task-smoke")]
+    if count_tick {
+        crate::sleep::wake_due(crate::percpu::monotonic_ticks() as u64);
     }
     let next_context = {
         let mut threads = THREADS.lock();

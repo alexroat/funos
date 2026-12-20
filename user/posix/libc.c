@@ -21,6 +21,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <time.h>
 #include <unistd.h>
 
 struct message {
@@ -70,6 +71,8 @@ static int posix_registered = 0;
 #define MAX_WRITE 40
 #define MAX_READ 52
 #define MAX_SOCKET_SEND 40
+#define SYSCALL_CLOCK 0x2e
+#define SYSCALL_SLEEP_UNTIL 0x2f
 
 static inline long syscall3(unsigned long number, unsigned long arg0,
                             unsigned long arg1, unsigned long arg2) {
@@ -661,6 +664,82 @@ ssize_t recv(int fd, void *buffer, size_t length, int flags) {
             (unsigned char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
     }
     return (ssize_t)received;
+}
+
+
+static long clock_ticks(void) {
+    return syscall3(SYSCALL_CLOCK, 0, 0, 0);
+}
+
+static long sleep_until_ticks(long deadline) {
+    for (;;) {
+        long now = clock_ticks();
+        if (now < 0) {
+            return -1;
+        }
+        if (now >= deadline) {
+            return 0;
+        }
+        long result = syscall3(SYSCALL_SLEEP_UNTIL, (unsigned long)deadline, 0, 0);
+        if (result == -8) {
+            continue;
+        }
+        if (result < 0) {
+            return -1;
+        }
+        return 0;
+    }
+}
+
+int clock_gettime(clockid_t clock_id, struct timespec *time) {
+    if (time == 0 || (clock_id != CLOCK_MONOTONIC && clock_id != CLOCK_REALTIME)) {
+        return -1;
+    }
+    long ticks = clock_ticks();
+    if (ticks < 0) {
+        return -1;
+    }
+    time->tv_sec = (time_t)(ticks / 100);
+    time->tv_nsec = (long)((ticks % 100) * 10000000L);
+    return 0;
+}
+
+int nanosleep(const struct timespec *request, struct timespec *remaining) {
+    if (request == 0 || request->tv_sec < 0 || request->tv_nsec < 0 ||
+        request->tv_nsec >= 1000000000L) {
+        return -1;
+    }
+    if (remaining != 0) {
+        remaining->tv_sec = 0;
+        remaining->tv_nsec = 0;
+    }
+    long ticks = (long)request->tv_sec * 100L +
+                 (request->tv_nsec + 9999999L) / 10000000L;
+    if (ticks <= 0) {
+        return 0;
+    }
+    long now = clock_ticks();
+    if (now < 0) {
+        return -1;
+    }
+    return sleep_until_ticks(now + ticks);
+}
+
+unsigned int sleep(unsigned int seconds) {
+    struct timespec request;
+    request.tv_sec = (time_t)seconds;
+    request.tv_nsec = 0;
+    if (nanosleep(&request, 0) != 0) {
+        return seconds;
+    }
+    return 0;
+}
+
+int usleep(unsigned long microseconds) {
+    struct timespec request;
+    request.tv_sec = (time_t)(microseconds / 1000000UL);
+    request.tv_nsec = (long)((microseconds % 1000000UL) * 1000UL);
+    return nanosleep(&request, 0);
 }
 
 ssize_t read(int fd, void *buffer, size_t count) {

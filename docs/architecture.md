@@ -661,3 +661,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0097: Rust 1.80.0 toolchain for the ext4 prerequisite.
 - ADR-0098: standard ext4 filesystem backend (ext4_rs, 4 KiB blocks, no journal).
 - ADR-0099: smoltcp DHCP/TCP/UDP network stack and POSIX client sockets.
+- ADR-0100: kernel sleep-until timer mechanism and POSIX monotonic timers.

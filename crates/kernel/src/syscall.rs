@@ -19,7 +19,7 @@ use capax_abi::{
     SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC, SYSCALL_GETPID,
     SYSCALL_GETPPID, SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL,
     SYSCALL_NOTIFICATION_WAIT, SYSCALL_PROCESS_PID, SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP,
-    SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_WAIT,
+    SYSCALL_SLEEP_UNTIL, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -415,10 +415,27 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_CONSOLE_READ => Some(console_read()),
         SYSCALL_EXEC => Some(Error::NotSupported.as_wire()),
         SYSCALL_CLOCK => Some(crate::percpu::monotonic_ticks() as isize),
+        SYSCALL_SLEEP_UNTIL => Some(sleep_until(args)),
         SYSCALL_SHARED_CREATE => Some(shared_create(process, args)),
         SYSCALL_SHARED_MAP => Some(shared_map(process, args)),
         _ => None,
     }
+}
+
+fn sleep_until(args: [usize; 6]) -> isize {
+    let deadline = args[0] as u64;
+    let now = crate::percpu::monotonic_ticks() as u64;
+    if deadline <= now {
+        return 0;
+    }
+    let current = match crate::sched::current_thread() {
+        Some(current) => current,
+        None => return Error::NotFound.as_wire(),
+    };
+    if !crate::sleep::register(current, deadline) {
+        return Error::Busy.as_wire();
+    }
+    SYSCALL_BLOCKED
 }
 
 /// Dispatch for the currently running user thread. Returns `None` when the
@@ -455,7 +472,8 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_EXEC
         | SYSCALL_SHARED_CREATE
         | SYSCALL_SHARED_MAP
-        | SYSCALL_CLOCK => {
+        | SYSCALL_CLOCK
+        | SYSCALL_SLEEP_UNTIL => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),

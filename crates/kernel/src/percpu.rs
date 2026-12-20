@@ -118,6 +118,7 @@ pub fn note_monotonic_tick(index: usize) {
     }
 }
 
+#[allow(dead_code)]
 pub fn monotonic_ticks() -> u32 {
     MONOTONIC_TICKS.load(Ordering::Relaxed)
 }

@@ -1142,4 +1142,16 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: no socket server/listen/accept, UDP POSIX smoke, DNS/HTTP, nonblocking,
   IPv6, AF_UNIX, or socket inheritance across fork.
 - CI with network/socket tests: exit 0 in **195.47 s**, **155 smoke OK**,
-  **0 warnings**, **105 host tests**.
+  **0 warnings**, **105 host tests**. (At this milestone the full QEMU initrd
+  was 454,224 bytes.)
+
+## POSIX monotonic timers and sleep (2026-12-20)
+
+- `posix-timer-smoke`: C `clock_gettime(CLOCK_MONOTONIC)` + 150 ms
+  `nanosleep` + elapsed check; `capax-timer: ok`, exit 0. QEMU wall time ~0.4 s.
+- Kernel mechanism: `SYSCALL_SLEEP_UNTIL`, 32-entry sleep queue, 100 Hz wake.
+  No busy-wait; blocked thread yields to the scheduler.
+- Limits: monotonic 10 ms resolution, no signals/POSIX timers/RTC, one deadline
+  per thread, CLOCK_REALTIME aliases monotonic.
+- CI with timer smoke: exit 0 in **319.02 s**, **156 smoke OK**, **0 warnings**,
+  **105 host tests**. Full QEMU initrd 471,144 bytes; H618 base 386,944 bytes.

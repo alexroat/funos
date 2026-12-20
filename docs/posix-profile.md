@@ -37,7 +37,7 @@ list is part of the M6 profile declaration.
 | Signals | `sigaction`, masks, delivery to running/blocked threads, stop/continue, default actions, `SIGCHLD`, `SIGPIPE`, fault-to-signal mapping (`SIGSEGV`/`SIGBUS`/`SIGFPE`/`SIGILL`), async-signal-safe behavior, restartable calls per the declared profile. |
 | Threads | `pthread_create`/`join`/`detach`, TLS per thread, errno per thread, mutexes, condition variables, rwlocks, barriers, thread-specific data, cancellation/cleanup, thread signal masks, scheduling-policy subset. |
 | Memory | `mmap`/`munmap`/`mprotect`, `brk`, shared anonymous mappings, file-backed mappings, guard pages, strict isolation. |
-| I/O and timers | Clocks, `nanosleep`, POSIX timers, `sigwait`, `select`/`poll`, non-blocking descriptors, timeouts, pipe/socket readiness. |
+| I/O and timers | Clocks, `nanosleep`, POSIX timers, `sigwait`, `select`/`poll`, non-blocking descriptors, timeouts, pipe/socket readiness. Current: monotonic `clock_gettime`, `nanosleep`, `sleep`, `usleep` at 10 ms resolution via the kernel sleep-until mechanism (ADR-0100); no signals/timer objects/select yet. |
 | Sockets | `AF_INET` and `AF_INET6` over the native network service, `AF_UNIX` local sockets, socket/bind/listen/accept/connect/send/recv/shutdown, `getsockopt`/`setsockopt`, resolver/`getaddrinfo`, blocking and non-blocking modes. No second network stack in the POSIX layer. Current bring-up: AF_INET TCP/UDP client `socket/connect/send/recv/close` over the smoltcp net service (ADR-0099); the rest is planned. |
 | C library | Required libc surface, stdio, malloc/free, strings, C/POSIX locale, errno, `setjmp`/`longjmp`, pthread and signal glue, exact C ABI and headers, documented sysroot and `capax-cc`. |
 | Shell/utilities | A POSIX shell and a small set of permissively licensed utilities for scripts, redirection, fork/exec, pipes, and interactive job control/terminal semantics. |
@@ -90,7 +90,7 @@ what a set of simple POSIX applications needs:
   `dup2`, `pipe`;
 - basic signals and `SIGCHLD`/`SIGPIPE` delivery;
 - memory: `brk`/`mmap`/`munmap`;
-- time: `clock_gettime`/`nanosleep`;
+- time: `clock_gettime`/`nanosleep` are present (monotonic, 10 ms ticks); POSIX timer objects/signals remain planned;
 - C library: startup, strings, allocation, stdio over the file-descriptor
   layer, and a `capax-cc` clang wrapper/sysroot.
 

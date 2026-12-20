@@ -1,0 +1,4 @@
+[
+  {"expect": "capax-shell: ready", "send": "run timertest\r"},
+  {"expect": "capax-timer: ok", "send": "exit\r"}
+]

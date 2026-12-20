@@ -32,6 +32,9 @@ pub const SYSCALL_PROCESS_PID: u32 = 0x2c;
 pub const SYSCALL_GETPPID: u32 = 0x2d;
 /// Monotonic 100 Hz kernel ticks since boot. A mechanism, not a wall clock.
 pub const SYSCALL_CLOCK: u32 = 0x2e;
+/// Block until an absolute monotonic 100 Hz tick, then return via retry.
+/// This is a sleep mechanism; POSIX timer policy lives in user space.
+pub const SYSCALL_SLEEP_UNTIL: u32 = 0x2f;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -80,6 +83,7 @@ mod tests {
             SYSCALL_PROCESS_PID,
             SYSCALL_GETPPID,
             SYSCALL_CLOCK,
+            SYSCALL_SLEEP_UNTIL,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

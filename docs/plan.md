@@ -205,7 +205,9 @@ minimal HTTP GET demo over QEMU user-mode networking on all targets.
 the POSIX service exposes TCP/UDP client sockets `socket/connect/send/recv`
 (ADR-0099; ADR-0067 was the device-path self-test). DNS, HTTP client, UDP
 POSIX smoke and server/listen/accept remain next; process/signal semantics and
-POSIX-first UI are the other open POSIX work.
+POSIX-first UI are the other open POSIX work. Monotonic POSIX clocks and
+`nanosleep` are now available through the kernel sleep-until mechanism
+(ADR-0100).
 
 #### M4d - audio
 

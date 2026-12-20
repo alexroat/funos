@@ -47,6 +47,8 @@ mod process;
     )
 ))]
 mod sched;
+#[cfg(feature = "task-smoke")]
+mod sleep;
 #[cfg(feature = "sched-smoke")]
 mod smp;
 mod sync;

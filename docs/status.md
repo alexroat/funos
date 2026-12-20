@@ -68,6 +68,37 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
 
+## M4c.2 smoltcp network stack and POSIX sockets (2026-12-20)
+
+- The net service runs `smoltcp 0.11.0` with DHCP/TCP/UDP over virtio-net,
+  replacing the manual ARP/ICMP self-test. `m4c-net-smoke` checks stack/DHCP.
+- Net caps flow init -> terminal/shell -> POSIX; the POSIX service attaches the
+  shared page and exposes AF_INET TCP/UDP client sockets `socket`/`connect`/
+  `send`/`recv`/`close`.
+- `posix-net-smoke` is a C TCP client against a host test server at
+  10.0.2.2:18080 (`capax-net-ok`).
+- Limits: client-only (no bind/listen/accept/sendto/recvfrom/options/
+  non-blocking/DNS/IPv6/AF_UNIX), 40-byte send/52-byte recv per call, eight
+  sockets, no fork inheritance, no UDP POSIX smoke yet.
+- At this milestone: full QEMU initrd 454,224 bytes, H618 base 386,944 bytes,
+  CI 195.47 s / 155 smokes. The current timer milestone is above/current.
+
+
+## POSIX monotonic timers and kernel sleep (2026-12-20)
+
+- `SYSCALL_SLEEP_UNTIL` (0x2f) registers a thread in a 32-entry sleep queue
+  with an absolute 100 Hz tick deadline; the timer path wakes only threads
+  observed in `Blocked`, retries not-yet-blocked entries and reclaims dead
+  entries. No POSIX timer policy is in the kernel.
+- C `time.h`: `clock_gettime`/`nanosleep`/`sleep`/`usleep` at 10 ms resolution;
+  `CLOCK_REALTIME` currently aliases the monotonic source (no RTC).
+- `posix-timer-smoke` checks a 150 ms sleep with `[140, 2000]` ms elapsed.
+- Limits: no signals/POSIX timer objects/interval timers/RTC, one deadline per
+  thread, 32 sleepers, 10 ms granularity.
+- Current sizes/CI: full QEMU initrd 471,144 bytes; H618 base 386,944 bytes;
+  CI 319.02 s / 156 smokes / 0 warnings / 105 host tests.
+
+
 ## Current state
 
 M0/M1/M2 and the **M3 objective list are complete**. M3 delivered the native
@@ -138,8 +169,9 @@ keys (M4a.5), a terminal service with a native visual shell (M4a.6), and the
 same visual stack on x86_64 through virtio-pci (M4a.7), now with PCI INTx/PIC
 interrupt completion (ADR-0058), but still no general MSI/IOAPIC framework,
 kernel framebuffer, restartable device manager or a full POSIX process/signal
-layer; the network stack now provides DHCP and POSIX client sockets; audio has a
-virtio-snd playback self-test. The device manager is a separate service (ADR-0059); terminal scrollback
+layer; the network stack provides DHCP and POSIX client sockets; monotonic
+POSIX clocks and blocking sleep are implemented; audio has a virtio-snd
+playback self-test. The device manager is a separate service (ADR-0059); terminal scrollback
 and QMP Shift are present (ADR-0060), and x86_64 exec/exec-smoke is present
 (ADR-0061). M4a is accepted and the remediation is complete; M4b is in
 progress. Board target is Orange Pi Zero 3 / H618, 64-bit (ADR-0063); QEMU arm64 virt is
@@ -1461,7 +1493,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 195.47 s with Rust 1.80, FAT32/ext4 and POSIX network sockets (155 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 319.02 s with Rust 1.80, FAT32/ext4, POSIX network sockets and monotonic timers (156 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1752,3 +1784,4 @@ boundary
 - 2026-12-20: Rust 1.80.0 toolchain migration (ADR-0097): target/LLVM data-layout, large-section linker scripts, core_io compatibility, clippy/cfg warning cleanup; CI 330.00 s, 150 smokes, 0 warnings, 105 host tests; H618 base 299,840 bytes. Next: integrate ext4_rs.
 - 2026-12-20: standard ext4 backend (ADR-0098): ext4_rs 1.3.3 + bitflags 2.13.2, FS protocol branch, 4 KiB block adapter with 64-sector cache, 128 KiB user stacks, 256 KiB FS heap, mke2fs images, native/POSIX ext4 smokes and reboot persistence; H618 base 341,864 bytes at that milestone; clean CI 385.78 s, 154 smokes, 0 warnings, 105 host tests.
 - 2026-12-20: smoltcp network stack and POSIX TCP sockets (ADR-0099): DHCP, net request/reply + shared-page attach, SYSCALL_CLOCK, C socket/connect/send/recv; posix-net-smoke reaches a host server through QEMU user-mode networking; CI 195.47 s, 155 smokes, 0 warnings, 105 host tests; H618 base 386,944 bytes.
+- 2026-12-20: POSIX monotonic timers and kernel sleep-until (ADR-0100): `SYSCALL_SLEEP_UNTIL`, 32-entry sleep queue, 100 Hz wake, C `clock_gettime`/`nanosleep`/`sleep`/`usleep`, `posix-timer-smoke`; CI 319.02 s, 156 smokes, 0 warnings, 105 host tests; full QEMU initrd 471,144 bytes; H618 base 386,944 bytes.
