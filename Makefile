@@ -95,6 +95,7 @@ TERMINAL_IMAGE_ARM64 := out/arm64/terminal.elf
 DESKTOP_IMAGE_ARM64 := out/arm64/desktop.elf
 INIT_DESKTOP_IMAGE_ARM64 := out/arm64/init-desktop.elf
 INITRD_IMAGE_ARM64 := out/arm64/initrd.img
+INITRD_NATIVE_IMAGE_ARM64 := out/arm64/initrd-native.img
 H618_INITRD := $(H618_DIR)/initrd-base.img
 INITRD_DESKTOP_IMAGE_ARM64 := out/arm64/initrd-desktop.img
 DESKTOP_DISK_ARM64 := out/arm64/desktop.img
@@ -137,7 +138,7 @@ RUST_LD := $(RUSTC_SYSROOT)/lib/rustlib/$(HOST_TRIPLE)/bin/rust-lld
 CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
-.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64
+.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64
 .PHONY: m4b-fs-ext4-smoke m4b-fs-ext4-smoke-arm64 posix-file-ext4-smoke posix-file-ext4-smoke-arm64 posix-dir-ext4-smoke posix-dir-ext4-smoke-arm64
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
@@ -155,7 +156,7 @@ uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
         $(TASK_TIMER_SMOKE_RUN_TARGETS) $(TASK_TLB_SMOKE_BUILD_TARGETS) \
         $(TASK_TLB_SMOKE_RUN_TARGETS) $(TASK_STRESS_SMOKE_BUILD_TARGETS) \
         $(TASK_STRESS_SMOKE_RUN_TARGETS) $(TASK_IPC_SMOKE_BUILD_TARGETS) \
-        $(TASK_IPC_SMOKE_RUN_TARGETS) init-smoke shell-smoke exec-smoke init-smoke-build-arm64 \
+        $(TASK_IPC_SMOKE_RUN_TARGETS) init-smoke shell-smoke exec-smoke init-smoke-kernel-arm64 init-smoke-build-arm64 \
         init-smoke-arm64 shell-smoke-arm64 exec-smoke-arm64
 
 all: build
@@ -1313,6 +1314,36 @@ $(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_
 	        stdintest=$(ROOT)/out/arm64/stdintest.elf dirtest=$(ROOT)/out/arm64/dirtest.elf \
 	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf nettest=$(ROOT)/out/arm64/nettest.elf timertest=$(ROOT)/out/arm64/timertest.elf posix=$(ROOT)/out/arm64/posix.elf
 
+$(INITRD_NATIVE_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) \
+                           $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) \
+                           $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) \
+                           $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) \
+                           $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) \
+                           tools/make_initrd.py tools/check_initrd.py
+	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd-native.img \
+	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
+	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
+	        shared=$(ROOT)/out/arm64/shared.elf notifier=$(ROOT)/out/arm64/notifier.elf \
+	        device-manager=$(ROOT)/out/arm64/device-manager.elf block=$(ROOT)/out/arm64/block.elf \
+	        fs=$(ROOT)/out/arm64/fs.elf net=$(ROOT)/out/arm64/net.elf \
+	        audio=$(ROOT)/out/arm64/audio.elf execstress=$(ROOT)/out/arm64/execstress.elf \
+	        display=$(ROOT)/out/arm64/display.elf input=$(ROOT)/out/arm64/input.elf terminal=$(ROOT)/out/arm64/terminal.elf
+	@$(PYTHON) tools/check_initrd.py --image $(ROOT)/out/arm64/initrd-native.img \
+	        --require init --require shell --require console --forbid posix --forbid sh --forbid u \
+	        --forbid hello --forbid cfiletest --forbid stdintest --forbid dirtest --forbid nettest --forbid timertest
+
+initrd-native-image-arm64: $(INITRD_NATIVE_IMAGE_ARM64)
+
+native-smoke: native-smoke-arm64
+
+native-smoke-arm64: init-smoke-kernel-arm64 $(INITRD_NATIVE_IMAGE_ARM64)
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd-native.img --script tools/native-shell-smoke.json \
+	        --timeout 20 \
+	        --expect "capax: boot OK" --expect "capax-init: services started" \
+	        --expect "capax-shell: ready" --expect "capax-shell: bye" \
+	        --expect "capax-init: shell exit=42"
+
 $(H618_INITRD): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@mkdir -p $(H618_DIR)
 	@$(PYTHON) tools/make_initrd.py --output $(H618_INITRD) \
@@ -1486,7 +1517,7 @@ m4a-terminal-smoke-arm64: init-smoke-build-arm64
 
 init-smoke: init-smoke-arm64
 
-init-smoke-build-arm64: build-arm64 $(INITRD_IMAGE_ARM64)
+init-smoke-kernel-arm64: build-arm64
 	@mkdir -p out/arm64
 	@set -eu; \
 	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64.ld"; \
@@ -1496,6 +1527,8 @@ init-smoke-build-arm64: build-arm64 $(INITRD_IMAGE_ARM64)
 	        --target targets/arm64-capax.json -p capax-kernel \
 	        --target-dir target/build/arm64-init; \
 	    cp target/build/arm64-init/arm64-capax/release/capax-kernel out/arm64/capax-kernel-init-smoke
+
+init-smoke-build-arm64: init-smoke-kernel-arm64 $(INITRD_IMAGE_ARM64)
 
 init-smoke-arm64: init-smoke-build-arm64
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
@@ -1819,7 +1852,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.80.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-file-ext4-smoke posix-net-smoke posix-timer-smoke posix-stdin-smoke posix-dir-smoke posix-dir-ext4-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4b-fs-ext4-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-file-ext4-smoke posix-net-smoke posix-timer-smoke native-smoke posix-stdin-smoke posix-dir-smoke posix-dir-ext4-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4b-fs-ext4-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
 
 clean:
 	rm -rf target out

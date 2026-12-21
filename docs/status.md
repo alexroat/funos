@@ -68,6 +68,35 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
 
+## I1: POSIX ownership foundation and native-only image (2026-12-21)
+
+- Added [ADR-0101](adr/0101-posix-ownership-security-and-optionality.md)
+  (sole owner for PID/process/fd/cwd/stdio, native ids are not POSIX PIDs,
+  credentials in the personality/VFS, POSIX optional, TCB limits, measured
+  hot-path budgets) and [ADR-0102](adr/0102-generic-kernel-mechanisms.md)
+  (capability-controlled thread upcall/interruption, TLS, VM, quotas/revocation;
+  no POSIX policy in the kernel).
+- Emended ADR-0075: generic thread notification/upcall and VM/TLS mechanisms
+  are allowed only after their own ADR; POSIX signal disposition, PID namespace,
+  fd/path and credential policy stay in user space.
+- Native-only arm64 initrd: **296,376 bytes, 15 entries**, without `posix`, `sh`,
+  `u` or C images. It boots the native shell, prints `help` and exits through
+  CI (`native-smoke`). The POSIX image is 471,144 bytes / 24 entries.
+- `native-smoke` depends only on the kernel build and native service images;
+  it no longer builds the POSIX initrd. `init-smoke-kernel-arm64` is the
+  separated kernel build target.
+- No new kernel syscall or POSIX-policy change in this increment. The parked
+  UDP `bind/sendto/recvfrom` WIP remains in a git stash and is not part of the
+  tree.
+- CI with `native-smoke`: **189.54 s**, **157 smoke OK**, **0 warnings**,
+  **105 host tests**. Native-only image 296,376 bytes/15 entries; POSIX image
+  471,144 bytes/24 entries; H618 base 386,944 bytes.
+- **Performance baseline is not yet measured.** The next sub-increment is the
+  HVF/KVM baseline harness and hop/copy counters; no performance number is
+  claimed from QEMU TCG. After that, the authoritative process server can start
+  with measured baselines.
+
+
 ## M4c.2 smoltcp network stack and POSIX sockets (2026-12-20)
 
 - The net service runs `smoltcp 0.11.0` with DHCP/TCP/UDP over virtio-net,
@@ -1493,7 +1522,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 319.02 s with Rust 1.80, FAT32/ext4, POSIX network sockets and monotonic timers (156 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 189.54 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers and a native-only image (157 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1785,3 +1814,4 @@ boundary
 - 2026-12-20: standard ext4 backend (ADR-0098): ext4_rs 1.3.3 + bitflags 2.13.2, FS protocol branch, 4 KiB block adapter with 64-sector cache, 128 KiB user stacks, 256 KiB FS heap, mke2fs images, native/POSIX ext4 smokes and reboot persistence; H618 base 341,864 bytes at that milestone; clean CI 385.78 s, 154 smokes, 0 warnings, 105 host tests.
 - 2026-12-20: smoltcp network stack and POSIX TCP sockets (ADR-0099): DHCP, net request/reply + shared-page attach, SYSCALL_CLOCK, C socket/connect/send/recv; posix-net-smoke reaches a host server through QEMU user-mode networking; CI 195.47 s, 155 smokes, 0 warnings, 105 host tests; H618 base 386,944 bytes.
 - 2026-12-20: POSIX monotonic timers and kernel sleep-until (ADR-0100): `SYSCALL_SLEEP_UNTIL`, 32-entry sleep queue, 100 Hz wake, C `clock_gettime`/`nanosleep`/`sleep`/`usleep`, `posix-timer-smoke`; CI 319.02 s, 156 smokes, 0 warnings, 105 host tests; full QEMU initrd 471,144 bytes; H618 base 386,944 bytes.
+- 2026-12-21: I1 ownership foundation and native-only image (ADR-0101/0102): ownership/security model, generic-mechanism envelope, native initrd 296,376 bytes/15 entries vs POSIX 471,144/24, `native-smoke`, build split from POSIX initrd; CI 189.54 s, 157 smokes, 0 warnings, 105 host tests; performance baseline remains next.

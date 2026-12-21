@@ -1,0 +1,5 @@
+[
+  {"expect": "capax-shell: ready", "send": "help\r"},
+  {"expect": "commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit", "send": "echo native-only\r"},
+  {"expect": "native-only", "send": "exit\r"}
+]

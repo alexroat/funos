@@ -207,7 +207,9 @@ the POSIX service exposes TCP/UDP client sockets `socket/connect/send/recv`
 POSIX smoke and server/listen/accept remain next; process/signal semantics and
 POSIX-first UI are the other open POSIX work. Monotonic POSIX clocks and
 `nanosleep` are now available through the kernel sleep-until mechanism
-(ADR-0100).
+(ADR-0100). Ownership/security and generic-kernel-mechanism targets are recorded
+in ADR-0101/0102; the next POSIX step is the authoritative process server after
+the ownership/performance baseline, followed by generic upcall and signals.
 
 #### M4d - audio
 

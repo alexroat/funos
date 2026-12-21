@@ -11,6 +11,13 @@ server (ADR-0075). The profile below remains the long-term baseline; an
 explicit, smaller first declared subset and its conformance matrix will be
 published before any compatibility claim.
 
+## Ownership target
+
+Kernel native process ids are not POSIX PIDs; the POSIX personality/process
+module owns POSIX PID/process/fd/cwd/stdio state (ADR-0101). The current
+bring-up still exposes native ids directly and has no authoritative process
+server.
+
 ## Planned baseline
 
 - POSIX.1-2017 (Base Definitions and System Interfaces), tracking

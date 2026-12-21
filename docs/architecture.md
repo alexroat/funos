@@ -17,7 +17,9 @@ audio, and every POSIX policy live in user-space servers.
 The native model is primary. POSIX is an optional personality and C library on
 top of native services. A native-only image must boot, be usable, and be smaller
 than a POSIX-enabled image. The kernel and native APIs never expose POSIX paths,
-file descriptors, PIDs, UIDs, signals, sockets, or errno.
+file descriptors, PIDs, UIDs, signal dispositions, sockets, or errno. A generic
+capability-controlled thread upcall/interruption, TLS or VM mechanism is not a
+POSIX API; POSIX mapping stays in the personality (ADR-0102).
 
 ## Non-negotiable constraints
 
@@ -477,15 +479,20 @@ nodes, if present, are a VFS front-end over those services; they are optional
 and are not the native device API. Kernel modules in the Linux sense are not
 part of the design.
 
-POSIX policy belongs to user space. A personality/process server owns PIDs,
-credentials, file descriptor tables, signal dispositions, and the process
-hierarchy. POSIX processes are backed by kernel address spaces and threads.
-The C library, headers, compiler wrapper, shell, and utilities are optional
-components of the POSIX image.
+POSIX policy belongs to user space. A personality/process server owns POSIX
+PIDs, credentials, file descriptor tables, signal dispositions, stdio and the
+process hierarchy; kernel native process ids are not POSIX PIDs. The native FS
+backend owns the filesystem namespace and data, while the personality owns the
+per-process fd/cwd/path view. The process server and VFS front-end may be
+co-located as logically separate modules with one owner per table (ADR-0101).
+POSIX processes are backed by kernel address spaces and threads. The C library,
+headers, compiler wrapper, shell, and utilities are optional components of the
+POSIX image.
 
 The kernel mechanism set used for POSIX correctness (address-space clone/CoW,
-controlled context delivery, notifications/timers, shared memory) is
-capability-controlled. The POSIX profile, conformance matrix, and limitations
+controlled context delivery/upcall, notifications/timers, shared memory, and
+the planned TLS/VM/quota mechanisms) is capability-controlled and carries no
+POSIX namespace or signal semantics (ADR-0102). The POSIX profile, conformance matrix, and limitations
 will be in `docs/posix-profile.md`; this document does not claim POSIX support
 yet.
 
@@ -662,3 +669,5 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0098: standard ext4 filesystem backend (ext4_rs, 4 KiB blocks, no journal).
 - ADR-0099: smoltcp DHCP/TCP/UDP network stack and POSIX client sockets.
 - ADR-0100: kernel sleep-until timer mechanism and POSIX monotonic timers.
+- ADR-0101: POSIX ownership, credentials, security and optional native image.
+- ADR-0102: generic kernel mechanisms for POSIX-backed userland (design envelope).

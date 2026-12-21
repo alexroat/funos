@@ -1155,3 +1155,17 @@ Observed markers (QEMU/TCG, one vCPU):
   per thread, CLOCK_REALTIME aliases monotonic.
 - CI with timer smoke: exit 0 in **319.02 s**, **156 smoke OK**, **0 warnings**,
   **105 host tests**. Full QEMU initrd 471,144 bytes; H618 base 386,944 bytes.
+
+## I1: native-only image and ownership foundation (2026-12-21)
+
+- Native-only arm64 initrd: **296,376 bytes, 15 entries**; POSIX initrd:
+  **471,144 bytes, 24 entries**; H618 reduced initrd: **386,944 bytes**.
+- `native-smoke`: native shell boots, `help` works, exits 42; no `posix`, `sh`,
+  `u` or C images in the native image. Host `tools/check_initrd.py` verifies
+  the entry set.
+- `init-smoke-kernel-arm64` separates kernel build from the POSIX initrd, so
+  the native test has no POSIX/C build dependency.
+- CI with `native-smoke`: exit 0 in **189.54 s**, **157 smoke OK**,
+  **0 warnings**, **105 host tests**.
+- Performance baseline: **pending** (I1b). No TCG performance claim; the next
+  step is HVF/KVM measurement of syscalls, IPC hops and copies.
