@@ -785,6 +785,24 @@ static int run_builtin(const char *name, const char *arguments,
         command_error("execsigtest");
         return 1;
     }
+    if (strcmp(name, "devtest") == 0) {
+        char buffer[4];
+        int null_fd = open("/dev/null", O_RDWR);
+        if (null_fd < 0 || write(null_fd, "abc", 3) != 3 ||
+            read(null_fd, buffer, 4) != 0 || close(null_fd) != 0) {
+            command_error("devtest");
+            return 1;
+        }
+        int zero_fd = open("/dev/zero", O_RDONLY);
+        if (zero_fd < 0 || read(zero_fd, buffer, 4) != 4 ||
+            buffer[0] != 0 || buffer[1] != 0 || buffer[2] != 0 ||
+            buffer[3] != 0 || close(zero_fd) != 0) {
+            command_error("devtest");
+            return 1;
+        }
+        print_text("capax-dev: ok\n");
+        return 0;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -797,7 +815,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest sigpipetest execsigtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest sigpipetest execsigtest devtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

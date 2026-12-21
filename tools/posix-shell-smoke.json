@@ -28,5 +28,6 @@
   {"expect": "capax-sh> ", "send": "cat < /redir4.out\r"},
   {"expect": "redir-input", "send": "rm /redir4.out\r"},
   {"expect": "capax-sh> ", "send": "echo three-stage | cat | cat\r"},
-  {"expect": "three-stage", "send": "exit\r"}
+  {"expect": "three-stage", "send": "devtest\r"},
+  {"expect": "capax-dev: ok\ncapax-sh> ", "send": "exit\r"}
 ]

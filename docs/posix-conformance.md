@@ -29,7 +29,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | lseek/dup/dup2/fcntl | N | No protocol or C wrappers. |
 | permissions/ownership/umask | N | Mode bits stored by FS but not enforced; POSIX process credentials absent. |
 | rename/link/symlink | N | FS has no such operations. |
-| /dev front-end | N | Native device manager/drivers exist; optional POSIX `/dev` VFS front-end not built. |
+| /dev front-end | P | First POSIX VFS pseudo-device front-end: `/dev/null` (EOF read, discarded write) and `/dev/zero` (zero read, discarded write), fd fork/dup2/close, test `devtest`. Limits: only these two exact names, no `/dev/console`, random/full, stat/permissions, `/dev` listing, or bridge to native device-manager handlers/device capabilities (ADR-0113). |
 
 ## Processes, threads, signals, time, sockets
 
@@ -67,7 +67,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | POSIX shell | P | C shell `run sh`: builtins help/cd/run/forktest/exit; non-builtins are external `u` commands with argv; no pipes, redirection, scripts, environment, options, job control (ADRs 0082/0083/0085). |
 | Base utilities | P | Multicall `u` image: echo/pwd/ls/cat/mkdir/rmdir/rm/echoargs/true/false; no options, PATH, pipes or general utilities. |
 | Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
-| Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. |
+| Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. POSIX `/dev/null` and `/dev/zero` are software pseudo-devices in the process server, not device-manager handlers (ADR-0113). |
 | Source-level compatibility | P | Applications must be compiled with `capax-cc` and adapted; no Linux binary/syscall ABI. |
 
 ## Test evidence in the current tree
@@ -79,7 +79,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **281.62 s**, **158 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **216.56 s**, **158 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

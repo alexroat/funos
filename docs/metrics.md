@@ -1314,3 +1314,14 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 300,472 bytes.
 - Limits: four external stages, no builtins/run in pipelines, no pipeline
   combination with redirection, simple parser, fixed capacities/no quotas.
+
+## I11: POSIX /dev pseudo-device front-end (2026-12-21)
+
+- `/dev/null` (EOF read/discard write) and `/dev/zero` (zero read/discard
+  write) as process-server special fds, inherited by fork and composable via
+  dup2; `devtest` passes.
+- CI: exit 0 in **216.56 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 591,016 bytes; H618 base 423,984 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: only null/zero, no device-manager bridge, stat/permissions, /dev
+  listing or console/random/full.

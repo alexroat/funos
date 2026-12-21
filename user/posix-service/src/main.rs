@@ -46,6 +46,7 @@ struct AppFd {
     service_fd: u32,
     socket: bool,
     pipe: u8,
+    special: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -68,6 +69,7 @@ const EMPTY_FD: AppFd = AppFd {
     service_fd: 0,
     socket: false,
     pipe: 0,
+    special: 0,
 };
 #[derive(Clone, Copy)]
 struct Pipe {
@@ -174,6 +176,7 @@ static mut APP_FDS: [AppFd; MAX_APP_FDS] = [AppFd {
     service_fd: 0,
     socket: false,
     pipe: 0,
+    special: 0,
 }; MAX_APP_FDS];
 static mut CLIENTS: [Client; MAX_CLIENTS] = [EMPTY_CLIENT; MAX_CLIENTS];
 static mut PROCS: [Proc; MAX_PROCESSES] = [EMPTY_PROC; MAX_PROCESSES];
@@ -567,6 +570,7 @@ fn allocate_app_fd(service_fd: u32) -> Option<u32> {
                 APP_FDS[index].service_fd = service_fd;
                 APP_FDS[index].socket = false;
                 APP_FDS[index].pipe = 0;
+                APP_FDS[index].special = 0;
             }
             ref_service_fd(service_fd);
             return Some(FIRST_APP_FD + index as u32);
@@ -585,6 +589,7 @@ fn allocate_socket_fd(net_id: u32) -> Option<u32> {
                 APP_FDS[index].service_fd = net_id;
                 APP_FDS[index].socket = true;
                 APP_FDS[index].pipe = 0;
+                APP_FDS[index].special = 0;
             }
             return Some(FIRST_APP_FD + index as u32);
         }
@@ -616,6 +621,7 @@ fn allocate_pipe_fd(pipe_id: u32, read: bool) -> Option<u32> {
                 APP_FDS[index].service_fd = pipe_id;
                 APP_FDS[index].socket = false;
                 APP_FDS[index].pipe = if read { 1 } else { 2 };
+                APP_FDS[index].special = 0;
             }
             return Some(FIRST_APP_FD + index as u32);
         }
@@ -638,7 +644,42 @@ fn app_pipe_fd(app_fd: u32) -> Option<(u32, bool)> {
     }
 }
 
+fn allocate_special_fd(kind: u8) -> Option<u32> {
+    let mut index = 0usize;
+    while index < MAX_APP_FDS {
+        if !unsafe { APP_FDS[index].used } {
+            unsafe {
+                APP_FDS[index].used = true;
+                APP_FDS[index].service_fd = 0;
+                APP_FDS[index].socket = false;
+                APP_FDS[index].pipe = 0;
+                APP_FDS[index].special = kind;
+            }
+            return Some(FIRST_APP_FD + index as u32);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn app_special_fd(app_fd: u32) -> Option<u8> {
+    if app_fd < FIRST_APP_FD || app_fd >= FIRST_APP_FD + MAX_APP_FDS as u32 {
+        return None;
+    }
+    let index = (app_fd - FIRST_APP_FD) as usize;
+    unsafe {
+        if APP_FDS[index].used && APP_FDS[index].special != 0 {
+            Some(APP_FDS[index].special)
+        } else {
+            None
+        }
+    }
+}
+
 fn release_fd_entry(fd: AppFd) {
+    if fd.special != 0 {
+        return;
+    }
     if fd.pipe != 0 {
         pipe_close_ref(fd.service_fd, fd.pipe == 1);
     } else if fd.socket {
@@ -976,7 +1017,11 @@ fn app_service_fd(app_fd: u32) -> Option<u32> {
     }
     let index = (app_fd - FIRST_APP_FD) as usize;
     unsafe {
-        if APP_FDS[index].used && !APP_FDS[index].socket && APP_FDS[index].pipe == 0 {
+        if APP_FDS[index].used
+            && !APP_FDS[index].socket
+            && APP_FDS[index].pipe == 0
+            && APP_FDS[index].special == 0
+        {
             Some(APP_FDS[index].service_fd)
         } else {
             None
@@ -1297,7 +1342,9 @@ fn clone_client_from_parent(child_pid: u32, parent_pid: u32) -> Option<usize> {
             while fd_index < MAX_APP_FDS {
                 if CLIENTS[parent].fds[fd_index].used && !CLIENTS[parent].fds[fd_index].socket {
                     client.fds[fd_index] = CLIENTS[parent].fds[fd_index];
-                    if CLIENTS[parent].fds[fd_index].pipe != 0 {
+                    if CLIENTS[parent].fds[fd_index].special != 0 {
+                        // Pseudo-device fd: no backing service reference.
+                    } else if CLIENTS[parent].fds[fd_index].pipe != 0 {
                         let entry = CLIENTS[parent].fds[fd_index];
                         pipe_clone_ref(entry.service_fd, entry.pipe == 1);
                     } else {
@@ -1371,7 +1418,16 @@ fn handle_open(reply_endpoint: u32, message: &rt::Message) {
             return;
         }
     };
-    let service_fd = match fs_open(&absolute[..absolute_length], flags) {
+    let absolute_path = &absolute[..absolute_length];
+    if absolute_path == b"/dev/null" || absolute_path == b"/dev/zero" {
+        let kind = if absolute_path == b"/dev/null" { 1 } else { 2 };
+        match allocate_special_fd(kind) {
+            Some(fd) => send_fd(reply_endpoint, Some(fd)),
+            None => send_fd(reply_endpoint, None),
+        }
+        return;
+    }
+    let service_fd = match fs_open(absolute_path, flags) {
         Some(fd) => fd,
         None => {
             send_fd(reply_endpoint, None);
@@ -1392,6 +1448,20 @@ fn handle_read(reply_endpoint: u32, message: &rt::Message) {
     let maximum = message.words[1] as usize;
     if maximum == 0 {
         send_data(reply_endpoint, &[]);
+        return;
+    }
+    if let Some(kind) = app_special_fd(app_fd) {
+        if kind == 1 {
+            send_data(reply_endpoint, &[]);
+        } else {
+            let limit = if maximum > MAX_APP_READ {
+                MAX_APP_READ
+            } else {
+                maximum
+            };
+            let buffer = [0u8; MAX_APP_READ];
+            send_data(reply_endpoint, &buffer[..limit]);
+        }
         return;
     }
     if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {
@@ -1426,6 +1496,10 @@ fn handle_write(reply_endpoint: u32, message: &rt::Message) {
     let length = message.words[1] as usize;
     if length > MAX_APP_WRITE {
         send_done(reply_endpoint, 1);
+        return;
+    }
+    if app_special_fd(app_fd).is_some() {
+        send_done(reply_endpoint, 0);
         return;
     }
     if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {

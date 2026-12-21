@@ -76,7 +76,9 @@ reference-counted shared FS open descriptions and exit cleanup (ADR-0088). This
 is not yet an authoritative POSIX process server, but each client now registers
 its own reply endpoint while sharing the request endpoint, so parent/child
 replies are routed separately (ADR-0089); fork uses CoW for writable private
-pages and inherits shared/device mapping windows (ADR-0091).
+pages and inherits shared/device mapping windows (ADR-0091). `/dev/null` and
+`/dev/zero` are available as the first POSIX pseudo-device front-end
+(ADR-0113); real device-manager devices are not exposed as POSIX nodes yet.
 The C POSIX shell is reachable from the graphical terminal with the POSIX icon
 or the native `posix` command (ADR-0092). The project is now Capax; CAPAXFS is
 retired and the filesystem service uses standard FAT32 and ext4 with LFN names and POSIX

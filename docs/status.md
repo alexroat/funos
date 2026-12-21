@@ -96,6 +96,23 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   claimed from QEMU TCG.
 
 
+## I11: POSIX `/dev` pseudo-device front-end (2026-12-21)
+
+- Process-server AppFd gains a `special` kind for `/dev/null` and `/dev/zero`:
+  null reads EOF and discards writes; zero returns zero bytes and discards
+  writes. Special fds are inherited by fork, composable by dup2 and closed
+  without a backing FS service.
+- `open()` checks exact absolute paths before FS requests; no kernel device
+  capability is created and the POSIX service remains device-capability-free.
+- Test `devtest`: `/dev/null` write=3/read=0; `/dev/zero` read=4 all zero.
+- CI: **216.56 s, 158 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  591,016 bytes, H618 base 423,984 bytes (under 512 KiB), native image
+  300,472 bytes.
+- Limits: only these two pseudo-devices; no `/dev/console`/random/full,
+  stat/permissions, `/dev` listing, or bridge to native device-manager
+  handlers and device capabilities.
+
+
 ## I10: N-stage shell pipelines, stdin redirection and endpoint capacity (2026-12-21)
 
 - Shell pipelines support up to four external utility stages; parent creates
@@ -1780,7 +1797,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 281.62 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + UDP bind/sendto/recvfrom), monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, user threads/TLS, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + stdio/redirection + N-stage pipeline/stdin + thread test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 216.56 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + UDP bind/sendto/recvfrom), monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero` POSIX pseudo-devices, user threads/TLS, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + stdio/redirection + N-stage pipeline/stdin + thread + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -2083,3 +2100,4 @@ boundary
 - 2026-12-21: I8 user threads/TLS (ADR-0110): kernel thread create/exit/TLS pointer + address-space ownership, C pthread create/join/self/exit, threadtest; CI 318.70 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 586,896 bytes, H618 base 419,864 bytes, native 300,472 bytes.
 - 2026-12-21: I9 SIGPIPE + exec signal reset (ADR-0111): pipe write SIGPIPE, exec reset caught dispositions, sigpipetest/execsigtest; CI 205.36 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 586,920 bytes, H618 base 419,888 bytes, native 300,472 bytes.
 - 2026-12-21: I10 N-stage pipelines + stdin redirection (ADR-0112): up to four stages, < redirection, endpoint 32/object 128 capacity; CI 281.62 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 591,016 bytes, H618 base 423,984 bytes, native 300,472 bytes.
+- 2026-12-21: I11 POSIX /dev pseudo-devices (ADR-0113): /dev/null, /dev/zero, special fds and devtest; CI 216.56 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 591,016 bytes, H618 base 423,984 bytes, native 300,472 bytes.
