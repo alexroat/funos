@@ -92,6 +92,8 @@ struct Thread {
     address_space: usize,
     process: usize,
     cpu: usize,
+    tls: usize,
+    owns_address_space: bool,
 }
 
 const EMPTY_THREAD: Thread = Thread {
@@ -106,6 +108,8 @@ const EMPTY_THREAD: Thread = Thread {
     address_space: 0,
     process: NO_PROCESS,
     cpu: 0,
+    tls: 0,
+    owns_address_space: true,
 };
 
 /// Resources returned when a dead thread slot is reclaimed. The caller owns
@@ -114,6 +118,7 @@ const EMPTY_THREAD: Thread = Thread {
 pub struct ThreadResources {
     stack_top: u64,
     address_space: usize,
+    owns_address_space: bool,
 }
 
 impl ThreadResources {
@@ -123,6 +128,10 @@ impl ThreadResources {
 
     pub const fn address_space(self) -> usize {
         self.address_space
+    }
+
+    pub const fn owns_address_space(self) -> bool {
+        self.owns_address_space
     }
 }
 
@@ -164,6 +173,8 @@ impl<const N: usize> ThreadTable<N> {
                 thread.address_space = 0;
                 thread.process = NO_PROCESS;
                 thread.cpu = 0;
+                thread.tls = 0;
+                thread.owns_address_space = true;
                 return Some(id);
             }
             index += 1;
@@ -257,6 +268,48 @@ impl<const N: usize> ThreadTable<N> {
     /// CPU that owns this thread's run-queue membership.
     pub fn cpu(&self, id: ThreadId) -> Option<usize> {
         self.get(id).map(|thread| thread.cpu)
+    }
+
+    pub fn set_tls(&mut self, id: ThreadId, tls: usize) -> bool {
+        match self.get_mut(id) {
+            Some(thread) => {
+                thread.tls = tls;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn tls(&self, id: ThreadId) -> Option<usize> {
+        self.get(id).map(|thread| thread.tls)
+    }
+
+    pub fn set_address_space_owner(&mut self, id: ThreadId, owner: bool) -> bool {
+        match self.get_mut(id) {
+            Some(thread) => {
+                thread.owns_address_space = owner;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Does another live thread belong to the same process?
+    pub fn has_other_thread(&self, process: usize, exclude: ThreadId) -> bool {
+        let limit = core::cmp::min(N, MAX_SCHEDULABLE_THREADS);
+        let mut index = 0usize;
+        while index < limit {
+            let thread = &self.threads[index];
+            if thread.state != ThreadState::Unused
+                && thread.state != ThreadState::Dead
+                && thread.process == process
+                && ThreadId::from_parts(index as u16, thread.generation) != Some(exclude)
+            {
+                return true;
+            }
+            index += 1;
+        }
+        false
     }
 
     pub fn set_cpu(&mut self, id: ThreadId, cpu: usize) -> bool {
@@ -357,6 +410,7 @@ impl<const N: usize> ThreadTable<N> {
         let resources = ThreadResources {
             stack_top: thread.stack_top,
             address_space: thread.address_space,
+            owns_address_space: thread.owns_address_space,
         };
         thread.state = ThreadState::Unused;
         thread.generation = match thread.generation.checked_add(1) {

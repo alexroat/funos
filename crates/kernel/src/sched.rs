@@ -146,7 +146,7 @@ fn release_thread_resources(resources: ThreadResources) {
         crate::memory::free_zeroed_pages(base, THREAD_STACK_PAGES);
     }
     #[cfg(feature = "task-smoke")]
-    if resources.address_space() != 0 {
+    if resources.owns_address_space() && resources.address_space() != 0 {
         crate::arch::destroy_user_address_space(resources.address_space());
     }
 }
@@ -156,6 +156,7 @@ fn activate(threads: &ThreadTable<KERNEL_THREADS>, id: ThreadId) {
     if let Some(stack_top) = threads.stack_top(id) {
         let address_space = threads.address_space(id).unwrap_or(0);
         crate::arch::sched_activate(address_space, stack_top);
+        crate::arch::sched_set_tls(threads.tls(id).unwrap_or(0));
     }
 }
 
@@ -308,6 +309,91 @@ pub fn create_user_thread_for_process_on(
     Some(id)
 }
 
+/// Create an additional user thread in an existing process with a TLS/thread
+/// pointer. The thread does not own the shared address space.
+#[cfg(feature = "task-smoke")]
+pub fn create_user_thread_for_process_tls(
+    priority: u8,
+    process: usize,
+    address_space: usize,
+    user_entry: u64,
+    user_stack: u64,
+    tls: usize,
+) -> Option<ThreadId> {
+    create_user_thread_for_process_tls_on(
+        current_cpu(),
+        priority,
+        process,
+        address_space,
+        user_entry,
+        user_stack,
+        tls,
+    )
+}
+
+#[cfg(feature = "task-smoke")]
+pub fn create_user_thread_for_process_tls_on(
+    cpu: usize,
+    priority: u8,
+    process: usize,
+    address_space: usize,
+    user_entry: u64,
+    user_stack: u64,
+    tls: usize,
+) -> Option<ThreadId> {
+    if cpu >= MAX_CPUS {
+        return None;
+    }
+    let id = {
+        let mut threads = THREADS.lock();
+        let id = threads.reserve(priority, ThreadKind::User)?;
+        if !threads.set_tls(id, tls) || !threads.set_address_space_owner(id, false) {
+            threads.mark_dead(id);
+            return None;
+        }
+        if !threads.set_cpu(id, cpu) {
+            threads.mark_dead(id);
+            return None;
+        }
+        id
+    };
+    let stack = match crate::memory::alloc_zeroed_pages(THREAD_STACK_PAGES) {
+        Some(stack) => stack,
+        None => {
+            mark_thread_dead(id);
+            return None;
+        }
+    };
+    let stack_top = stack + (THREAD_STACK_PAGES * PAGE_SIZE) as u64;
+    let context = match crate::arch::sched_build_user_context(
+        id.index(),
+        user_entry,
+        user_stack,
+        stack_top,
+    ) {
+        Some(context) => context,
+        None => {
+            mark_thread_dead(id);
+            return None;
+        }
+    };
+    if !publish_thread_on(
+        cpu,
+        id,
+        context,
+        stack_top,
+        user_entry as usize,
+        0,
+        address_space,
+        Some(process),
+    ) {
+        mark_thread_dead(id);
+        return None;
+    }
+    kick_cpu(cpu);
+    Some(id)
+}
+
 /// Clone the current user trap frame into a new thread for a forked process.
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub fn create_user_thread_for_process_clone(
@@ -414,6 +500,53 @@ pub fn set_current_address_space(address_space: usize) -> bool {
 #[cfg(feature = "task-smoke")]
 pub fn current_thread() -> Option<ThreadId> {
     runqueue(current_cpu()).lock().current()
+}
+
+/// Set the current thread's TLS/thread pointer in metadata and hardware.
+#[cfg(feature = "task-smoke")]
+pub fn set_current_thread_tls(tls: usize) -> bool {
+    let id = match current_thread() {
+        Some(id) => id,
+        None => return false,
+    };
+    {
+        let mut threads = THREADS.lock();
+        if !threads.set_tls(id, tls) {
+            return false;
+        }
+    }
+    crate::arch::sched_set_tls(tls);
+    true
+}
+
+#[cfg(feature = "task-smoke")]
+pub fn current_thread_tls() -> Option<usize> {
+    let id = current_thread()?;
+    THREADS.lock().tls(id)
+}
+
+/// Terminate only the calling thread. If it is the last live thread of the
+/// process, the process is marked exited with `status` first.
+#[cfg(feature = "task-smoke")]
+pub fn thread_exit_current(context: usize, status: u32) -> usize {
+    let thread = match current_thread() {
+        Some(id) => id,
+        None => return terminate_current(context),
+    };
+    let process = current_process();
+    let last = match process {
+        Some(process) => {
+            let threads = THREADS.lock();
+            !threads.has_other_thread(process, thread)
+        }
+        None => true,
+    };
+    if last {
+        if let Some(process) = process {
+            crate::process::mark_exited(process, status);
+        }
+    }
+    terminate_current(context)
 }
 
 /// Query a thread's scheduler state. Used by the cross-core wakeup smoke and

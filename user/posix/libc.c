@@ -23,6 +23,7 @@
 #include <arpa/inet.h>
 #include <time.h>
 #include <signal.h>
+#include <pthread.h>
 #include <unistd.h>
 
 struct message {
@@ -1153,6 +1154,24 @@ long capax_process_self(void) {
     return syscall3(0x35, 0, 0, 0);
 }
 
+long capax_thread_create(unsigned long entry, unsigned long stack, unsigned long tls) {
+    return syscall3(0x36, entry, stack, tls);
+}
+
+void capax_thread_exit(int status) {
+    syscall3(0x37, (unsigned long)status, 0, 0);
+    for (;;) {
+    }
+}
+
+long capax_thread_tls_set(unsigned long tls) {
+    return syscall3(0x38, tls, 0, 0);
+}
+
+long capax_thread_tls_get(void) {
+    return syscall3(0x39, 0, 0, 0);
+}
+
 unsigned long capax_counter(void) {
     return (unsigned long)syscall3(0x30, 0, 0, 0);
 }
@@ -1876,6 +1895,110 @@ int dup2(int oldfd, int newfd) {
     return newfd;
 }
 
+#define PTHREAD_MAX 4
+#define PTHREAD_STACK_SIZE (16 * 1024)
+
+struct pthread_slot {
+    void *(*start)(void *);
+    void *arg;
+    void *result;
+    volatile int done;
+    int used;
+    unsigned char pad[16];
+};
+
+static struct pthread_slot thread_slots[PTHREAD_MAX];
+static unsigned char thread_stacks[PTHREAD_MAX][PTHREAD_STACK_SIZE]
+    __attribute__((aligned(16)));
+static struct pthread_slot main_thread;
+
+static unsigned long pthread_read_tpidr(void) {
+    unsigned long value;
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(value));
+    return value;
+}
+
+static void *pthread_trampoline(void *unused) {
+    (void)unused;
+    struct pthread_slot *slot = (struct pthread_slot *)pthread_read_tpidr();
+    if (slot == 0 || slot->start == 0) {
+        capax_thread_exit(1);
+    }
+    void *result = slot->start(slot->arg);
+    slot->result = result;
+    slot->done = 1;
+    capax_thread_exit(0);
+    for (;;) {
+    }
+}
+
+pthread_t pthread_self(void) {
+    unsigned long value = pthread_read_tpidr();
+    if (value == 0) {
+        return (pthread_t)&main_thread;
+    }
+    return (pthread_t)value;
+}
+
+int pthread_create(pthread_t *thread, const void *attr,
+                   void *(*start_routine)(void *), void *arg) {
+    (void)attr;
+    if (thread == 0 || start_routine == 0) {
+        return -1;
+    }
+    int slot_index = -1;
+    for (int i = 0; i < PTHREAD_MAX; i++) {
+        if (!thread_slots[i].used) {
+            slot_index = i;
+            break;
+        }
+    }
+    if (slot_index < 0) {
+        return -1;
+    }
+    struct pthread_slot *slot = &thread_slots[slot_index];
+    slot->start = start_routine;
+    slot->arg = arg;
+    slot->result = 0;
+    slot->done = 0;
+    slot->used = 1;
+    unsigned long stack_top =
+        (unsigned long)&thread_stacks[slot_index][PTHREAD_STACK_SIZE];
+    if (capax_thread_create((unsigned long)pthread_trampoline, stack_top,
+                            (unsigned long)slot) < 0) {
+        slot->used = 0;
+        return -1;
+    }
+    *thread = (pthread_t)slot;
+    return 0;
+}
+
+int pthread_join(pthread_t thread, void **retval) {
+    if (thread == 0) {
+        return -1;
+    }
+    struct pthread_slot *slot = (struct pthread_slot *)thread;
+    while (!slot->done) {
+        usleep(1000);
+    }
+    if (retval != 0) {
+        *retval = slot->result;
+    }
+    slot->used = 0;
+    return 0;
+}
+
+void pthread_exit(void *retval) {
+    struct pthread_slot *slot = (struct pthread_slot *)pthread_read_tpidr();
+    if (slot != 0) {
+        slot->result = retval;
+        slot->done = 1;
+    }
+    capax_thread_exit(0);
+    for (;;) {
+    }
+}
+
 void _exit(int status) {
     if (posix_registered) {
         struct message request;
@@ -1895,6 +2018,9 @@ void _exit(int status) {
 int main(int argc, char **argv);
 
 __attribute__((noreturn, section(".text._start"))) void _start(unsigned long argv_handle) {
+    main_thread.used = 1;
+    main_thread.done = 1;
+    capax_thread_tls_set((unsigned long)&main_thread);
     read_arguments(argv_handle);
     int code = main(argument_count, argument_pointers);
     _exit(code);

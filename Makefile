@@ -1262,7 +1262,7 @@ $(POSIX_UTIL_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h 
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/u.c
 
-$(POSIX_SHELL_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/capax.h user/posix/include/string.h user/posix/examples/sh.c targets/arm64-user-c.ld
+$(POSIX_SHELL_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/capax.h user/posix/include/string.h user/posix/include/signal.h user/posix/include/pthread.h user/posix/examples/sh.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/sh.c
 

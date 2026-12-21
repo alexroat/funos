@@ -1274,3 +1274,18 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: IPv4 UDP client only; no TCP server, options, non-blocking/select,
   broadcast/multicast, IPv6, DNS, AF_UNIX, source truncation reporting or UDP
   timeout control; inline payload caps.
+
+## I8: user threads and per-thread TLS pointer (2026-12-21)
+
+- Kernel SYSCALL_THREAD_CREATE/EXIT/TLS_SET/TLS_GET; worker threads share the
+  process address space, main thread owns the address-space teardown, arm64
+  TPIDR_EL0 per-thread restore.
+- C minimal pthread (`create/join/self/exit`) with static TCBs/stacks and
+  user-space join polling; threadtest passes.
+- CI: exit 0 in **318.70 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 586,896 bytes; H618 base 419,864 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: no kernel thread handles/join/detach, no mutex/cond/keys/cancel, no
+  `__thread`/ELF TLS variables, no thread-directed signals, no per-thread
+  POSIX serialization, incomplete main-pthread_exit/process-exit-with-workers
+  ownership, static four-thread pool/stacks, arm64 hardware TLS only.

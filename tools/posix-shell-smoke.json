@@ -21,5 +21,6 @@
   {"expect": "shell-redirect", "send": "rm /redir2.out\r"},
   {"expect": "capax-sh> ", "send": "pipetest\r"},
   {"expect": "capax-pipe: ok\ncapax-sh> ", "send": "echo pipe-test | cat\r"},
-  {"expect": "pipe-test", "send": "exit\r"}
+  {"expect": "pipe-test", "send": "threadtest\r"},
+  {"expect": "capax-thread: ok\ncapax-sh> ", "send": "exit\r"}
 ]

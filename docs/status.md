@@ -96,6 +96,31 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   claimed from QEMU TCG.
 
 
+## I8: user threads and per-thread TLS pointer (2026-12-21)
+
+- Kernel generic mechanisms: `SYSCALL_THREAD_CREATE`, `SYSCALL_THREAD_EXIT`,
+  `SYSCALL_THREAD_TLS_SET/GET`; additional threads share the process address
+  space/capabilities, have their own TLS field and TLS hardware on arm64
+  (TPIDR_EL0), and terminate without killing the process unless last.
+- Address-space ownership stays with the main user thread: worker thread
+  reclaim destroys only the kernel stack, not the shared page tables.
+- C minimal pthread: `pthread_create`, `pthread_join`, `pthread_self`,
+  `pthread_exit`; TCBs and 16 KiB stacks from static BSS (four slots), a
+  user-space completion flag and `usleep`-based join; `_start` installs the
+  main-thread TLS pointer.
+- Test: `threadtest` creates a worker, verifies distinct `pthread_self()`,
+  joins and receives 0x1234; the shell process stays alive.
+- CI: **318.70 s, 158 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  586,896 bytes, H618 base 419,864 bytes (under 512 KiB), native image
+  300,472 bytes.
+- Limits: no kernel thread handles/join/detach, no mutex/cond/once/keys/cancel,
+  no `__thread`/ELF TLS variables (only opaque TLS pointer), no thread-directed
+  signals, no serialized POSIX calls across threads, no safe address-space
+  ownership transfer on main `pthread_exit` with live workers, process exit
+  with live workers not atomic, static four-thread pool/stacks, arm64 hardware
+  TLS restore only.
+
+
 ## I7: UDP sockets with bind/sendto/recvfrom (2026-12-21)
 
 - smoltcp net service adds `MSG_NET_BIND` and `MSG_NET_SENDTO`: UDP local
@@ -1713,7 +1738,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 206.21 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + UDP bind/sendto/recvfrom), monotonic timers, process server, generic upcall mechanism, POSIX signal foundation, stage-1 per-process stdio/redirection, user-space pipes/shell pipelines, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + stdio/redirection + pipe/pipeline tests), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 318.70 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + UDP bind/sendto/recvfrom), monotonic timers, process server, generic upcall mechanism, POSIX signal foundation, stage-1 per-process stdio/redirection, user-space pipes/shell pipelines, user threads/TLS, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + stdio/redirection + pipe/pipeline + thread test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -2013,3 +2038,4 @@ boundary
 - 2026-12-21: I5 per-process stdio stage 1 (ADR-0107): server 0/1/2 mapping, dup2, fork/exec inheritance, shell stdout file redirection; redirtest + echo/cat redirection; CI 203.36 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 558,224 bytes, H618 base 403,480 bytes, native 296,376 bytes.
 - 2026-12-21: I6 pipes/pipelines (ADR-0108): process-server pipes, blocking read/write, EOF, fork-preclone fd inheritance, C pipe, shell two-stage pipeline, cat stdin; CI 207.98 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 566,416 bytes, H618 base 411,672 bytes, native 296,376 bytes.
 - 2026-12-21: I7 UDP sockets (ADR-0109): smoltcp bind/sendto, POSIX bind/sendto/recvfrom, C API and TCP+UDP nettest; CI 206.21 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 574,608 bytes, H618 base 419,864 bytes, native 300,472 bytes.
+- 2026-12-21: I8 user threads/TLS (ADR-0110): kernel thread create/exit/TLS pointer + address-space ownership, C pthread create/join/self/exit, threadtest; CI 318.70 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 586,896 bytes, H618 base 419,864 bytes, native 300,472 bytes.

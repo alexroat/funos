@@ -84,7 +84,11 @@ pub use arm32::{
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::load_user_image;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub use arm64::sched::sched_set_tls;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::sched::{upcall_install, upcall_restore, upcall_save};
+#[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
+pub fn sched_set_tls(_tls: usize) {}
 #[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
 pub fn upcall_save(_context: usize, _out: &mut [u8]) -> bool {
     false

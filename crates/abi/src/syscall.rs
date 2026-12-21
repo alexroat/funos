@@ -47,6 +47,14 @@ pub const SYSCALL_UPCALL_SIGNAL: u32 = 0x33;
 pub const SYSCALL_UPCALL_RETURN: u32 = 0x34;
 /// Return a capability to the calling process's own process object.
 pub const SYSCALL_PROCESS_SELF: u32 = 0x35;
+/// Create another user thread in the current process/address space.
+pub const SYSCALL_THREAD_CREATE: u32 = 0x36;
+/// Terminate only the calling user thread (process exits if it was the last).
+pub const SYSCALL_THREAD_EXIT: u32 = 0x37;
+/// Set the calling thread's TLS/thread pointer.
+pub const SYSCALL_THREAD_TLS_SET: u32 = 0x38;
+/// Return the calling thread's TLS/thread pointer.
+pub const SYSCALL_THREAD_TLS_GET: u32 = 0x39;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -102,6 +110,10 @@ mod tests {
             SYSCALL_UPCALL_SIGNAL,
             SYSCALL_UPCALL_RETURN,
             SYSCALL_PROCESS_SELF,
+            SYSCALL_THREAD_CREATE,
+            SYSCALL_THREAD_EXIT,
+            SYSCALL_THREAD_TLS_SET,
+            SYSCALL_THREAD_TLS_GET,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

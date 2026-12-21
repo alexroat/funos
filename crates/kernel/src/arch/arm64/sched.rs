@@ -142,6 +142,14 @@ pub fn sched_build_context(
 /// Activate a thread before its frame is restored. On arm64 the kernel stack
 /// pointer is part of the restored frame and a single user address space is
 /// active in this slice, so no extra CPU state must be programmed.
+pub fn sched_set_tls(tls: usize) {
+    // SAFETY: TPIDR_EL0 is the EL0 thread pointer; each thread may set its own
+    // opaque value. The scheduler restores it on every activation.
+    unsafe {
+        asm!("msr tpidr_el0, {0}", in(reg) tls);
+    }
+}
+
 #[cfg(feature = "task-smoke")]
 pub fn sched_activate(address_space: usize, _stack_top: u64) {
     let root = if address_space == 0 {

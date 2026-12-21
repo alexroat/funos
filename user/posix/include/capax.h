@@ -25,6 +25,10 @@ unsigned long capax_counter_freq(void);
 long capax_upcall_arm(unsigned long entry, unsigned long link, unsigned long mask);
 long capax_upcall_signal(unsigned long handle, unsigned long bits);
 void capax_upcall_return(void);
+long capax_thread_create(unsigned long entry, unsigned long stack, unsigned long tls);
+void capax_thread_exit(int status) __attribute__((noreturn));
+long capax_thread_tls_set(unsigned long tls);
+long capax_thread_tls_get(void);
 long capax_shared_create(long pages);
 long capax_shared_map(long handle);
 

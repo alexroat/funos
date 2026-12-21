@@ -19,8 +19,9 @@ use capax_abi::{
     SYSCALL_ENDPOINT_RECV_CAP, SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC,
     SYSCALL_GETPID, SYSCALL_GETPPID, SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL,
     SYSCALL_NOTIFICATION_WAIT, SYSCALL_PROCESS_PID, SYSCALL_PROCESS_SELF, SYSCALL_SHARED_CREATE,
-    SYSCALL_SHARED_MAP, SYSCALL_SLEEP_UNTIL, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_UPCALL_ARM,
-    SYSCALL_UPCALL_RETURN, SYSCALL_UPCALL_SIGNAL, SYSCALL_WAIT,
+    SYSCALL_SHARED_MAP, SYSCALL_SLEEP_UNTIL, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS,
+    SYSCALL_THREAD_CREATE, SYSCALL_THREAD_EXIT, SYSCALL_THREAD_TLS_GET, SYSCALL_THREAD_TLS_SET,
+    SYSCALL_UPCALL_ARM, SYSCALL_UPCALL_RETURN, SYSCALL_UPCALL_SIGNAL, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -423,9 +424,44 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_UPCALL_ARM => Some(upcall_arm(process, args)),
         SYSCALL_UPCALL_SIGNAL => Some(upcall_signal(process, args)),
         SYSCALL_UPCALL_RETURN => Some(Error::NotSupported.as_wire()),
+        SYSCALL_THREAD_CREATE => Some(thread_create(process, args)),
+        SYSCALL_THREAD_EXIT => Some(Error::NotSupported.as_wire()),
+        SYSCALL_THREAD_TLS_SET => Some(if crate::sched::set_current_thread_tls(args[0]) {
+            0
+        } else {
+            Error::NotFound.as_wire()
+        }),
+        SYSCALL_THREAD_TLS_GET => Some(match crate::sched::current_thread_tls() {
+            Some(tls) => tls as isize,
+            None => Error::NotFound.as_wire(),
+        }),
         SYSCALL_SHARED_CREATE => Some(shared_create(process, args)),
         SYSCALL_SHARED_MAP => Some(shared_map(process, args)),
         _ => None,
+    }
+}
+
+fn thread_create(process: usize, args: [usize; 6]) -> isize {
+    let entry = args[0] as u64;
+    let stack = args[1] as u64;
+    let tls = args[2];
+    if entry == 0 || stack == 0 || stack & 0xf != 0 {
+        return Error::InvalidArgument.as_wire();
+    }
+    let address_space = match crate::sched::current_address_space() {
+        Some(root) => root,
+        None => return Error::NotFound.as_wire(),
+    };
+    match crate::sched::create_user_thread_for_process_tls(
+        1,
+        process,
+        address_space,
+        entry,
+        stack,
+        tls,
+    ) {
+        Some(_) => 0,
+        None => Error::OutOfMemory.as_wire(),
     }
 }
 
@@ -517,7 +553,11 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_COUNTER_FREQ
         | SYSCALL_UPCALL_ARM
         | SYSCALL_UPCALL_SIGNAL
-        | SYSCALL_UPCALL_RETURN => {
+        | SYSCALL_UPCALL_RETURN
+        | SYSCALL_THREAD_CREATE
+        | SYSCALL_THREAD_EXIT
+        | SYSCALL_THREAD_TLS_SET
+        | SYSCALL_THREAD_TLS_GET => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),

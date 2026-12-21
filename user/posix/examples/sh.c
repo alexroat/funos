@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <signal.h>
+#include <pthread.h>
 #include <unistd.h>
 
 static volatile unsigned long fork_memory_probe = 0;
@@ -15,6 +16,16 @@ static void upcall_handler(unsigned bits) {
 }
 
 static volatile unsigned signal_seen = 0;
+
+static volatile unsigned long thread_value = 0;
+static unsigned long thread_main_id = 0;
+
+static void *thread_worker(void *argument) {
+    if ((unsigned long)pthread_self() != thread_main_id) {
+        thread_value = (unsigned long)argument;
+    }
+    return (void *)0x1234;
+}
 
 static void signal_handler(int signum) {
     if (signum == SIGUSR1) {
@@ -642,6 +653,23 @@ static int run_builtin(const char *name, const char *arguments,
         command_error("pipetest");
         return 1;
     }
+    if (strcmp(name, "threadtest") == 0) {
+        thread_main_id = (unsigned long)pthread_self();
+        thread_value = 0;
+        pthread_t thread;
+        void *result = 0;
+        if (pthread_create(&thread, 0, thread_worker, (void *)0x5678) != 0 ||
+            pthread_join(thread, &result) != 0) {
+            command_error("threadtest");
+            return 1;
+        }
+        if (thread_value == 0x5678 && result == (void *)0x1234) {
+            print_text("capax-thread: ok\n");
+            return 0;
+        }
+        command_error("threadtest");
+        return 1;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -654,7 +682,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>; pipeline: <utility> | <utility>\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>; pipeline: <utility> | <utility>\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

@@ -107,6 +107,9 @@ what a set of simple POSIX applications needs:
   two-stage shell pipelines exist; select/poll, non-blocking and SIGPIPE are
   still open;
 - memory: `brk`/`mmap`/`munmap`;
+- threads: basic `pthread_create`/`pthread_join`/`pthread_self` and a per-thread
+  TLS pointer are present on arm64; mutex/cond/TLS variables and full process
+  exit semantics remain open;
 - time: `clock_gettime`/`nanosleep` are present (monotonic, 10 ms ticks); POSIX timer objects remain planned, while basic POSIX signals now exist;
 - C library: startup, strings, allocation, stdio over the file-descriptor
   layer, and a `capax-cc` clang wrapper/sysroot.

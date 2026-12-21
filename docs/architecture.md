@@ -678,3 +678,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0107: per-process stdio descriptor mapping and file redirection (stage 1).
 - ADR-0108: POSIX pipes and two-stage shell pipelines (user-space).
 - ADR-0109: UDP sockets with bind/sendto/recvfrom.
+- ADR-0110: user threads and per-thread TLS pointer (arm64 foundation).
