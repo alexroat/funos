@@ -32,6 +32,7 @@ const MAX_APP_WRITE: usize = 40;
 const MAX_APP_READ: usize = 52;
 const MAX_CWD: usize = 255;
 const MAX_CLIENTS: usize = 16;
+const MAX_PROCESSES: usize = 16;
 const MAX_FS_FDS: usize = 32;
 
 #[derive(Clone, Copy)]
@@ -73,12 +74,41 @@ const EMPTY_CLIENT: Client = Client {
     reply: 0,
 };
 
+#[derive(Clone, Copy)]
+struct Proc {
+    used: bool,
+    native_pid: u32,
+    posix_pid: u32,
+    ppid_native: u32,
+    ppid_posix: u32,
+    handle: u32,
+    exited: bool,
+    exit_code: u32,
+    waiting: bool,
+    wait_target: i32,
+}
+
+const EMPTY_PROC: Proc = Proc {
+    used: false,
+    native_pid: 0,
+    posix_pid: 0,
+    ppid_native: 0,
+    ppid_posix: 0,
+    handle: 0,
+    exited: false,
+    exit_code: 0,
+    waiting: false,
+    wait_target: 0,
+};
+
 static mut APP_FDS: [AppFd; MAX_APP_FDS] = [AppFd {
     used: false,
     service_fd: 0,
     socket: false,
 }; MAX_APP_FDS];
 static mut CLIENTS: [Client; MAX_CLIENTS] = [EMPTY_CLIENT; MAX_CLIENTS];
+static mut PROCS: [Proc; MAX_PROCESSES] = [EMPTY_PROC; MAX_PROCESSES];
+static mut NEXT_POSIX_PID: u32 = 1;
 static mut FS_REFS: [u8; MAX_FS_FDS] = [0; MAX_FS_FDS];
 static mut SHARED_VA: u64 = 0;
 static mut NET_REQUEST: u32 = 0;
@@ -554,6 +584,184 @@ fn client_by_pid(pid: u32) -> Option<usize> {
     None
 }
 
+fn proc_by_native(pid: u32) -> Option<usize> {
+    let mut index = 0usize;
+    while index < MAX_PROCESSES {
+        if unsafe { PROCS[index].used && PROCS[index].native_pid == pid } {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn proc_ensure(native_pid: u32, ppid_native: u32) -> Option<usize> {
+    if let Some(index) = proc_by_native(native_pid) {
+        return Some(index);
+    }
+    let mut index = 0usize;
+    while index < MAX_PROCESSES && unsafe { PROCS[index].used } {
+        index += 1;
+    }
+    if index >= MAX_PROCESSES {
+        return None;
+    }
+    let mut ppid_posix = 0u32;
+    if ppid_native != 0 {
+        if let Some(parent) = proc_by_native(ppid_native) {
+            ppid_posix = unsafe { PROCS[parent].posix_pid };
+        }
+    }
+    let posix_pid = unsafe {
+        let next = NEXT_POSIX_PID;
+        NEXT_POSIX_PID = if next >= 0x7fff_fffe { 1 } else { next + 1 };
+        next
+    };
+    unsafe {
+        PROCS[index] = Proc {
+            used: true,
+            native_pid,
+            posix_pid,
+            ppid_native,
+            ppid_posix,
+            handle: 0,
+            exited: false,
+            exit_code: 0,
+            waiting: false,
+            wait_target: 0,
+        };
+    }
+    Some(index)
+}
+
+fn any_waiting() -> bool {
+    let mut index = 0usize;
+    while index < MAX_PROCESSES {
+        if unsafe { PROCS[index].used && PROCS[index].waiting } {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+fn send_wait_result(reply: u32, pid: u32, code: u32) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_WAIT_RESULT);
+    message.words[0] = pid;
+    message.words[1] = code;
+    message.len = 2;
+    send(reply, &message);
+}
+
+fn send_getpid_result(reply: u32, posix_pid: u32, ppid: u32) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_PID);
+    message.words[0] = posix_pid;
+    message.words[1] = ppid;
+    message.len = 2;
+    send(reply, &message);
+}
+
+fn send_fork_result(reply: u32, child_pid: u32, parent_pid: u32, parent_ppid: u32) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_PID);
+    message.words[0] = child_pid;
+    message.words[1] = parent_pid;
+    message.words[2] = parent_ppid;
+    message.len = 3;
+    send(reply, &message);
+}
+
+fn find_exited_child(parent_native: u32, target: i32) -> Option<usize> {
+    let mut index = 0usize;
+    while index < MAX_PROCESSES {
+        if unsafe {
+            PROCS[index].used
+                && PROCS[index].ppid_native == parent_native
+                && PROCS[index].exited
+                && (target < 0 || PROCS[index].posix_pid == target as u32)
+        } {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn reap_child(child_index: usize, reply: u32) -> bool {
+    let child_native = unsafe { PROCS[child_index].native_pid };
+    let child_pid = unsafe { PROCS[child_index].posix_pid };
+    let code = unsafe { PROCS[child_index].exit_code };
+    send_wait_result(reply, child_pid, code);
+    unsafe {
+        PROCS[child_index] = EMPTY_PROC;
+    }
+    let _ = cleanup_client(child_native);
+    true
+}
+
+fn resolve_waiters() {
+    let mut parent_index = 0usize;
+    while parent_index < MAX_PROCESSES {
+        let (used, waiting, parent_native, target) = unsafe {
+            (
+                PROCS[parent_index].used,
+                PROCS[parent_index].waiting,
+                PROCS[parent_index].native_pid,
+                PROCS[parent_index].wait_target,
+            )
+        };
+        if used && waiting {
+            if let Some(child_index) = find_exited_child(parent_native, target) {
+                let reply = match client_by_pid(parent_native) {
+                    Some(client) => unsafe { CLIENTS[client].reply },
+                    None => 0,
+                };
+                unsafe {
+                    PROCS[parent_index].waiting = false;
+                }
+                if reply != 0 {
+                    let _ = reap_child(child_index, reply);
+                } else {
+                    let child_native = unsafe { PROCS[child_index].native_pid };
+                    unsafe {
+                        PROCS[child_index] = EMPTY_PROC;
+                    }
+                    let _ = cleanup_client(child_native);
+                }
+            }
+        }
+        parent_index += 1;
+    }
+}
+
+fn poll_children() {
+    let mut index = 0usize;
+    while index < MAX_PROCESSES {
+        let (used, handle, exited) =
+            unsafe { (PROCS[index].used, PROCS[index].handle, PROCS[index].exited) };
+        if used && handle != 0 && !exited {
+            match rt::wait(handle) {
+                Ok(code) => {
+                    unsafe {
+                        PROCS[index].exited = true;
+                        PROCS[index].exit_code = code;
+                        PROCS[index].handle = 0;
+                    }
+                    let _ = rt::cap_revoke(handle);
+                }
+                Err(rt::ERROR_WOULD_BLOCK) => {}
+                Err(_) => {
+                    let _ = rt::cap_revoke(handle);
+                    unsafe {
+                        PROCS[index].handle = 0;
+                    }
+                }
+            }
+        }
+        index += 1;
+    }
+    resolve_waiters();
+}
+
 fn load_client(index: usize) {
     unsafe {
         let mut fd_index = 0usize;
@@ -601,6 +809,9 @@ fn save_client(index: usize) {
 }
 
 fn activate_client(pid: u32, ppid: u32) -> Option<usize> {
+    if proc_ensure(pid, ppid).is_none() {
+        return None;
+    }
     if let Some(index) = client_by_pid(pid) {
         load_client(index);
         return Some(index);
@@ -1117,11 +1328,125 @@ fn handle_recv(reply_endpoint: u32, message: &rt::Message) {
     send_data(reply_endpoint, &buffer[..length]);
 }
 
+fn handle_getpid(reply: u32, client_index: usize) {
+    let native_pid = unsafe { CLIENTS[client_index].pid };
+    let ppid = unsafe { CLIENTS[client_index].ppid };
+    let proc_index = match proc_ensure(native_pid, ppid) {
+        Some(index) => index,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let (posix_pid, posix_ppid) =
+        unsafe { (PROCS[proc_index].posix_pid, PROCS[proc_index].ppid_posix) };
+    send_getpid_result(reply, posix_pid, posix_ppid);
+}
+
+fn handle_fork_child(reply: u32, message: &rt::Message, capability: u32) {
+    if capability == 0 {
+        send_done(reply, 1);
+        return;
+    }
+    let parent_native = message.words[12];
+    let parent_ppid_native = message.words[13];
+    let parent_proc = match proc_ensure(parent_native, parent_ppid_native) {
+        Some(index) => index,
+        None => {
+            let _ = rt::cap_revoke(capability);
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let child_native = match rt::process_pid(capability) {
+        Ok(pid) if pid != 0 => pid,
+        _ => {
+            let _ = rt::cap_revoke(capability);
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let child_proc = match proc_ensure(child_native, parent_native) {
+        Some(index) => index,
+        None => {
+            let _ = rt::cap_revoke(capability);
+            send_done(reply, 1);
+            return;
+        }
+    };
+    if unsafe { PROCS[child_proc].handle != 0 } {
+        let _ = rt::cap_revoke(capability);
+        send_done(reply, 1);
+        return;
+    }
+    let (parent_pid, parent_ppid, child_pid) = unsafe {
+        let parent_pid = PROCS[parent_proc].posix_pid;
+        let parent_ppid = PROCS[parent_proc].ppid_posix;
+        PROCS[child_proc].ppid_native = parent_native;
+        PROCS[child_proc].ppid_posix = parent_pid;
+        PROCS[child_proc].handle = capability;
+        (parent_pid, parent_ppid, PROCS[child_proc].posix_pid)
+    };
+    send_fork_result(reply, child_pid, parent_pid, parent_ppid);
+}
+
+fn handle_wait(reply: u32, message: &rt::Message) {
+    poll_children();
+    let parent_native = message.words[12];
+    let target = message.words[0] as i32;
+    let options = message.words[1];
+    let parent_proc = match proc_by_native(parent_native) {
+        Some(index) => index,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let mut has_child = false;
+    let mut index = 0usize;
+    while index < MAX_PROCESSES {
+        let is_child = unsafe {
+            PROCS[index].used
+                && PROCS[index].ppid_native == parent_native
+                && (target < 0 || PROCS[index].posix_pid == target as u32)
+        };
+        if is_child {
+            if unsafe { PROCS[index].handle != 0 || PROCS[index].exited } {
+                has_child = true;
+            }
+            if unsafe { PROCS[index].exited } {
+                let _ = reap_child(index, reply);
+                return;
+            }
+        }
+        index += 1;
+    }
+    if !has_child {
+        send_done(reply, 1);
+        return;
+    }
+    if options & 1 != 0 {
+        send_wait_result(reply, 0, 0);
+        return;
+    }
+    unsafe {
+        PROCS[parent_proc].waiting = true;
+        PROCS[parent_proc].wait_target = target;
+    }
+}
+
 fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
     let pid = message.words[12];
     let ppid = message.words[13];
     if message.tag == rt::MSG_POSIX_EXIT {
         cleanup_client(pid);
+        if let Some(index) = proc_by_native(pid) {
+            if unsafe { PROCS[index].handle == 0 } {
+                unsafe {
+                    PROCS[index] = EMPTY_PROC;
+                }
+            }
+        }
         return;
     }
     if message.tag == rt::MSG_POSIX_BEGIN || message.tag == rt::MSG_POSIX_END {
@@ -1161,6 +1486,21 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
             reply_endpoint
         }
     };
+    if message.tag == rt::MSG_POSIX_GETPID {
+        handle_getpid(reply, index);
+        save_client(index);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_FORK_CHILD {
+        handle_fork_child(reply, message, capability);
+        save_client(index);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_WAIT {
+        handle_wait(reply, message);
+        save_client(index);
+        return;
+    }
     if message.tag == rt::MSG_POSIX_PATH_PART {
         let total = message.words[0] as usize;
         let offset = message.words[1] as usize;
@@ -1256,11 +1596,27 @@ pub extern "C" fn _start() -> ! {
         }
     }
     loop {
-        let received = match rt::endpoint_recv_cap_blocking(rt::BOOTSTRAP_CAP2) {
-            Ok(received) => received,
-            Err(_) => fail(),
-        };
-        handle_message(rt::BOOTSTRAP_CAP3, &received.message, received.capability);
+        if any_waiting() {
+            match rt::endpoint_recv_cap(rt::BOOTSTRAP_CAP2) {
+                Ok(received) => {
+                    handle_message(rt::BOOTSTRAP_CAP3, &received.message, received.capability);
+                }
+                Err(rt::ERROR_WOULD_BLOCK) => {}
+                Err(_) => fail(),
+            }
+            if any_waiting() {
+                poll_children();
+            }
+        } else {
+            let received = match rt::endpoint_recv_cap_blocking(rt::BOOTSTRAP_CAP2) {
+                Ok(received) => received,
+                Err(_) => fail(),
+            };
+            handle_message(rt::BOOTSTRAP_CAP3, &received.message, received.capability);
+            if any_waiting() {
+                poll_children();
+            }
+        }
     }
 }
 

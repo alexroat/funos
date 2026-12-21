@@ -238,6 +238,9 @@ static int run_builtin(const char *name, const char *arguments) {
         if (child == 0) {
             marker = 456;
             fork_memory_probe = 0x22222222UL;
+            if (getppid() != self) {
+                _exit(9);
+            }
             char child_cwd[64];
             for (int i = 0; i < 64; i++) {
                 if (chdir("/pdir") != 0 ||

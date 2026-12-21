@@ -40,8 +40,8 @@ Rules:
   not keep its own process/fd tables.
 - `fs-service` never keeps POSIX fd tables or credentials. The POSIX
   personality front-end owns the fd/cwd/path view and calls the FS backend.
-- The personality service is intended to be the co-located process server,
-  VFS front-end and socket adapter for bring-up performance. These are
+- The personality service now hosts the co-located process server module,
+  VFS front-end and socket adapter for bring-up performance (ADR-0104). These are
   **logical modules with separate tables and interfaces**, not one globals
   bag. If measurements or TCB isolation require it, the process/signal module
   becomes a separate protection domain without changing ownership.
@@ -100,9 +100,10 @@ Rules:
 
 ### Current deviations (must be removed)
 
-- Native process ids are still used as POSIX PIDs by the C bring-up libc.
-- There is no authoritative process server and the C libc still owns a child
-  handle table.
+- The POSIX process server module now owns POSIX PIDs, the process graph and
+  delegated child handles; C fork/getpid/getppid/waitpid use it (ADR-0104).
+  Fd/cwd cloning remains lazy and wait polling is single-threaded; no credits/
+  credentials, process groups or signals exist yet.
 - The kernel still has a legacy `SYSCALL_CONSOLE_READ` path used by C stdin;
   per-process stdio must move to native console/terminal services.
 - Generic mechanisms used by user-mode tests are feature-gated behind

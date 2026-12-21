@@ -1185,3 +1185,16 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI with perf harness: exit 0 in **337.64 s**, **158 smoke OK**, **0 warnings**,
   **105 host tests**. Full QEMU initrd 513,016 bytes; native 296,376; H618
   base 386,944. No TCG latency is a performance claim.
+
+## I2: POSIX process server foundation (2026-12-21)
+
+- Process-handle delegation and POSIX PID namespace implemented; C shell
+  `shmemtest`, `exectest`, `forktest` with child `getppid()` check, C file I/O
+  and `perfquick` pass.
+- No kernel POSIX policy added; process objects are transferable with
+  TRANSFER rights.
+- Limit: single-threaded polling while a wait is pending; no process groups,
+  credentials, signals, orphan policy or PID-reuse policy.
+- CI with process server: exit 0 in **328.99 s**, **158 smoke OK**, **0 warnings**,
+  **105 host tests**. Full QEMU initrd 517,120 bytes; H618 base 391,048 bytes;
+  native image 296,376 bytes.

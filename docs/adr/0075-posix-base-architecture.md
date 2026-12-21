@@ -66,11 +66,11 @@ that shape.
    pipes and POSIX shell. P4: threads/TLS/timers, sockets and wider utilities.
    Each phase gets tests, a conformance matrix and an ADR before claiming it.
    Current state: FAT32/ext4, C bring-up libc/toolchain, minimal POSIX shell,
-   timers and client sockets are implemented; authoritative process server,
-   signals, stdio, user threads/TLS and general VM remain. The current
-   personality service is not yet the authoritative process server; shared
-   memory and fork/wait are still provided by native mechanisms plus libc
-   bookkeeping (ADR-0101).
+   timers and client sockets are implemented; a POSIX process server module
+   now owns PIDs/process graph and delegates child handles for
+   fork/getpid/getppid/waitpid (ADR-0104). Signals, per-process stdio, user
+   threads/TLS and general VM remain. Shared memory/fork/wait still use native
+   kernel mechanisms underneath the process server (ADR-0101).
 
 ## Consequences
 

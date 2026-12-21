@@ -73,7 +73,10 @@ const NOTIFICATION_CREATOR_RIGHTS: Rights = Rights::WAIT
     .union(Rights::DUPLICATE)
     .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
-const PROCESS_CREATOR_RIGHTS: Rights = Rights::WAIT.union(Rights::DUPLICATE).union(Rights::MANAGE);
+const PROCESS_CREATOR_RIGHTS: Rights = Rights::WAIT
+    .union(Rights::DUPLICATE)
+    .union(Rights::TRANSFER)
+    .union(Rights::MANAGE);
 const SHARED_MEMORY_RIGHTS: Rights = Rights::MAP
     .union(Rights::READ)
     .union(Rights::WRITE)

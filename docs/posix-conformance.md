@@ -1,11 +1,12 @@
 # POSIX base conformance matrix (working status)
 
-**Status date: 2026-12-21.** This is a **worked status matrix for the current
+**Status date:** 2026-12-21. This is a **worked status matrix for the current
 bring-up subset**, not a conformance claim. Ownership target: kernel native
 process ids are not POSIX PIDs; the POSIX personality/process module is the
-sole owner of POSIX PID/process/fd/cwd/stdio state (ADR-0101). The current
-bring-up still uses native ids directly and has no authoritative process
-server; that is recorded as a debt, not a conformance claim. No POSIX.1-2017/2024 conformance is
+sole owner of POSIX PID/process/fd/cwd/stdio state (ADR-0101). The process
+server module now owns POSIX PIDs, the process graph and delegated child
+handles; C getpid/getppid/fork/waitpid use it (ADR-0104). Native ids remain
+internal message routing only. No POSIX.1-2017/2024 conformance is
 declared. The target profile remains [docs/posix-profile.md](posix-profile.md).
 
 Legend: **I** implemented for the active C process subset; **P** partial or
@@ -32,11 +33,11 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | Native process create/wait | I | Kernel `spawn`/`wait`; native shell `run` (ADR-0020). |
-| C `spawn`/`wait` wrappers | P | `capax_spawn`/`capax_spawn_caps`/`capax_wait`/`capax_release` (non-POSIX names); argv via fifth cap; C `fork` currently exposes a native PID; full caps inherited; child POSIX state clones parent lazily by native PID. Target ownership is ADR-0101. |
-| fork | P | C `fork()` currently returns a native PID (debt: target is a POSIX PID mapped by the future process server, ADR-0101); arm64 CoW for writable private pages, read-only code copied, TLB shootdown, 512-entry COW table; shared/device/DMA/surface mappings inherited; POSIX fd/cwd per native PID and per-client reply endpoint registration; arm64-only (ADRs 0084/0086/0088/0089/0091). |
+| C `spawn`/`wait` wrappers | P | `capax_spawn`/`capax_spawn_caps`/`capax_wait`/`capax_release` (non-POSIX names); argv via fifth cap; C `fork` delegates the child handle and returns the process-server POSIX PID (ADR-0104); full caps inherited; child POSIX state clones parent lazily. |
+| fork | P | C `fork()` delegates the child process handle to the process server and returns its POSIX PID; arm64 CoW for writable private pages, read-only code copied, TLB shootdown, 512-entry COW table; shared/device/DMA/surface mappings inherited; fd/cwd cloned lazily; arm64-only (ADRs 0084/0086/0088/0089/0091/0104). |
 | exec from POSIX/C | P | C `execv()` replaces the current initrd image and passes argv through the exec path (arm64); no PATH/filesystem exec, environment, interpreter or dynamic loader (ADR-0087). |
 | exit/_exit | P | C `_exit` sends POSIX_EXIT cleanup then native syscall; no atexit; status encoded by waitpid. |
-| waitpid/process IDs | P | Native PID/PPID syscalls, C `getpid()`/`getppid()`, `waitpid()` local child table (WNOHANG/status); debts: no authoritative process server, native ids used as POSIX PIDs, no process groups/sessions or signals (ADRs 0086/0088/0089/0101). |
+| waitpid/process IDs | P | Process server owns POSIX PIDs/process graph and delegated child handles; C `getpid()`/`getppid()` cache server values, `waitpid()` uses server (WNOHANG/status); wait polling is single-threaded and no process groups/sessions, credentials or signals exist yet (ADRs 0086/0088/0089/0101/0104). |
 | signals/sigaction/sigprocmask | N | No signal mechanism or user-space signal dispositions; sockets/network are implemented separately (ADR-0099). |
 | pthreads/TLS | N | Kernel thread/address-space mechanisms exist; no POSIX thread ABI or TLS. |
 | timers/clock APIs | P | Kernel sleep-until mechanism and C `clock_gettime`/`nanosleep`/`sleep`/`usleep` are implemented at 10 ms tick resolution; monotonic only, no signals, POSIX timer objects, interval timers, wall clock/RTC or `clock_nanosleep` (ADR-0100). |
@@ -74,7 +75,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **337.64 s**, **158 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **328.99 s**, **158 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

@@ -56,6 +56,11 @@ struct message {
 #define MSG_POSIX_CONNECT 91
 #define MSG_POSIX_SEND 92
 #define MSG_POSIX_RECV 93
+#define MSG_POSIX_GETPID 98
+#define MSG_POSIX_PID 99
+#define MSG_POSIX_FORK_CHILD 100
+#define MSG_POSIX_WAIT 101
+#define MSG_POSIX_WAIT_RESULT 102
 #define AF_INET 2
 #define CAP_ARGV 0x8005u
 #define CAP_OUTPUT 0x8001u
@@ -64,6 +69,9 @@ struct message {
 #define CAP_POSIX_REPLY 0x8004u
 static unsigned long posix_reply_handle = CAP_POSIX_REPLY;
 static int posix_registered = 0;
+static int posix_ids_known = 0;
+static pid_t posix_pid_cache = 0;
+static pid_t posix_ppid_cache = 0;
 #define MAX_PATH 255
 #define MAX_INLINE_PATH 48
 #define MAX_NAME_CHUNK 44
@@ -185,9 +193,28 @@ static long endpoint_recv_blocking(unsigned long handle, struct message *msg) {
     return result;
 }
 
+static long endpoint_send_cap_blocking(unsigned long handle, struct message *msg,
+                                       unsigned long cap) {
+    long result;
+    do {
+        result = syscall4(0x1b, handle, (unsigned long)msg, cap, 1);
+    } while (result == -8);
+    return result;
+}
+
+static pid_t native_getpid(void) {
+    long value = capax_getpid();
+    return value > 0 ? (pid_t)value : -1;
+}
+
+static pid_t native_getppid(void) {
+    long value = capax_getppid();
+    return value > 0 ? (pid_t)value : -1;
+}
+
 static void fill_client_ids(struct message *msg) {
-    msg->words[12] = (unsigned int)getpid();
-    msg->words[13] = (unsigned int)getppid();
+    msg->words[12] = (unsigned int)native_getpid();
+    msg->words[13] = (unsigned int)native_getppid();
 }
 
 static int ensure_posix_client(void) {
@@ -211,11 +238,8 @@ static int ensure_posix_client(void) {
         request.words[i] = 0;
     }
     fill_client_ids(&request);
-    long result;
-    do {
-        result = syscall4(0x1b, CAP_POSIX_REQUEST, (unsigned long)&request,
-                          (unsigned long)transferred, 1);
-    } while (result == -8);
+    long result = endpoint_send_cap_blocking(CAP_POSIX_REQUEST, &request,
+                                             (unsigned long)transferred);
     if (result < 0) {
         capax_release(transferred);
         capax_release(endpoint);
@@ -229,6 +253,33 @@ static int ensure_posix_client(void) {
     }
     posix_reply_handle = (unsigned long)endpoint;
     posix_registered = 1;
+    return 0;
+}
+
+static int fetch_posix_ids(void) {
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_GETPID;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_PID) {
+        return -1;
+    }
+    posix_pid_cache = (pid_t)reply.words[0];
+    posix_ppid_cache = (pid_t)reply.words[1];
+    posix_ids_known = 1;
     return 0;
 }
 
@@ -913,98 +964,91 @@ long capax_shared_map(long handle) {
     return syscall3(0x1a, (unsigned long)handle, 0, 0);
 }
 
-#define MAX_CHILDREN 16
-struct child_slot {
-    int used;
-    pid_t pid;
-    long handle;
-};
-static struct child_slot child_slots[MAX_CHILDREN];
-
-static void clear_children(void) {
-    for (int i = 0; i < MAX_CHILDREN; i++) {
-        child_slots[i].used = 0;
-        child_slots[i].pid = 0;
-        child_slots[i].handle = 0;
-    }
-}
-
-static int record_child(pid_t pid, long handle) {
-    for (int i = 0; i < MAX_CHILDREN; i++) {
-        if (!child_slots[i].used) {
-            child_slots[i].used = 1;
-            child_slots[i].pid = pid;
-            child_slots[i].handle = handle;
-            return 0;
-        }
-    }
-    return -1;
-}
-
-static long wait_child(long handle, int blocking) {
-    for (;;) {
-        long result = syscall3(0x16, (unsigned long)handle, (unsigned long)blocking, 0);
-        if (result == -8 && blocking) {
-            continue;
-        }
-        return result;
-    }
-}
-
 pid_t fork(void) {
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
     long result = capax_fork();
     if (result == 0) {
-        clear_children();
         posix_registered = 0;
         posix_reply_handle = CAP_POSIX_REPLY;
+        posix_ids_known = 0;
+        posix_pid_cache = 0;
+        posix_ppid_cache = 0;
         return 0;
     }
     if (result < 0) {
         return -1;
     }
-    long pid = capax_process_pid(result);
-    if (pid <= 0 || record_child((pid_t)pid, result) != 0) {
+    struct message request;
+    request.tag = MSG_POSIX_FORK_CHILD;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    fill_client_ids(&request);
+    if (endpoint_send_cap_blocking(CAP_POSIX_REQUEST, &request,
+                                   (unsigned long)result) < 0) {
         capax_release(result);
         return -1;
     }
-    return (pid_t)pid;
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_PID) {
+        return -1;
+    }
+    posix_pid_cache = (pid_t)reply.words[1];
+    posix_ppid_cache = (pid_t)reply.words[2];
+    posix_ids_known = 1;
+    return (pid_t)reply.words[0];
 }
 
 pid_t getpid(void) {
-    long pid = capax_getpid();
-    return pid > 0 ? (pid_t)pid : -1;
+    if (!posix_ids_known && fetch_posix_ids() != 0) {
+        return -1;
+    }
+    return posix_pid_cache;
 }
 
 pid_t getppid(void) {
-    long pid = capax_getppid();
-    return pid > 0 ? (pid_t)pid : -1;
+    if (!posix_ids_known && fetch_posix_ids() != 0) {
+        return -1;
+    }
+    return posix_ppid_cache;
 }
 
 pid_t waitpid(pid_t pid, int *status, int options) {
-    int slot = -1;
-    for (int i = 0; i < MAX_CHILDREN; i++) {
-        if (child_slots[i].used && (pid == -1 || child_slots[i].pid == pid)) {
-            slot = i;
-            break;
-        }
-    }
-    if (slot < 0) {
+    if (ensure_posix_client() != 0) {
         return -1;
     }
-    int blocking = (options & WNOHANG) == 0;
-    long code = wait_child(child_slots[slot].handle, blocking);
-    if (code == -8) {
+    struct message request;
+    request.tag = MSG_POSIX_WAIT;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)pid;
+    request.words[1] = (unsigned int)options;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag == MSG_POSIX_DONE) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_WAIT_RESULT) {
+        return -1;
+    }
+    pid_t result = (pid_t)reply.words[0];
+    if (result == 0) {
         return 0;
     }
-    if (code < 0) {
-        return -1;
-    }
-    pid_t result = child_slots[slot].pid;
-    long handle = child_slots[slot].handle;
-    child_slots[slot].used = 0;
-    capax_release(handle);
     if (status != 0) {
-        *status = (int)((code & 0xff) << 8);
+        *status = (int)((reply.words[1] & 0xff) << 8);
     }
     return result;
 }

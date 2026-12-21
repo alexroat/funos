@@ -160,6 +160,11 @@ pub const MSG_POSIX_SOCKET: u32 = 90;
 pub const MSG_POSIX_CONNECT: u32 = 91;
 pub const MSG_POSIX_SEND: u32 = 92;
 pub const MSG_POSIX_RECV: u32 = 93;
+pub const MSG_POSIX_GETPID: u32 = 98;
+pub const MSG_POSIX_PID: u32 = 99;
+pub const MSG_POSIX_FORK_CHILD: u32 = 100;
+pub const MSG_POSIX_WAIT: u32 = 101;
+pub const MSG_POSIX_WAIT_RESULT: u32 = 102;
 
 pub type SysResult<T> = Result<T, i64>;
 

@@ -63,7 +63,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   name, verifies it through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a
   58-byte directory; native terminal smoke uses a 57-byte name and
   host-verifies it after reboot. Host `tools/fat32.py` parses LFN entries.
-- H618 reduced initrd is 386,944 bytes (below the 512 KiB limit at this
+- H618 reduced initrd is 391,048 bytes (below the 512 KiB limit at this
   checkpoint).
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
@@ -93,8 +93,31 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   471,144 bytes/24 entries; H618 base 386,944 bytes.
 - **Performance baseline is not yet measured.** The next sub-increment is the
   HVF/KVM baseline harness and hop/copy counters; no performance number is
-  claimed from QEMU TCG. After that, the authoritative process server can start
-  with measured baselines.
+  claimed from QEMU TCG.
+
+
+## I2: POSIX process server foundation (2026-12-21)
+
+- Kernel generic mechanism: process objects are transferable; creator handles
+  carry TRANSFER. No POSIX PID/wait policy is in the kernel (ADR-0104).
+- POSIX personality service now owns a process-record table (native pid,
+  POSIX pid, parent, delegated child handle, exit status, pending wait) and a
+  POSIX PID namespace independent of native ids.
+- C `fork` delegates the child handle with `MSG_POSIX_FORK_CHILD` and receives
+  the server-assigned POSIX PID; `getpid`/`getppid` cache server values
+  (`MSG_POSIX_GETPID`); `waitpid` uses the server (WNOHANG, exit status).
+  Native ids are used only in internal message client fields.
+- The server event loop blocks on requests when no wait is pending and
+  non-blockingly polls owned child handles while a parent waits. Child exit
+  state and wait replies are handled without a second process table.
+- Verification: C shell `shmemtest`, `exectest`, `forktest` (including child
+  `getppid() == parent getpid()`), C file I/O and `perfquick` pass.
+- CI: **328.99 s, 158 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  517,120 bytes; H618 base 391,048 bytes; native image 296,376 bytes.
+- Limits: single-threaded polling while waiting; no process groups/sessions,
+  credentials, signals, orphan/reparent policy, PID-reuse policy, exec
+  notifications or multi-threaded processes yet. Fd/cwd state still clones
+  lazily from the parent on the child's first POSIX request.
 
 
 ## I1b: high-resolution counter and performance harness (2026-12-21)
@@ -1545,7 +1568,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 337.64 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 328.99 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, process server, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1839,3 +1862,4 @@ boundary
 - 2026-12-20: POSIX monotonic timers and kernel sleep-until (ADR-0100): `SYSCALL_SLEEP_UNTIL`, 32-entry sleep queue, 100 Hz wake, C `clock_gettime`/`nanosleep`/`sleep`/`usleep`, `posix-timer-smoke`; CI 319.02 s, 156 smokes, 0 warnings, 105 host tests; full QEMU initrd 471,144 bytes; H618 base 386,944 bytes.
 - 2026-12-21: I1 ownership foundation and native-only image (ADR-0101/0102): ownership/security model, generic-mechanism envelope, native initrd 296,376 bytes/15 entries vs POSIX 471,144/24, `native-smoke`, build split from POSIX initrd; CI 189.54 s, 157 smokes, 0 warnings, 105 host tests; performance baseline remains next.
 - 2026-12-21: I1b high-resolution counter + performance harness (ADR-0103): SYSCALL_COUNTER/FREQ, qemu --accel, perftest/perfquick, perf-harness-smoke in CI; HVF boot blocked; CI 337.64 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 513,016 bytes, H618 base 386,944 bytes. Performance baseline pending HVF/KVM/H618.
+- 2026-12-21: I2 process server foundation (ADR-0104): transferable process handles, POSIX PID/process table, fork/getpid/getppid/waitpid via server; C shell/file/perf tests; CI 328.99 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 517,120 bytes, H618 base 391,048 bytes.

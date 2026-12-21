@@ -14,9 +14,10 @@ published before any compatibility claim.
 ## Ownership target
 
 Kernel native process ids are not POSIX PIDs; the POSIX personality/process
-module owns POSIX PID/process/fd/cwd/stdio state (ADR-0101). The current
-bring-up still exposes native ids directly and has no authoritative process
-server.
+module owns POSIX PID/process/fd/cwd/stdio state (ADR-0101). A process server
+module now owns POSIX PIDs, the process graph and child handles, routing
+fork/getpid/getppid/waitpid (ADR-0104). Native ids are used only for internal
+message routing.
 
 ## Planned baseline
 
@@ -82,7 +83,7 @@ retired and the filesystem service uses standard FAT32 and ext4 with LFN names a
 paths up to 255 bytes via chunked IPC (ADR-0094/0096/0098); POSIX CWD/getcwd
  are also 255 bytes via chunked data; ext4 currently has no journal support. Standalone utilities beyond that,
 pipes/redirection/scripts, per-process stdio/credential ownership, an
-authoritative process server, signals, stat/fstat, permissions, the wider libc
+signals, process groups/credentials, stat/fstat, permissions, the wider libc
 and the declared conformance subset remain to be built. The working status matrix is
 [docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
 claimed.
