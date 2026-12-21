@@ -1261,3 +1261,16 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: one pending read/write per pipe, no SIGPIPE/select/poll/non-blocking,
   no FIFOs/fd passing, pipelines limited to two external utilities and no
   combined redirection; fork preclone bounded by 16 clients.
+
+## I7: UDP sockets with bind/sendto/recvfrom (2026-12-21)
+
+- smoltcp UDP bind/sendto, source-preserving recv, POSIX bind/sendto/
+  recvfrom DATA_FROM replies, C sockaddr_in API.
+- `nettest` exercises TCP request/response then UDP bind/sendto/recvfrom
+  against a host UDP echo server.
+- CI: exit 0 in **206.21 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 574,608 bytes; H618 base 419,864 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: IPv4 UDP client only; no TCP server, options, non-blocking/select,
+  broadcast/multicast, IPv6, DNS, AF_UNIX, source truncation reporting or UDP
+  timeout control; inline payload caps.

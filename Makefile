@@ -1644,7 +1644,7 @@ posix-net-smoke-arm64: init-smoke-build-arm64 $(POSIX_NET_ELF)
 	        --timeout 45 --script tools/posix-net-smoke.json \
 	        --expect "capax-net: dhcp " --expect "capax-fs: mounted" \
 	        --expect "capax-posix: ready" --expect "capax-shell: ready" \
-	        --expect "capax-nettest: reply capax-net-ok"; \
+	        --expect "capax-nettest: reply capax-net-ok" --expect "capax-udptest: reply capax-udp"; \
 	    status=$$?; kill $$server 2>/dev/null || true; wait $$server 2>/dev/null || true; exit $$status
 
 posix-file-build: $(POSIX_CFILE_ELF)

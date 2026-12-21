@@ -20,5 +20,10 @@ int socket(int domain, int type, int protocol);
 int connect(int fd, const struct sockaddr *address, socklen_t length);
 ssize_t send(int fd, const void *buffer, size_t length, int flags);
 ssize_t recv(int fd, void *buffer, size_t length, int flags);
+int bind(int fd, const struct sockaddr *address, socklen_t length);
+ssize_t sendto(int fd, const void *buffer, size_t length, int flags,
+               const struct sockaddr *address, socklen_t address_length);
+ssize_t recvfrom(int fd, void *buffer, size_t length, int flags,
+                 struct sockaddr *address, socklen_t *address_length);
 
 #endif

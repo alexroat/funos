@@ -57,6 +57,10 @@ struct message {
 #define MSG_POSIX_CONNECT 91
 #define MSG_POSIX_SEND 92
 #define MSG_POSIX_RECV 93
+#define MSG_POSIX_BIND 94
+#define MSG_POSIX_SENDTO 95
+#define MSG_POSIX_RECVFROM 96
+#define MSG_POSIX_DATA_FROM 97
 #define MSG_POSIX_GETPID 98
 #define MSG_POSIX_PID 99
 #define MSG_POSIX_FORK_CHILD 100
@@ -95,6 +99,8 @@ static void capax_signal_dispatch(unsigned int bits);
 #define MAX_WRITE 40
 #define MAX_READ 52
 #define MAX_SOCKET_SEND 40
+#define MAX_SOCKET_SENDTO 32
+#define MAX_SOCKET_RECVFROM 44
 #define SYSCALL_CLOCK 0x2e
 #define SYSCALL_SLEEP_UNTIL 0x2f
 
@@ -650,6 +656,37 @@ int socket(int domain, int type, int protocol) {
     return (int)reply.words[1];
 }
 
+int bind(int fd, const struct sockaddr *address, socklen_t length) {
+    if (fd < 3 || address == 0 || length < sizeof(struct sockaddr_in)) {
+        return -1;
+    }
+    const struct sockaddr_in *inet = (const struct sockaddr_in *)address;
+    if (inet->sin_family != AF_INET) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_BIND;
+    request.len = 2;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)ntohs(inet->sin_port);
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return 0;
+}
+
 int connect(int fd, const struct sockaddr *address, socklen_t length) {
     if (fd < 3 || address == 0 || length < sizeof(struct sockaddr_in)) {
         return -1;
@@ -719,6 +756,102 @@ ssize_t send(int fd, const void *buffer, size_t length, int flags) {
         return -1;
     }
     return (ssize_t)length;
+}
+
+ssize_t sendto(int fd, const void *buffer, size_t length, int flags,
+               const struct sockaddr *address, socklen_t address_length) {
+    (void)flags;
+    if (fd < 3 || buffer == 0 || address == 0 ||
+        address_length < sizeof(struct sockaddr_in)) {
+        return -1;
+    }
+    const struct sockaddr_in *inet = (const struct sockaddr_in *)address;
+    if (inet->sin_family != AF_INET) {
+        return -1;
+    }
+    if (length > MAX_SOCKET_SENDTO) {
+        length = MAX_SOCKET_SENDTO;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_SENDTO;
+    request.len = 4 + (unsigned int)((length + 3) / 4);
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)ntohl(inet->sin_addr.s_addr);
+    request.words[2] = (unsigned int)ntohs(inet->sin_port);
+    request.words[3] = (unsigned int)length;
+    for (size_t i = 0; i < length; i++) {
+        request.words[4 + i / 4] |=
+            ((unsigned int)((const unsigned char *)buffer)[i]) << ((i % 4) * 8);
+    }
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return (ssize_t)length;
+}
+
+ssize_t recvfrom(int fd, void *buffer, size_t length, int flags,
+                 struct sockaddr *address, socklen_t *address_length) {
+    (void)flags;
+    if (fd < 3 || buffer == 0) {
+        return -1;
+    }
+    if (length > MAX_SOCKET_RECVFROM) {
+        length = MAX_SOCKET_RECVFROM;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_RECVFROM;
+    request.len = 2;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)length;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_DATA_FROM) {
+        return -1;
+    }
+    size_t received = reply.words[0];
+    if (received > length) {
+        return -1;
+    }
+    for (size_t i = 0; i < received; i++) {
+        ((unsigned char *)buffer)[i] =
+            (unsigned char)((reply.words[1 + i / 4] >> ((i % 4) * 8)) & 0xff);
+    }
+    if (address != 0 && address_length != 0 &&
+        *address_length >= sizeof(struct sockaddr_in)) {
+        struct sockaddr_in *inet = (struct sockaddr_in *)address;
+        for (unsigned int i = 0; i < sizeof(*inet); i++) {
+            ((unsigned char *)inet)[i] = 0;
+        }
+        inet->sin_family = AF_INET;
+        inet->sin_port = htons((in_port_t)reply.words[13]);
+        inet->sin_addr.s_addr = htonl(reply.words[12]);
+        *address_length = sizeof(struct sockaddr_in);
+    }
+    return (ssize_t)received;
 }
 
 ssize_t recv(int fd, void *buffer, size_t length, int flags) {

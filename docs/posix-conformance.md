@@ -45,7 +45,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | signals/sigaction/sigprocmask | P | arm64 foundation: generic kernel upcall (ADR-0105) + self process handle; process server owns dispositions/masks/default actions; C `signal`, `sigaction` (handler-only), `sigprocmask`, `kill`, `raise`, SIG_DFL/SIG_IGN, terminate/ignore defaults; 32 signals. Limits: no async SIGCHLD/SIGPIPE, no SIGSTOP/SIGCONT, no SA_SIGINFO/siginfo/alternate stack, handler not blocked while active, no restart/EINTR policy, no handler reentrancy while a POSIX RPC is pending, no permission/process-group checks, no exec-time disposition reset, arm64 only (ADRs 0105/0106). |
 | pthreads/TLS | N | Kernel thread/address-space mechanisms exist; no POSIX thread ABI or TLS. |
 | timers/clock APIs | P | Kernel sleep-until mechanism and C `clock_gettime`/`nanosleep`/`sleep`/`usleep` are implemented at 10 ms tick resolution; monotonic only; basic signals exist separately, but no POSIX timer signals/objects, interval timers, wall clock/RTC or `clock_nanosleep` (ADR-0100). |
-| sockets (TCP/UDP/Unix) | P | TCP client sockets implemented through the POSIX service: `socket`, `connect`, `send`, `recv`, `close`; smoltcp network service with DHCP. UDP path implemented but not yet POSIX-smoke-tested; bind/listen/accept/sendto/recvfrom/DNS/non-blocking/AF_UNIX/options/IPv6 absent. Sockets are not inherited by fork. TCP client tested end-to-end through a host server (ADR-0099). |
+| sockets (TCP/UDP/Unix) | P | TCP client (`socket`, `connect`, `send`, `recv`, `close`) and IPv4 UDP (`bind`, `sendto`, `recvfrom`, plus connected `send`/`recv`) through the POSIX service and smoltcp/DHCP. Limits: no TCP `bind`/`listen`/`accept`, no DNS/non-blocking/select/poll/options/IPv6/AF_UNIX, inline UDP limits 32-byte sendto/44-byte recvfrom, no UDP truncation reporting, no broadcast/multicast; sockets are not inherited by fork (ADRs 0099/0109). |
 | pipes/FIFOs | P | User-space process-server pipes: `pipe()`, blocking read/write, EOF when writers close, reader-close failure for pending writes, fork/exec inheritance, `dup2` composition and two-stage shell pipelines. Limits: one pending read/write per pipe, 512-byte ring, no SIGPIPE, no select/poll/non-blocking, no FIFOs/named pipes, pipeline parser supports two external utilities only (ADR-0108). |
 
 ## C toolchain and library
@@ -79,7 +79,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **207.98 s**, **158 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **206.21 s**, **158 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

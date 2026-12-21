@@ -503,6 +503,83 @@ fn handle_net_request(
         }
         return;
     }
+    if message.tag == rt::MSG_NET_BIND {
+        let identifier = message.words[0];
+        let requested = message.words[1] as u16;
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        let mut local_port = 0u16;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+            local_port = client.local_port;
+        }
+        if !found || handle.is_none() || kind != 2 {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        let handle = handle.unwrap();
+        let local_port = if requested == 0 {
+            local_port
+        } else {
+            requested
+        };
+        let socket = sockets.get_mut::<udp::Socket>(handle);
+        if socket.is_open() {
+            if requested != 0 && requested != local_port {
+                net_reply(reply, 1, 0);
+                return;
+            }
+        } else if socket.bind(local_port).is_err() {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        if let Some(client) = find_socket(clients, identifier) {
+            client.local_port = local_port;
+        }
+        net_reply(reply, 0, 0);
+        return;
+    }
+    if message.tag == rt::MSG_NET_SENDTO {
+        let identifier = message.words[0];
+        let address = ipv4_from_word(message.words[1]);
+        let port = message.words[2] as u16;
+        let length = core::cmp::min(message.words[3] as usize, 4096);
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        let mut local_port = 0u16;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+            local_port = client.local_port;
+        }
+        if !found || handle.is_none() || kind != 2 {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        let handle = handle.unwrap();
+        let endpoint = (IpAddress::Ipv4(address), port);
+        let socket = sockets.get_mut::<udp::Socket>(handle);
+        if !socket.is_open() && socket.bind(local_port).is_err() {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        if socket
+            .send_slice(&net_shared()[..length], endpoint)
+            .is_err()
+        {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        let now = Instant::from_millis(rt::monotonic_millis() as i64);
+        iface.poll(now, device, sockets);
+        net_reply(reply, 0, length as u32);
+        return;
+    }
     if message.tag == rt::MSG_NET_CONNECT {
         let identifier = message.words[0];
         let address = ipv4_from_word(message.words[1]);
@@ -525,7 +602,7 @@ fn handle_net_request(
         let remote = (IpAddress::Ipv4(address), port);
         if kind == 2 {
             let socket = sockets.get_mut::<udp::Socket>(handle);
-            if socket.bind(local_port).is_err() {
+            if !socket.is_open() && socket.bind(local_port).is_err() {
                 net_reply(reply, 1, 0);
                 return;
             }

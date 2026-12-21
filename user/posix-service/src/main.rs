@@ -29,6 +29,8 @@ const MAX_INLINE_NAME: usize = 52;
 const MAX_LONG_NAME: usize = 255;
 const NAME_CHUNK: usize = 44;
 const MAX_APP_WRITE: usize = 40;
+const MAX_SOCKET_SENDTO: usize = 32;
+const MAX_SOCKET_RECVFROM: usize = 44;
 const MAX_APP_READ: usize = 52;
 const MAX_CWD: usize = 255;
 const MAX_CLIENTS: usize = 16;
@@ -231,6 +233,20 @@ fn send_data(reply: u32, buffer: &[u8]) {
         index += 1;
     }
     message.len = 1 + ((buffer.len() as u32 + 3) / 4);
+    send(reply, &message);
+}
+
+fn send_data_from(reply: u32, buffer: &[u8], address: u32, port: u32) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_DATA_FROM);
+    message.words[0] = buffer.len() as u32;
+    let mut index = 0usize;
+    while index < buffer.len() && index < MAX_SOCKET_RECVFROM {
+        message.words[1 + index / 4] |= (buffer[index] as u32) << ((index % 4) * 8);
+        index += 1;
+    }
+    message.words[12] = address;
+    message.words[13] = port;
+    message.len = 14;
     send(reply, &message);
 }
 
@@ -1657,6 +1673,104 @@ fn handle_rmdir(reply_endpoint: u32, message: &rt::Message) {
     );
 }
 
+fn handle_bind(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let port = message.words[1];
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let mut request = rt::Message::new(rt::MSG_NET_BIND);
+    request.words[0] = net_id;
+    request.words[1] = port;
+    request.len = 2;
+    let ok = matches!(net_call(&request), Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0);
+    send_done(reply, if ok { 0 } else { 1 });
+}
+
+fn handle_sendto(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let address = message.words[1];
+    let port = message.words[2];
+    let length = message.words[3] as usize;
+    if length > MAX_SOCKET_SENDTO {
+        send_done(reply, 1);
+        return;
+    }
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let mut buffer = [0u8; MAX_SOCKET_SENDTO];
+    if !message_bytes(message, 4, length, &mut buffer) {
+        send_done(reply, 1);
+        return;
+    }
+    let sh = shared();
+    let mut index = 0usize;
+    while index < length {
+        sh[index] = buffer[index];
+        index += 1;
+    }
+    let mut request = rt::Message::new(rt::MSG_NET_SENDTO);
+    request.words[0] = net_id;
+    request.words[1] = address;
+    request.words[2] = port;
+    request.words[3] = length as u32;
+    request.len = 4;
+    let ok = matches!(net_call(&request), Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0);
+    send_done(reply, if ok { 0 } else { 1 });
+}
+
+fn handle_recvfrom(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let maximum = message.words[1] as usize;
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    if maximum == 0 {
+        send_data_from(reply, &[], 0, 0);
+        return;
+    }
+    let limit = if maximum > MAX_SOCKET_RECVFROM {
+        MAX_SOCKET_RECVFROM
+    } else {
+        maximum
+    };
+    let mut request = rt::Message::new(rt::MSG_NET_RECV);
+    request.words[0] = net_id;
+    request.words[1] = limit as u32;
+    request.len = 2;
+    let reply_message = match net_call(&request) {
+        Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0 => reply,
+        _ => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let length = core::cmp::min(reply_message.words[1] as usize, limit);
+    let mut buffer = [0u8; MAX_SOCKET_RECVFROM];
+    let sh = shared();
+    let mut index = 0usize;
+    while index < length {
+        buffer[index] = sh[index];
+        index += 1;
+    }
+    let address = reply_message.words[2];
+    let port = reply_message.words[3];
+    send_data_from(reply, &buffer[..length], address, port);
+}
+
 fn handle_socket(reply_endpoint: u32, message: &rt::Message) {
     let kind = message.words[0];
     if kind != 1 && kind != 2 {
@@ -2227,6 +2341,9 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_CONNECT => handle_connect(reply, message),
         rt::MSG_POSIX_SEND => handle_send(reply, message),
         rt::MSG_POSIX_RECV => handle_recv(reply, message),
+        rt::MSG_POSIX_BIND => handle_bind(reply, message),
+        rt::MSG_POSIX_SENDTO => handle_sendto(reply, message),
+        rt::MSG_POSIX_RECVFROM => handle_recvfrom(reply, message),
         _ => {}
     }
     save_client(index);
