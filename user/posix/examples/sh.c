@@ -111,7 +111,57 @@ static long spawn_with_argv(const char *image, const char *stream, size_t length
     return status;
 }
 
-static void run_external(const char *command, char *arguments) {
+static int stream_to_argv(char *stream, size_t length, char **argv, int maximum) {
+    int count = 0;
+    size_t position = 0;
+    while (position < length) {
+        if (count + 1 >= maximum) {
+            return -1;
+        }
+        argv[count++] = stream + position;
+        while (position < length && stream[position] != 0) {
+            position++;
+        }
+        position++;
+    }
+    argv[count] = 0;
+    return count > 0 ? count : -1;
+}
+
+static long spawn_redirected(const char *image, char *stream, size_t length,
+                             const char *redirect) {
+    int file = open(redirect, O_WRONLY | O_CREAT | O_TRUNC);
+    if (file < 0) {
+        return -1;
+    }
+    char *argv[8];
+    if (stream_to_argv(stream, length, argv, 8) < 0) {
+        close(file);
+        return -1;
+    }
+    pid_t child = fork();
+    if (child == 0) {
+        if (dup2(file, STDOUT_FILENO) < 0) {
+            _exit(9);
+        }
+        execv(image, argv);
+        _exit(10);
+    }
+    if (child < 0) {
+        close(file);
+        return -1;
+    }
+    int status = 0;
+    pid_t waited = waitpid(child, &status, 0);
+    close(file);
+    if (waited != child || !WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
+}
+
+static void run_external(const char *command, char *arguments,
+                         const char *redirect) {
     char argv_stream[256];
     size_t argv_length = 0;
     int ok = append_argument(argv_stream, &argv_length, sizeof(argv_stream), "u", 1);
@@ -122,12 +172,20 @@ static void run_external(const char *command, char *arguments) {
     if (ok) {
         ok = append_tokens(argv_stream, &argv_length, sizeof(argv_stream), arguments);
     }
-    if (!ok || spawn_with_argv("u", argv_stream, argv_length) < 0) {
+    if (!ok) {
+        command_error(command);
+        return;
+    }
+    long status = redirect == 0
+                      ? spawn_with_argv("u", argv_stream, argv_length)
+                      : spawn_redirected("u", argv_stream, argv_length, redirect);
+    if (status < 0) {
         command_error(command);
     }
 }
 
-static int run_builtin(const char *name, const char *arguments) {
+static int run_builtin(const char *name, const char *arguments,
+                       const char *redirect) {
     if (strcmp(name, "cd") == 0) {
         if (arguments[0] == 0 || chdir(arguments) != 0) {
             command_error("cd");
@@ -167,7 +225,10 @@ static int run_builtin(const char *name, const char *arguments) {
             command_error("run");
             return 1;
         }
-        long status = spawn_with_argv(image, argv_stream, argv_length);
+        long status = redirect == 0
+                           ? spawn_with_argv(image, argv_stream, argv_length)
+                           : spawn_redirected(image, argv_stream, argv_length,
+                                              redirect);
         if (status < 0) {
             command_error("run");
             return 1;
@@ -380,6 +441,48 @@ static int run_builtin(const char *name, const char *arguments) {
         command_error("killtest");
         return 1;
     }
+    if (strcmp(name, "redirtest") == 0) {
+        int file = open("/redir.out", O_WRONLY | O_CREAT | O_TRUNC);
+        if (file < 0) {
+            command_error("redirtest");
+            return 1;
+        }
+        pid_t child = fork();
+        if (child == 0) {
+            if (dup2(file, STDOUT_FILENO) < 0) {
+                _exit(7);
+            }
+            static char *arguments[] = {"hello", 0};
+            execv("hello", arguments);
+            _exit(8);
+        }
+        if (child < 0) {
+            close(file);
+            command_error("redirtest");
+            return 1;
+        }
+        int status = 0;
+        pid_t waited = waitpid(child, &status, 0);
+        close(file);
+        int fd = open("/redir.out", O_RDONLY);
+        char buffer[128];
+        ssize_t length = -1;
+        if (fd >= 0) {
+            length = read(fd, buffer, sizeof(buffer) - 1);
+            close(fd);
+        }
+        if (waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
+            length > 0) {
+            buffer[length] = 0;
+            if (strncmp(buffer, "capax-hello: hello from C", 25) == 0) {
+                print_text("capax-redir: ok\n");
+                unlink("/redir.out");
+                return 0;
+            }
+        }
+        command_error("redirtest");
+        return 1;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -392,7 +495,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {
@@ -406,6 +509,27 @@ int main(void) {
         }
         line[length] = 0;
         char *command = line;
+        char *redirect = 0;
+        char *redirection = line;
+        while (*redirection != 0 && *redirection != '>') {
+            redirection++;
+        }
+        if (*redirection == '>') {
+            *redirection = 0;
+            redirect = redirection + 1;
+            while (*redirect == ' ') {
+                redirect++;
+            }
+            char *tail = redirect + strlen(redirect);
+            while (tail > redirect && (tail[-1] == ' ' || tail[-1] == '\t')) {
+                tail--;
+            }
+            *tail = 0;
+            if (*redirect == 0) {
+                command_error("redirection");
+                continue;
+            }
+        }
         while (*command == ' ') {
             command++;
         }
@@ -430,9 +554,9 @@ int main(void) {
                 arguments++;
             }
         }
-        int result = run_builtin(command, arguments);
+        int result = run_builtin(command, arguments, redirect);
         if (result == -1) {
-            run_external(command, arguments);
+            run_external(command, arguments, redirect);
         }
     }
 }

@@ -15,5 +15,9 @@
   {"expect": "capax-sh> ", "send": "upcalltest\r"},
   {"expect": "capax-upcall: ok\ncapax-sh> ", "send": "signaltest\r"},
   {"expect": "capax-signal: ok\ncapax-sh> ", "send": "killtest\r"},
-  {"expect": "capax-kill: ok\ncapax-sh> ", "send": "exit\r"}
+  {"expect": "capax-kill: ok\ncapax-sh> ", "send": "redirtest\r"},
+  {"expect": "capax-redir: ok\ncapax-sh> ", "send": "echo shell-redirect > /redir2.out\r"},
+  {"expect": "capax-sh> ", "send": "cat /redir2.out\r"},
+  {"expect": "shell-redirect", "send": "rm /redir2.out\r"},
+  {"expect": "capax-sh> ", "send": "exit\r"}
 ]

@@ -1233,3 +1233,17 @@ Observed markers (QEMU/TCG, one vCPU):
   reentrancy, credentials/process groups/signal permission checks, arm64-only
   upcall delivery; default terminate is user-space `_exit` and requires the
   target to have armed the upcall vector.
+
+## I5: per-process stdio descriptor mapping and redirection (2026-12-21)
+
+- Server-owned 0/1/2 target map; registration reply carries it; fork/exec
+  inheritance; `MSG_POSIX_DUP2`; C `dup2`; direct console fast path preserved.
+- Shell stdout file redirection for `run` and external utilities; tests:
+  `redirtest` (fork/dup2/exec hello and file verification), `echo > file` +
+  `cat file`.
+- CI: exit 0 in **203.36 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 558,224 bytes; H618 base 403,480 bytes (under
+  512 KiB); native image 296,376 bytes.
+- Limits: no pipes, general dup2/dup, stdin/stderr redirection, shell
+  pipelines/job control, quote/escape parsing, or refcounted stdio target
+  against close; console default remains direct.

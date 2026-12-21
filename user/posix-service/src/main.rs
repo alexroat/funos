@@ -55,6 +55,7 @@ struct Client {
     staged_len: usize,
     staged_total: usize,
     reply: u32,
+    stdio_fd: [u32; 3],
 }
 
 const EMPTY_FD: AppFd = AppFd {
@@ -73,6 +74,7 @@ const EMPTY_CLIENT: Client = Client {
     staged_len: 0,
     staged_total: 0,
     reply: 0,
+    stdio_fd: [0; 3],
 };
 
 #[derive(Clone, Copy)]
@@ -147,6 +149,7 @@ static mut CWD_LEN: usize = 1;
 static mut STAGED_PATH: [u8; MAX_APP_PATH] = [0; MAX_APP_PATH];
 static mut STAGED_LEN: usize = 0;
 static mut STAGED_TOTAL: usize = 0;
+static mut STDIO_FD: [u32; 3] = [0; 3];
 
 fn fail() -> ! {
     let _ = rt::write(FAILED);
@@ -840,6 +843,7 @@ fn load_client(index: usize) {
         CWD_LEN = CLIENTS[index].cwd_len;
         STAGED_LEN = CLIENTS[index].staged_len;
         STAGED_TOTAL = CLIENTS[index].staged_total;
+        STDIO_FD = CLIENTS[index].stdio_fd;
         let mut staged_index = 0usize;
         while staged_index < MAX_APP_PATH {
             STAGED_PATH[staged_index] = CLIENTS[index].staged_path[staged_index];
@@ -863,6 +867,7 @@ fn save_client(index: usize) {
         CLIENTS[index].cwd_len = CWD_LEN;
         CLIENTS[index].staged_len = STAGED_LEN;
         CLIENTS[index].staged_total = STAGED_TOTAL;
+        CLIENTS[index].stdio_fd = STDIO_FD;
         let mut staged_index = 0usize;
         while staged_index < MAX_APP_PATH {
             CLIENTS[index].staged_path[staged_index] = STAGED_PATH[staged_index];
@@ -904,6 +909,7 @@ fn activate_client(pid: u32, ppid: u32) -> Option<usize> {
             }
             client.cwd = CLIENTS[parent].cwd;
             client.cwd_len = CLIENTS[parent].cwd_len;
+            client.stdio_fd = CLIENTS[parent].stdio_fd;
         }
     }
     unsafe {
@@ -1498,6 +1504,29 @@ fn handle_wait(reply: u32, message: &rt::Message) {
     }
 }
 
+fn handle_dup2(reply: u32, message: &rt::Message) {
+    let old_fd = message.words[0];
+    let new_fd = message.words[1];
+    if new_fd >= 3 {
+        send_done(reply, 1);
+        return;
+    }
+    let target = if old_fd < 3 {
+        unsafe { STDIO_FD[old_fd as usize] }
+    } else {
+        let index = old_fd - FIRST_APP_FD;
+        if index as usize >= MAX_APP_FDS || !unsafe { APP_FDS[index as usize].used } {
+            send_done(reply, 1);
+            return;
+        }
+        old_fd
+    };
+    unsafe {
+        STDIO_FD[new_fd as usize] = target;
+    }
+    send_done(reply, 0);
+}
+
 fn handle_kill(reply: u32, message: &rt::Message) {
     let target_pid = message.words[0] as i32;
     let signal = message.words[1];
@@ -1695,7 +1724,10 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         } else {
             0
         };
-        reply.len = 2;
+        reply.words[2] = unsafe { STDIO_FD[0] };
+        reply.words[3] = unsafe { STDIO_FD[1] };
+        reply.words[4] = unsafe { STDIO_FD[2] };
+        reply.len = 5;
         send(capability, &reply);
         return;
     }
@@ -1758,6 +1790,11 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
     }
     if message.tag == rt::MSG_POSIX_SIGPROCMASK {
         handle_sigprocmask(reply, message, index);
+        save_client(index);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_DUP2 {
+        handle_dup2(reply, message);
         save_client(index);
         return;
     }

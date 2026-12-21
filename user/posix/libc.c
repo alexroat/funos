@@ -70,6 +70,7 @@ struct message {
 #define MSG_POSIX_SIGMASK_RESULT 108
 #define MSG_POSIX_SIGNAL_ACTION 109
 #define MSG_POSIX_SIGNAL_ACTION_RESULT 110
+#define MSG_POSIX_DUP2 111
 #define AF_INET 2
 #define CAP_ARGV 0x8005u
 #define CAP_OUTPUT 0x8001u
@@ -82,6 +83,8 @@ static int posix_ids_known = 0;
 static pid_t posix_pid_cache = 0;
 static pid_t posix_ppid_cache = 0;
 static unsigned long posix_signal_mask = 0;
+static unsigned int posix_stdio_fd[3] = {0, 0, 0};
+static int posix_stdio_known = 0;
 static void capax_signal_dispatch(unsigned int bits);
 #define MAX_PATH 255
 #define MAX_INLINE_PATH 48
@@ -263,6 +266,9 @@ static int ensure_posix_client(void) {
         return -1;
     }
     unsigned long initial_mask = reply.words[1];
+    posix_stdio_fd[0] = reply.words[2];
+    posix_stdio_fd[1] = reply.words[3];
+    posix_stdio_fd[2] = reply.words[4];
     posix_reply_handle = (unsigned long)endpoint;
     long self_handle = capax_process_self();
     if (self_handle < 0) {
@@ -289,6 +295,7 @@ static int ensure_posix_client(void) {
         return -1;
     }
     posix_signal_mask = initial_mask;
+    posix_stdio_known = 1;
     posix_registered = 1;
     capax_upcall_arm((unsigned long)capax_signal_dispatch,
                      (unsigned long)capax_upcall_return, posix_signal_mask);
@@ -833,14 +840,22 @@ int usleep(unsigned long microseconds) {
 }
 
 ssize_t read(int fd, void *buffer, size_t count) {
-    if (fd == STDIN_FILENO) {
-        if (count == 0) {
-            return 0;
+    if (fd < 3 && !posix_stdio_known) {
+        if (ensure_posix_client() != 0) {
+            if (fd == STDIN_FILENO) {
+                return count == 0 ? 0 : console_read(buffer, count);
+            }
+            return -1;
         }
-        return console_read(buffer, count);
     }
     if (fd < 3) {
-        return -1;
+        if (fd == STDIN_FILENO && posix_stdio_fd[0] == 0) {
+            return count == 0 ? 0 : console_read(buffer, count);
+        }
+        if (posix_stdio_fd[fd] == 0) {
+            return -1;
+        }
+        fd = (int)posix_stdio_fd[fd];
     }
     if (count == 0) {
         return 0;
@@ -882,11 +897,23 @@ ssize_t read(int fd, void *buffer, size_t count) {
 }
 
 ssize_t write(int fd, const void *buffer, size_t count) {
-    if (fd == STDOUT_FILENO || fd == STDERR_FILENO) {
-        return console_write(buffer, count);
+    if (fd < 3 && !posix_stdio_known) {
+        if (ensure_posix_client() != 0) {
+            if (fd == STDOUT_FILENO || fd == STDERR_FILENO) {
+                return console_write(buffer, count);
+            }
+            return -1;
+        }
     }
     if (fd < 3) {
-        return -1;
+        if ((fd == STDOUT_FILENO || fd == STDERR_FILENO) &&
+            posix_stdio_fd[fd] == 0) {
+            return console_write(buffer, count);
+        }
+        if (posix_stdio_fd[fd] == 0) {
+            return -1;
+        }
+        fd = (int)posix_stdio_fd[fd];
     }
     if (count > MAX_WRITE) {
         count = MAX_WRITE;
@@ -1036,6 +1063,7 @@ pid_t fork(void) {
         posix_ids_known = 0;
         posix_pid_cache = 0;
         posix_ppid_cache = 0;
+        posix_stdio_known = 0;
         return 0;
     }
     if (result < 0) {
@@ -1650,6 +1678,40 @@ int sigismember(const sigset_t *set, int signum) {
         return -1;
     }
     return ((*set & ((sigset_t)1 << (unsigned int)(signum - 1))) != 0) ? 1 : 0;
+}
+
+int dup2(int oldfd, int newfd) {
+    if (oldfd < 0 || newfd < 0 || newfd >= 3) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_DUP2;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)oldfd;
+    request.words[1] = (unsigned int)newfd;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    if (oldfd < 3) {
+        posix_stdio_fd[newfd] = posix_stdio_fd[oldfd];
+    } else {
+        posix_stdio_fd[newfd] = (unsigned int)oldfd;
+    }
+    return newfd;
 }
 
 void _exit(int status) {

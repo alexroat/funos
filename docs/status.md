@@ -63,7 +63,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   name, verifies it through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a
   58-byte directory; native terminal smoke uses a 57-byte name and
   host-verifies it after reboot. Host `tools/fat32.py` parses LFN entries.
-- H618 reduced initrd is 403,336 bytes (below the 512 KiB limit at this
+- H618 reduced initrd is 403,480 bytes (below the 512 KiB limit at this
   checkpoint).
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
@@ -94,6 +94,32 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 - **Performance baseline is not yet measured.** The next sub-increment is the
   HVF/KVM baseline harness and hop/copy counters; no performance number is
   claimed from QEMU TCG.
+
+
+## I5: per-process stdio descriptor mapping and redirection (2026-12-21)
+
+- Process server now stores a three-entry per-client stdio target map for fds
+  0/1/2. `0` is the direct console fast path; a non-zero target is a server
+  app fd (currently file). The map is returned in registration replies and is
+  inherited across fork and exec.
+- New `MSG_POSIX_DUP2` updates the MAP for new fds 0/1/2; C libc exposes
+  `dup2`, mirrors the mapping locally and keeps the console path direct unless
+  the stream is redirected. C `read`/`write` on 0/1/2 translate to the mapped
+  server fd when redirected. If the personality service is unavailable, the
+  console directions fall back to the direct capability path.
+- Shell: `run <image> > path` and external utility commands `<utility> > path`
+  use POSIX fork/exec + `dup2`; the child output lands in the file and survives
+  exec. `redirtest` forks, duplicates a file onto fd 1, execs `hello`, and the
+  parent verifies the file contents; `echo shell-redirect > /redir2.out` then
+  `cat /redir2.out` is also checked.
+- CI: **203.36 s, 158 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  558,224 bytes, H618 base 403,480 bytes (under 512 KiB), native image
+  296,376 bytes.
+- Limits: no pipes, no general `dup2` for new fds >=3, no `dup`, no shell
+  stdin/stderr redirection, no pipelines/job control, no quote/escape parsing
+  in shell redirection, no refcounted stdio map against closing the underlying
+  fd, and default console operations still use direct capabilities. Shell
+  builtins other than `run` ignore/do not implement redirection.
 
 
 ## I4: self process capability and POSIX signals foundation (2026-12-21)
@@ -1637,7 +1663,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 307.07 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal tests), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 203.36 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation, stage-1 per-process stdio/redirection, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + stdio/redirection tests), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1934,3 +1960,4 @@ boundary
 - 2026-12-21: I2 process server foundation (ADR-0104): transferable process handles, POSIX PID/process table, fork/getpid/getppid/waitpid via server; C shell/file/perf tests; CI 328.99 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 517,120 bytes, H618 base 391,048 bytes.
 - 2026-12-21: I3 generic upcall mechanism (ADR-0105): pending bits, armed user vector, saved frame, UPCALL_RETURN, arm64 scheduler delivery, C shell upcalltest; CI 327.28 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 517,120 bytes, H618 base 391,048 bytes.
 - 2026-12-21: I4 POSIX signal foundation (ADR-0106): self process handle, server dispositions/masks/default, C signal/sigaction/sigprocmask/kill/raise, upcall dispatcher; signaltest + killtest; CI 307.07 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 553,984 bytes, H618 base 403,336 bytes, native 296,376 bytes.
+- 2026-12-21: I5 per-process stdio stage 1 (ADR-0107): server 0/1/2 mapping, dup2, fork/exec inheritance, shell stdout file redirection; redirtest + echo/cat redirection; CI 203.36 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 558,224 bytes, H618 base 403,480 bytes, native 296,376 bytes.

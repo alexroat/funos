@@ -675,3 +675,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0104: process-handle delegation and POSIX process server foundation.
 - ADR-0105: generic controlled thread upcall (arm64 delivery foundation).
 - ADR-0106: self process capability and POSIX signal mapping (arm64 foundation).
+- ADR-0107: per-process stdio descriptor mapping and file redirection (stage 1).
