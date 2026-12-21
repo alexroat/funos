@@ -680,3 +680,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0109: UDP sockets with bind/sendto/recvfrom.
 - ADR-0110: user threads and per-thread TLS pointer (arm64 foundation).
 - ADR-0111: SIGPIPE generation and exec signal-disposition reset.
+- ADR-0112: N-stage shell pipelines, stdin redirection and endpoint capacity.

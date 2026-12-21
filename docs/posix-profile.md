@@ -105,8 +105,8 @@ what a set of simple POSIX applications needs:
 - IPv4 TCP clients and UDP clients (`bind`/`sendto`/`recvfrom`) are present;
   TCP server sockets, DNS, options, non-blocking/select and IPv6 remain open;
 - pipes are present in the process server (`pipe()`, blocking read/write, EOF);
-  two-stage shell pipelines exist; select/poll, non-blocking and SIGPIPE are
-  still open;
+  shell pipelines up to four external utilities and stdin file redirection
+  exist; select/poll, non-blocking and socket SIGPIPE are still open;
 - memory: `brk`/`mmap`/`munmap`;
 - threads: basic `pthread_create`/`pthread_join`/`pthread_self` and a per-thread
   TLS pointer are present on arm64; mutex/cond/TLS variables and full process

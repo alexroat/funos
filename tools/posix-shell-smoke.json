@@ -24,5 +24,9 @@
   {"expect": "pipe-test", "send": "threadtest\r"},
   {"expect": "capax-thread: ok\ncapax-sh> ", "send": "sigpipetest\r"},
   {"expect": "capax-sigpipe: ok\ncapax-sh> ", "send": "execsigtest\r"},
-  {"expect": "capax-execsig: ok\ncapax-sh> ", "send": "exit\r"}
+  {"expect": "capax-execsig: ok\ncapax-sh> ", "send": "echo redir-input > /redir4.out\r"},
+  {"expect": "capax-sh> ", "send": "cat < /redir4.out\r"},
+  {"expect": "redir-input", "send": "rm /redir4.out\r"},
+  {"expect": "capax-sh> ", "send": "echo three-stage | cat | cat\r"},
+  {"expect": "three-stage", "send": "exit\r"}
 ]

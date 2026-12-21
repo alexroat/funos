@@ -39,10 +39,10 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::sync::IrqLock;
 
-const MAX_OBJECTS: usize = 64;
+const MAX_OBJECTS: usize = 128;
 pub(crate) const MAX_PROCESSES: usize = 16;
 const CAPS_PER_PROCESS: usize = 32;
-const MAX_ENDPOINTS: usize = 16;
+const MAX_ENDPOINTS: usize = 32;
 const ENDPOINT_QUEUE: usize = 8;
 const ENDPOINT_WAITERS: usize = 8;
 const MAX_NOTIFICATIONS: usize = 16;

@@ -1301,3 +1301,16 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: pipe-only SIGPIPE, no errno/EPIPE, reset committed before exec
   result, async SIGCHLD, handler mask/EINTR, thread signals, credentials and
   groups still open.
+
+## I10: N-stage pipelines, stdin redirection and endpoint capacity (2026-12-21)
+
+- Shell pipelines up to four external utilities; parent/child pipe plumbing;
+  `cmd < path` for external/run commands.
+- Kernel MAX_ENDPOINTS 16 -> 32 and MAX_OBJECTS 64 -> 128 for concurrent
+  pipeline exec/argv endpoints.
+- Tests: 3-stage pipeline and `cat < file` in `posix-shell-smoke`.
+- CI: exit 0 in **281.62 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 591,016 bytes; H618 base 423,984 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: four external stages, no builtins/run in pipelines, no pipeline
+  combination with redirection, simple parser, fixed capacities/no quotas.
