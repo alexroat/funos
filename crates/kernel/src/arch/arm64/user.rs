@@ -11,8 +11,9 @@ use core::arch::asm;
 use capax_abi::Error;
 #[allow(unused_imports)]
 use capax_abi::{
-    SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_FORK, SYSCALL_WRITE, USER_CODE_64,
-    USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_PAGES_64, USER_STACK_TOP_64,
+    SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_FORK, SYSCALL_UPCALL_RETURN, SYSCALL_WRITE,
+    USER_CODE_64, USER_PAGE_SIZE, USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_PAGES_64,
+    USER_STACK_TOP_64,
 };
 #[cfg(feature = "task-smoke")]
 use capax_kernel_core::elf::{parse_elf64, ElfImage, PF_W, PF_X};
@@ -310,6 +311,13 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
                     frame_slice[0] = SYSCALL_ERROR;
                     frame
                 }
+            }
+            SYSCALL_UPCALL_RETURN => {
+                #[cfg(feature = "task-smoke")]
+                {
+                    let _ = crate::upcall::return_current(frame as usize);
+                }
+                frame
             }
             other => {
                 #[cfg(feature = "task-smoke")]

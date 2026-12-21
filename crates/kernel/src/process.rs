@@ -40,7 +40,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use crate::sync::IrqLock;
 
 const MAX_OBJECTS: usize = 64;
-const MAX_PROCESSES: usize = 16;
+pub(crate) const MAX_PROCESSES: usize = 16;
 const CAPS_PER_PROCESS: usize = 32;
 const MAX_ENDPOINTS: usize = 16;
 const ENDPOINT_QUEUE: usize = 8;
@@ -74,6 +74,7 @@ const NOTIFICATION_CREATOR_RIGHTS: Rights = Rights::WAIT
     .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
 const PROCESS_CREATOR_RIGHTS: Rights = Rights::WAIT
+    .union(Rights::SIGNAL)
     .union(Rights::DUPLICATE)
     .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
@@ -446,22 +447,25 @@ fn set_process_ppid(process: usize, ppid: u32) {
 /// Resolve a process capability handle to the native process id. The kernel
 /// does not attach POSIX semantics to this id; a user-space personality may
 /// choose an identity mapping.
-pub fn handle_process_id(process: usize, handle: Handle) -> SysResult<u32> {
-    let child = {
-        let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
-        let caps = caps_lock.lock();
-        let mut objects = OBJECTS.lock();
-        let state = objects.as_mut().ok_or(Error::Internal)?;
-        let capability = caps.lookup(handle, Rights::EMPTY)?;
-        let info = state.objects.lookup(capability.object())?;
-        if info.kind() != ObjectKind::Process {
-            return Err(Error::InvalidArgument);
-        }
-        info.object()
-    };
+pub fn handle_process(process: usize, handle: Handle, rights: Rights) -> SysResult<usize> {
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let capability = caps.lookup(handle, rights)?;
+    let info = state.objects.lookup(capability.object())?;
+    if info.kind() != ObjectKind::Process {
+        return Err(Error::InvalidArgument);
+    }
+    let child = info.object();
     if child >= MAX_PROCESSES {
         return Err(Error::Internal);
     }
+    Ok(child)
+}
+
+pub fn handle_process_id(process: usize, handle: Handle) -> SysResult<u32> {
+    let child = handle_process(process, handle, Rights::EMPTY)?;
     process_id(child).ok_or(Error::NotFound)
 }
 
@@ -486,6 +490,7 @@ pub fn create_process() -> Option<usize> {
             meta.surface = None;
             meta.waiters = WaitQueue::new();
             CAPS[index].lock().reset_bootstrap_slots();
+            crate::upcall::reset(index);
             return Some(index);
         }
         index += 1;
@@ -557,6 +562,7 @@ pub fn destroy_process(process: usize) -> bool {
     for child in pending.iter().take(pending_count).flatten() {
         maybe_release_process(*child);
     }
+    crate::upcall::reset(process);
     true
 }
 

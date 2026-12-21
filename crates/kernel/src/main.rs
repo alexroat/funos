@@ -58,6 +58,8 @@ mod syscall;
 mod tlb;
 #[cfg(feature = "task-tlb-smoke")]
 mod tlb_test;
+#[cfg(feature = "task-smoke")]
+mod upcall;
 
 use capax_abi::{BootInfo, BootModule, DeviceKind};
 

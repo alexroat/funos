@@ -27,6 +27,53 @@ struct TrapFrame {
     q: [u64; 64],
 }
 
+/// Copy the complete user trap frame (x0-x30, FP/SIMD, PC, PSTATE, SP) into
+/// the caller's opaque buffer. Used by the generic upcall mechanism.
+#[cfg(feature = "task-smoke")]
+pub fn upcall_save(context: usize, out: &mut [u8]) -> bool {
+    let size = core::mem::size_of::<TrapFrame>();
+    if context == 0 || context & 0xf != 0 || out.len() < size {
+        return false;
+    }
+    // SAFETY: context is a valid trap frame and out is at least frame-sized.
+    unsafe {
+        core::ptr::copy_nonoverlapping(context as *const u8, out.as_mut_ptr(), size);
+    }
+    true
+}
+
+/// Install an upcall entry on a saved user frame. The original frame is saved
+/// separately by the caller. The user stack is preserved; the handler receives
+/// the bit set in x0 and returns to the supplied user link address in x30.
+#[cfg(feature = "task-smoke")]
+pub fn upcall_install(context: usize, entry: u64, link: u64, bits: u64) -> bool {
+    if context == 0 || context & 0xf != 0 || entry == 0 || link == 0 {
+        return false;
+    }
+    // SAFETY: context is a valid trap frame owned by the selected thread.
+    let frame = unsafe { &mut *(context as *mut TrapFrame) };
+    frame.x[0] = bits;
+    frame.x[1] = 0;
+    frame.x[30] = link;
+    frame.elr = entry;
+    frame.spsr = 0;
+    true
+}
+
+/// Restore the frame saved before an upcall, from the user return stub.
+#[cfg(feature = "task-smoke")]
+pub fn upcall_restore(context: usize, saved: &[u8]) -> bool {
+    let size = core::mem::size_of::<TrapFrame>();
+    if context == 0 || context & 0xf != 0 || saved.len() < size {
+        return false;
+    }
+    // SAFETY: both sides are frame-sized and context is the current trap frame.
+    unsafe {
+        core::ptr::copy_nonoverlapping(saved.as_ptr(), context as *mut u8, size);
+    }
+    true
+}
+
 impl TrapFrame {
     fn new_user(entry: u64, user_stack: u64) -> TrapFrame {
         TrapFrame {

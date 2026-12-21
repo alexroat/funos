@@ -158,6 +158,24 @@ fn activate(threads: &ThreadTable<KERNEL_THREADS>, id: ThreadId) {
         crate::arch::sched_activate(address_space, stack_top);
     }
 }
+
+/// Give the generic upcall mechanism a chance to rewrite the selected user
+/// trap frame before the architecture resumes it. The thread-table lock is
+/// held here; upcall state has a separate lock and never wakes a thread while
+/// holding it.
+#[cfg(feature = "task-smoke")]
+fn selected_context(
+    threads: &ThreadTable<KERNEL_THREADS>,
+    next: ThreadId,
+    context: usize,
+) -> usize {
+    if let Some(process) = threads.process(next) {
+        if process != NO_PROCESS {
+            crate::upcall::deliver(process, context);
+        }
+    }
+    context
+}
 static WORKER_ONE_STARTED: AtomicBool = AtomicBool::new(false);
 static WORKER_TWO_RAN: AtomicBool = AtomicBool::new(false);
 
@@ -455,6 +473,20 @@ pub fn wake_thread(id: ThreadId) -> bool {
     true
 }
 
+/// Wake the live user thread bound to a process, if any. Used after setting
+/// generic upcall pending bits; a running thread is left to the scheduler.
+#[cfg(feature = "task-smoke")]
+pub fn wake_process(process: usize) -> bool {
+    let id = {
+        let threads = THREADS.lock();
+        threads.thread_for_process(process)
+    };
+    match id {
+        Some(id) => wake_thread(id),
+        None => false,
+    }
+}
+
 /// Block the current thread on the executing CPU and switch to the next
 /// runnable frame. The caller holds no scheduler lock; the current trap frame
 /// remains the blocked thread's saved context.
@@ -480,7 +512,7 @@ pub fn block_current_on(cpu: usize, context: usize) -> usize {
     };
     activate(&threads, next);
     match threads.context(next) {
-        Some(context) => context,
+        Some(context) => selected_context(&threads, next, context),
         None => crate::arch::halt_forever(),
     }
 }
@@ -564,7 +596,7 @@ pub fn terminate_current_on(cpu: usize, context: usize) -> usize {
     };
     activate(&threads, next);
     match threads.context(next) {
-        Some(context) => context,
+        Some(context) => selected_context(&threads, next, context),
         None => crate::arch::halt_forever(),
     }
 }
@@ -679,7 +711,16 @@ fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {
         #[cfg(feature = "task-smoke")]
         activate(&threads, next);
         match threads.context(next) {
-            Some(context) => context,
+            Some(context) => {
+                #[cfg(feature = "task-smoke")]
+                {
+                    selected_context(&threads, next, context)
+                }
+                #[cfg(not(feature = "task-smoke"))]
+                {
+                    context
+                }
+            }
             None => crate::arch::halt_forever(),
         }
     };
@@ -711,7 +752,16 @@ pub fn start_cpu(cpu: usize) -> ! {
         #[cfg(feature = "task-smoke")]
         activate(&threads, next);
         match threads.context(next) {
-            Some(context) => context,
+            Some(context) => {
+                #[cfg(feature = "task-smoke")]
+                {
+                    selected_context(&threads, next, context)
+                }
+                #[cfg(not(feature = "task-smoke"))]
+                {
+                    context
+                }
+            }
             None => crate::arch::halt_forever(),
         }
     };

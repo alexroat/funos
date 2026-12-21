@@ -39,6 +39,12 @@ pub const SYSCALL_SLEEP_UNTIL: u32 = 0x2f;
 pub const SYSCALL_COUNTER: u32 = 0x30;
 /// Frequency of SYSCALL_COUNTER in ticks per second, or 0 if unavailable.
 pub const SYSCALL_COUNTER_FREQ: u32 = 0x31;
+/// Arm/update the current process's generic user upcall vector.
+pub const SYSCALL_UPCALL_ARM: u32 = 0x32;
+/// Set pending generic upcall bits on a process handle with SIGNAL right.
+pub const SYSCALL_UPCALL_SIGNAL: u32 = 0x33;
+/// Restore the user context interrupted by the active upcall (user stub).
+pub const SYSCALL_UPCALL_RETURN: u32 = 0x34;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -90,6 +96,9 @@ mod tests {
             SYSCALL_SLEEP_UNTIL,
             SYSCALL_COUNTER,
             SYSCALL_COUNTER_FREQ,
+            SYSCALL_UPCALL_ARM,
+            SYSCALL_UPCALL_SIGNAL,
+            SYSCALL_UPCALL_RETURN,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

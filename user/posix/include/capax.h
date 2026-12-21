@@ -21,6 +21,9 @@ long capax_getpid(void);
 long capax_getppid(void);
 unsigned long capax_counter(void);
 unsigned long capax_counter_freq(void);
+long capax_upcall_arm(unsigned long entry, unsigned long link, unsigned long mask);
+long capax_upcall_signal(unsigned long handle, unsigned long bits);
+void capax_upcall_return(void);
 long capax_shared_create(long pages);
 long capax_shared_map(long handle);
 

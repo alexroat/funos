@@ -235,6 +235,25 @@ impl<const N: usize> ThreadTable<N> {
         self.get(id).map(|thread| thread.process)
     }
 
+    /// Find a live thread bound to a process. The current kernel has one user
+    /// thread per process; later multi-threaded processes will need an explicit
+    /// thread handle rather than this first-match helper.
+    pub fn thread_for_process(&self, process: usize) -> Option<ThreadId> {
+        let limit = core::cmp::min(N, MAX_SCHEDULABLE_THREADS);
+        let mut index = 0usize;
+        while index < limit {
+            let thread = &self.threads[index];
+            if thread.state != ThreadState::Unused
+                && thread.state != ThreadState::Dead
+                && thread.process == process
+            {
+                return ThreadId::from_parts(index as u16, thread.generation);
+            }
+            index += 1;
+        }
+        None
+    }
+
     /// CPU that owns this thread's run-queue membership.
     pub fn cpu(&self, id: ThreadId) -> Option<usize> {
         self.get(id).map(|thread| thread.cpu)

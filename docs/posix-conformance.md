@@ -6,7 +6,9 @@ process ids are not POSIX PIDs; the POSIX personality/process module is the
 sole owner of POSIX PID/process/fd/cwd/stdio state (ADR-0101). The process
 server module now owns POSIX PIDs, the process graph and delegated child
 handles; C getpid/getppid/fork/waitpid use it (ADR-0104). Native ids remain
-internal message routing only. No POSIX.1-2017/2024 conformance is
+internal message routing only. A generic kernel upcall mechanism exists on
+arm64 (ADR-0105); POSIX signal numbers, dispositions, masks and default
+actions are not mapped yet. No POSIX.1-2017/2024 conformance is
 declared. The target profile remains [docs/posix-profile.md](posix-profile.md).
 
 Legend: **I** implemented for the active C process subset; **P** partial or
@@ -38,7 +40,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | exec from POSIX/C | P | C `execv()` replaces the current initrd image and passes argv through the exec path (arm64); no PATH/filesystem exec, environment, interpreter or dynamic loader (ADR-0087). |
 | exit/_exit | P | C `_exit` sends POSIX_EXIT cleanup then native syscall; no atexit; status encoded by waitpid. |
 | waitpid/process IDs | P | Process server owns POSIX PIDs/process graph and delegated child handles; C `getpid()`/`getppid()` cache server values, `waitpid()` uses server (WNOHANG/status); wait polling is single-threaded and no process groups/sessions, credentials or signals exist yet (ADRs 0086/0088/0089/0101/0104). |
-| signals/sigaction/sigprocmask | N | No signal mechanism or user-space signal dispositions; sockets/network are implemented separately (ADR-0099). |
+| signals/sigaction/sigprocmask | N | Generic kernel upcall foundation (pending bits, armed user entry/link/mask, saved frame, UPCALL_RETURN) exists on arm64 (ADR-0105), but no POSIX signal numbers/dispositions/masks/default actions or user API yet; sockets/network are implemented separately (ADR-0099). |
 | pthreads/TLS | N | Kernel thread/address-space mechanisms exist; no POSIX thread ABI or TLS. |
 | timers/clock APIs | P | Kernel sleep-until mechanism and C `clock_gettime`/`nanosleep`/`sleep`/`usleep` are implemented at 10 ms tick resolution; monotonic only, no signals, POSIX timer objects, interval timers, wall clock/RTC or `clock_nanosleep` (ADR-0100). |
 | sockets (TCP/UDP/Unix) | P | TCP client sockets implemented through the POSIX service: `socket`, `connect`, `send`, `recv`, `close`; smoltcp network service with DHCP. UDP path implemented but not yet POSIX-smoke-tested; bind/listen/accept/sendto/recvfrom/DNS/non-blocking/AF_UNIX/options/IPv6 absent. Sockets are not inherited by fork. TCP client tested end-to-end through a host server (ADR-0099). |
@@ -75,7 +77,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **328.99 s**, **158 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **327.28 s**, **158 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

@@ -31,7 +31,7 @@ message routing.
 - POSIX is an optional user-space layer over native capax services. The kernel
   never implements POSIX paths, file descriptors, PIDs, UIDs, signal
   dispositions, sockets, or errno. A POSIX-agnostic capability-controlled
-  thread upcall mechanism is allowed, while POSIX signal policy stays in the
+  thread upcall mechanism is allowed (ADR-0105 foundation implemented), while POSIX signal policy stays in the
   personality (ADR-0102). Binary Linux compatibility and the Linux syscall ABI
   are parked (ADR-0007).
 
@@ -98,7 +98,8 @@ what a set of simple POSIX applications needs:
   `closedir`;
 - process basics: `exit`, `execve`, `waitpid`, `fork`, `getpid`, `dup`,
   `dup2`, `pipe`;
-- basic signals and `SIGCHLD`/`SIGPIPE` delivery;
+- basic signals and `SIGCHLD`/`SIGPIPE` delivery (generic kernel upcall
+  mechanism exists on arm64; POSIX mapping still open);
 - memory: `brk`/`mmap`/`munmap`;
 - time: `clock_gettime`/`nanosleep` are present (monotonic, 10 ms ticks); POSIX timer objects/signals remain planned;
 - C library: startup, strings, allocation, stdio over the file-descriptor

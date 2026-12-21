@@ -103,7 +103,9 @@ Rules:
 - The POSIX process server module now owns POSIX PIDs, the process graph and
   delegated child handles; C fork/getpid/getppid/waitpid use it (ADR-0104).
   Fd/cwd cloning remains lazy and wait polling is single-threaded; no credits/
-  credentials, process groups or signals exist yet.
+  credentials or process groups exist yet. A generic upcall mechanism now
+  exists on arm64 (ADR-0105) but POSIX signal semantics/dispositions are still
+  user-space work in progress.
 - The kernel still has a legacy `SYSCALL_CONSOLE_READ` path used by C stdin;
   per-process stdio must move to native console/terminal services.
 - Generic mechanisms used by user-mode tests are feature-gated behind

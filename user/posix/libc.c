@@ -956,6 +956,24 @@ unsigned long capax_counter_freq(void) {
     return (unsigned long)syscall3(0x31, 0, 0, 0);
 }
 
+long capax_upcall_arm(unsigned long entry, unsigned long link, unsigned long mask) {
+    return syscall4(0x32, entry, link, mask, 0);
+}
+
+long capax_upcall_signal(unsigned long handle, unsigned long bits) {
+    return syscall3(0x33, handle, bits, 0);
+}
+
+__asm__(
+    ".global capax_upcall_return\n"
+    ".type capax_upcall_return, %function\n"
+    "capax_upcall_return:\n"
+    "    mov x8, #0x34\n"
+    "    svc #0\n"
+    "    brk #0\n"
+    ".size capax_upcall_return, .-capax_upcall_return\n"
+);
+
 long capax_shared_create(long pages) {
     return syscall3(0x19, (unsigned long)pages, 0, 0);
 }

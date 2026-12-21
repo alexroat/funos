@@ -7,6 +7,11 @@
 #include <unistd.h>
 
 static volatile unsigned long fork_memory_probe = 0;
+static volatile unsigned upcall_bits = 0;
+
+static void upcall_handler(unsigned bits) {
+    upcall_bits = bits;
+}
 
 static void print_text(const char *text) {
     write(1, text, strlen(text));
@@ -282,6 +287,32 @@ static int run_builtin(const char *name, const char *arguments) {
         command_error("forktest");
         return 1;
     }
+    if (strcmp(name, "upcalltest") == 0) {
+        long handle = capax_fork();
+        if (handle == 0) {
+            upcall_bits = 0;
+            if (capax_upcall_arm((unsigned long)upcall_handler,
+                                 (unsigned long)capax_upcall_return, 0) != 0) {
+                _exit(2);
+            }
+            while (upcall_bits == 0) {
+            }
+            _exit(upcall_bits == 1 ? 0 : 3);
+        }
+        if (handle < 0) {
+            command_error("upcalltest");
+            return 1;
+        }
+        long sent = capax_upcall_signal((unsigned long)handle, 1);
+        long code = capax_wait(handle);
+        capax_release(handle);
+        if (sent == 0 && code == 0) {
+            print_text("capax-upcall: ok\n");
+            return 0;
+        }
+        command_error("upcalltest");
+        return 1;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -294,7 +325,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

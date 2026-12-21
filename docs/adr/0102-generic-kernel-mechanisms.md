@@ -79,3 +79,11 @@ signal dispositions, credentials, file descriptors, paths or errno.
 
 This ADR is a design envelope, not permission to implement all mechanisms in
 one change.
+
+## Status note (ADR-0105)
+
+The controlled thread upcall mechanism is now implemented as a generic kernel
+mechanism on arm64 (`SYSCALL_UPCALL_ARM`, `SYSCALL_UPCALL_SIGNAL`,
+`SYSCALL_UPCALL_RETURN`; ADR-0105). It intentionally carries no POSIX signal
+numbers, dispositions, masks or `sigaction` policy; mapping those remains a
+user-space process-server/libc increment.

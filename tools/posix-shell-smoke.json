@@ -12,5 +12,6 @@
   {"expect": "capax-sh> ", "send": "shmemtest\r"},
   {"expect": "capax-sh> ", "send": "exectest\r"},
   {"expect": "capax-sh> ", "send": "forktest\r"},
-  {"expect": "capax-sh> ", "send": "exit\r"}
+  {"expect": "capax-sh> ", "send": "upcalltest\r"},
+  {"expect": "capax-upcall: ok\ncapax-sh> ", "send": "exit\r"}
 ]

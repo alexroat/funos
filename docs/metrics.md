@@ -1198,3 +1198,19 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI with process server: exit 0 in **328.99 s**, **158 smoke OK**, **0 warnings**,
   **105 host tests**. Full QEMU initrd 517,120 bytes; H618 base 391,048 bytes;
   native image 296,376 bytes.
+
+## I3: generic controlled thread upcall (2026-12-21)
+
+- Generic kernel mechanism implemented (ADR-0105): armed user upcall vector,
+  pending bits, saved full trap frame, `UPCALL_RETURN`; process handles expose
+  `Rights::SIGNAL`.
+- Delivery is scheduler-selection based; arm64 implemented, other targets
+  build a no-op mechanism.
+- Test: C shell `upcalltest` (raw native fork, child handler, parent signal,
+  return-to-frame, wait) passes.
+- CI: exit 0 in **327.28 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**; full QEMU initrd 517,120 bytes; H618 base 391,048 bytes; native
+  image 296,376 bytes.
+- Limits: one quantum delivery latency for a running thread, no nesting, mask
+  changes do not wake blocked targets, arm64-only delivery; POSIX signal
+  numbers/dispositions/masks are not mapped yet.

@@ -84,6 +84,20 @@ pub use arm32::{
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub use arm64::load_user_image;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub use arm64::sched::{upcall_install, upcall_restore, upcall_save};
+#[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
+pub fn upcall_save(_context: usize, _out: &mut [u8]) -> bool {
+    false
+}
+#[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
+pub fn upcall_install(_context: usize, _entry: u64, _link: u64, _bits: u64) -> bool {
+    false
+}
+#[cfg(all(feature = "task-smoke", not(target_arch = "aarch64")))]
+pub fn upcall_restore(_context: usize, _saved: &[u8]) -> bool {
+    false
+}
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::map_user_buffer_pages_current;

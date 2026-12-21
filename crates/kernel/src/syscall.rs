@@ -19,7 +19,8 @@ use capax_abi::{
     SYSCALL_ENDPOINT_RECV_CAP, SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC,
     SYSCALL_GETPID, SYSCALL_GETPPID, SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL,
     SYSCALL_NOTIFICATION_WAIT, SYSCALL_PROCESS_PID, SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP,
-    SYSCALL_SLEEP_UNTIL, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_WAIT,
+    SYSCALL_SLEEP_UNTIL, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_UPCALL_ARM,
+    SYSCALL_UPCALL_RETURN, SYSCALL_UPCALL_SIGNAL, SYSCALL_WAIT,
 };
 
 /// Internal sentinel, never part of the user ABI.
@@ -418,10 +419,44 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
         SYSCALL_SLEEP_UNTIL => Some(sleep_until(args)),
         SYSCALL_COUNTER => Some(crate::arch::counter() as isize),
         SYSCALL_COUNTER_FREQ => Some(crate::arch::counter_freq() as isize),
+        SYSCALL_UPCALL_ARM => Some(upcall_arm(process, args)),
+        SYSCALL_UPCALL_SIGNAL => Some(upcall_signal(process, args)),
+        SYSCALL_UPCALL_RETURN => Some(Error::NotSupported.as_wire()),
         SYSCALL_SHARED_CREATE => Some(shared_create(process, args)),
         SYSCALL_SHARED_MAP => Some(shared_map(process, args)),
         _ => None,
     }
+}
+
+fn upcall_arm(process: usize, args: [usize; 6]) -> isize {
+    let entry = args[0] as u64;
+    let link = args[1] as u64;
+    let mask = args[2] as u32;
+    if entry == 0 || link == 0 {
+        return Error::InvalidArgument.as_wire();
+    }
+    if crate::upcall::arm(process, entry, link, mask) {
+        0
+    } else {
+        Error::NotFound.as_wire()
+    }
+}
+
+fn upcall_signal(process: usize, args: [usize; 6]) -> isize {
+    let handle = Handle::from_raw(args[0] as u32);
+    let bits = args[1] as u32;
+    if bits == 0 {
+        return Error::InvalidArgument.as_wire();
+    }
+    let target = match crate::process::handle_process(process, handle, Rights::SIGNAL) {
+        Ok(target) => target,
+        Err(error) => return error.as_wire(),
+    };
+    let deliverable = crate::upcall::signal(target, bits);
+    if deliverable {
+        let _ = crate::sched::wake_process(target);
+    }
+    0
 }
 
 fn sleep_until(args: [usize; 6]) -> isize {
@@ -477,7 +512,10 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_CLOCK
         | SYSCALL_SLEEP_UNTIL
         | SYSCALL_COUNTER
-        | SYSCALL_COUNTER_FREQ => {
+        | SYSCALL_COUNTER_FREQ
+        | SYSCALL_UPCALL_ARM
+        | SYSCALL_UPCALL_SIGNAL
+        | SYSCALL_UPCALL_RETURN => {
             let process = match crate::sched::current_process() {
                 Some(process) => process,
                 None => return Some(Error::NotFound.as_wire()),

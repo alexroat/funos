@@ -18,9 +18,10 @@ as POSIX PIDs.
 - Generic kernel mechanism: allow an authorised process to delegate a child
   process handle to another capability endpoint.
   - Process handles remain capability-controlled.
-  - Process creator handles gain the existing `TRANSFER` right; process objects
-    become transferable (they were previously rejected by the generic
-    endpoint-send-cap path).
+  - Process creator handles gain the existing `TRANSFER` and `SIGNAL` rights;
+    process objects become transferable (they were previously rejected by the
+    generic endpoint-send-cap path). `SIGNAL` permits the generic upcall-signal
+    mechanism (ADR-0105), not POSIX signal policy.
   - No POSIX PID, wait policy, credential or process-group semantics is added
     to the kernel.
 - POSIX process server (logical module in the co-located personality service):
@@ -71,7 +72,7 @@ as POSIX PIDs.
 ## Evidence
 
 - Kernel process handles are transferable only through capability transfer;
-  process creator rights include TRANSFER, no POSIX policy is added.
+  process creator rights include TRANSFER and SIGNAL; no POSIX policy is added.
 - C `fork`, `getpid`/`getppid` and `waitpid` route through the process server;
   C shell tests `shmemtest`, `exectest`, `forktest` (including child
   `getppid() == parent getpid()`), file I/O and `perfquick` pass.
