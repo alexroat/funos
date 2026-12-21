@@ -38,7 +38,7 @@ fd inheritance across fork/exec to build pipelines.
 
 - One pending read and one pending write per pipe; concurrent readers/writers
   beyond that can receive EBUSY-like failure rather than queuing.
-- No SIGPIPE generation; writing to a pipe with no readers returns an error.
+- SIGPIPE is generated for pipe writes with no readers (ADR-0111); socket write paths do not yet generate it.
 - No non-blocking descriptors, `select`/`poll`, pipe-size configuration,
   FIFOs/named pipes, splice/tee or file-descriptor passing.
 - Shell pipelines support exactly two external utility commands; shell

@@ -1289,3 +1289,15 @@ Observed markers (QEMU/TCG, one vCPU):
   `__thread`/ELF TLS variables, no thread-directed signals, no per-thread
   POSIX serialization, incomplete main-pthread_exit/process-exit-with-workers
   ownership, static four-thread pool/stacks, arm64 hardware TLS only.
+
+## I9: SIGPIPE and exec signal-disposition reset (2026-12-21)
+
+- Pipe writes with no readers and pending writes whose readers close set
+  SIGPIPE on the writer; `execv` resets caught dispositions before kernel exec.
+- Tests `sigpipetest` and `execsigtest` in `posix-shell-smoke`.
+- CI: exit 0 in **205.36 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 586,920 bytes; H618 base 419,888 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: pipe-only SIGPIPE, no errno/EPIPE, reset committed before exec
+  result, async SIGCHLD, handler mask/EINTR, thread signals, credentials and
+  groups still open.

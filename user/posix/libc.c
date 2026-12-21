@@ -62,6 +62,7 @@ struct message {
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
+#define MSG_POSIX_EXEC_RESET 114
 #define MSG_POSIX_GETPID 98
 #define MSG_POSIX_PID 99
 #define MSG_POSIX_FORK_CHILD 100
@@ -1569,6 +1570,24 @@ int closedir(DIR *directory) {
     return 0;
 }
 
+static void posix_exec_reset(void) {
+    if (ensure_posix_client() != 0) {
+        return;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_EXEC_RESET;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return;
+    }
+    struct message reply;
+    (void)endpoint_recv_blocking(posix_reply_handle, &reply);
+}
+
 int execv(const char *path, char *const argv[]) {
     if (path == 0 || argv == 0) {
         return -1;
@@ -1596,6 +1615,7 @@ int execv(const char *path, char *const argv[]) {
         capax_release(endpoint);
         return -1;
     }
+    posix_exec_reset();
     long result = syscall3(0x18, (unsigned long)path, (unsigned long)path_length,
                            (unsigned long)endpoint);
     capax_release(endpoint);

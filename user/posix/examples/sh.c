@@ -6,6 +6,7 @@
 #include <sys/wait.h>
 #include <signal.h>
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 
 static volatile unsigned long fork_memory_probe = 0;
@@ -16,6 +17,13 @@ static void upcall_handler(unsigned bits) {
 }
 
 static volatile unsigned signal_seen = 0;
+static volatile unsigned sigpipe_seen = 0;
+
+static void sigpipe_handler(int signum) {
+    if (signum == SIGPIPE) {
+        sigpipe_seen = 1;
+    }
+}
 
 static volatile unsigned long thread_value = 0;
 static unsigned long thread_main_id = 0;
@@ -670,6 +678,55 @@ static int run_builtin(const char *name, const char *arguments,
         command_error("threadtest");
         return 1;
     }
+    if (strcmp(name, "sigpipetest") == 0) {
+        sigpipe_seen = 0;
+        if (signal(SIGPIPE, sigpipe_handler) == SIG_ERR) {
+            command_error("sigpipetest");
+            return 1;
+        }
+        int fds[2];
+        if (pipe(fds) != 0 || close(fds[0]) != 0) {
+            command_error("sigpipetest");
+            return 1;
+        }
+        ssize_t written = write(fds[1], "x", 1);
+        close(fds[1]);
+        if (written == -1) {
+            while (sigpipe_seen == 0) {
+                usleep(1000);
+            }
+            if (sigpipe_seen != 0) {
+                print_text("capax-sigpipe: ok\n");
+                return 0;
+            }
+        }
+        command_error("sigpipetest");
+        return 1;
+    }
+    if (strcmp(name, "execsigtest") == 0) {
+        if (signal(SIGUSR1, signal_handler) == SIG_ERR) {
+            command_error("execsigtest");
+            return 1;
+        }
+        pid_t child = fork();
+        if (child == 0) {
+            static char *arguments[] = {"hello", "sig", 0};
+            execv("hello", arguments);
+            _exit(1);
+        }
+        if (child < 0) {
+            command_error("execsigtest");
+            return 1;
+        }
+        int status = 0;
+        pid_t waited = waitpid(child, &status, 0);
+        if (waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 138) {
+            print_text("capax-execsig: ok\n");
+            return 0;
+        }
+        command_error("execsigtest");
+        return 1;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -682,7 +739,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>; pipeline: <utility> | <utility>\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest sigpipetest execsigtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>; pipeline: <utility> | <utility>\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

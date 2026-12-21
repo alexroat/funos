@@ -22,5 +22,7 @@
   {"expect": "capax-sh> ", "send": "pipetest\r"},
   {"expect": "capax-pipe: ok\ncapax-sh> ", "send": "echo pipe-test | cat\r"},
   {"expect": "pipe-test", "send": "threadtest\r"},
-  {"expect": "capax-thread: ok\ncapax-sh> ", "send": "exit\r"}
+  {"expect": "capax-thread: ok\ncapax-sh> ", "send": "sigpipetest\r"},
+  {"expect": "capax-sigpipe: ok\ncapax-sh> ", "send": "execsigtest\r"},
+  {"expect": "capax-execsig: ok\ncapax-sh> ", "send": "exit\r"}
 ]

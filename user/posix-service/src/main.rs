@@ -81,6 +81,7 @@ struct Pipe {
     pending_read_max: u32,
     pending_write_reply: u32,
     pending_write_len: u32,
+    pending_write_pid: u32,
     pending_write_data: [u8; MAX_APP_WRITE],
 }
 
@@ -95,6 +96,7 @@ const EMPTY_PIPE: Pipe = Pipe {
     pending_read_max: 0,
     pending_write_reply: 0,
     pending_write_len: 0,
+    pending_write_pid: 0,
     pending_write_data: [0; MAX_APP_WRITE],
 };
 
@@ -662,6 +664,7 @@ fn pipe_alloc() -> Option<u32> {
                     pending_read_max: 0,
                     pending_write_reply: 0,
                     pending_write_len: 0,
+                    pending_write_pid: 0,
                     pending_write_data: [0; MAX_APP_WRITE],
                 };
             }
@@ -696,6 +699,7 @@ fn pipe_complete_pending_write(index: usize) {
         unsafe {
             PIPES[index].pending_write_reply = 0;
             PIPES[index].pending_write_len = 0;
+            PIPES[index].pending_write_pid = 0;
         }
         send_done(reply, 1);
         return;
@@ -723,6 +727,7 @@ fn pipe_complete_pending_write(index: usize) {
         PIPES[index].length = (current + length) as u32;
         PIPES[index].pending_write_reply = 0;
         PIPES[index].pending_write_len = 0;
+        PIPES[index].pending_write_pid = 0;
     }
     send_done(reply, 0);
     pipe_complete_pending_read(index);
@@ -809,7 +814,25 @@ fn pipe_read(pipe_id: u32, maximum: usize, reply: u32) {
     }
 }
 
-fn pipe_write(pipe_id: u32, reply: u32, data: &[u8]) {
+fn signal_native_process(native_pid: u32, signal: u32) {
+    if signal == 0 || signal > MAX_SIGNALS as u32 {
+        return;
+    }
+    if let Some(index) = proc_by_native(native_pid) {
+        let (self_handle, child_handle) =
+            unsafe { (PROCS[index].self_handle, PROCS[index].handle) };
+        let handle = if self_handle != 0 {
+            self_handle
+        } else {
+            child_handle
+        };
+        if handle != 0 {
+            let _ = rt::upcall_signal(handle, 1u32 << (signal - 1));
+        }
+    }
+}
+
+fn pipe_write(pipe_id: u32, reply: u32, data: &[u8], writer_pid: u32) {
     let index = pipe_id as usize;
     if index >= MAX_PIPES || !unsafe { PIPES[index].used } {
         send_done(reply, 1);
@@ -817,6 +840,7 @@ fn pipe_write(pipe_id: u32, reply: u32, data: &[u8]) {
     }
     if unsafe { PIPES[index].readers == 0 } {
         send_done(reply, 1);
+        signal_native_process(writer_pid, 13);
         return;
     }
     if unsafe { PIPES[index].pending_write_reply != 0 } {
@@ -846,6 +870,7 @@ fn pipe_write(pipe_id: u32, reply: u32, data: &[u8]) {
     unsafe {
         PIPES[index].pending_write_reply = reply;
         PIPES[index].pending_write_len = length as u32;
+        PIPES[index].pending_write_pid = writer_pid;
         let mut i = 0usize;
         while i < length {
             PIPES[index].pending_write_data[i] = data[i];
@@ -868,12 +893,15 @@ fn pipe_close_ref(pipe_id: u32, read: bool) {
     }
     if unsafe { PIPES[index].readers == 0 } {
         let reply = unsafe { PIPES[index].pending_write_reply };
+        let pending_pid = unsafe { PIPES[index].pending_write_pid };
         if reply != 0 {
             unsafe {
                 PIPES[index].pending_write_reply = 0;
                 PIPES[index].pending_write_len = 0;
+                PIPES[index].pending_write_pid = 0;
             }
             send_done(reply, 1);
+            signal_native_process(pending_pid, 13);
         }
     }
     if unsafe { PIPES[index].writers == 0 } {
@@ -1410,7 +1438,12 @@ fn handle_write(reply_endpoint: u32, message: &rt::Message) {
             send_done(reply_endpoint, 1);
             return;
         }
-        pipe_write(pipe_id, reply_endpoint, &buffer[..length]);
+        pipe_write(
+            pipe_id,
+            reply_endpoint,
+            &buffer[..length],
+            message.words[12],
+        );
         return;
     }
     let service_fd = match app_service_fd(app_fd) {
@@ -2020,6 +2053,24 @@ fn handle_dup2(reply: u32, message: &rt::Message) {
     send_done(reply, 0);
 }
 
+fn handle_exec_reset(reply: u32, client_index: usize) {
+    let native_pid = unsafe { CLIENTS[client_index].pid };
+    if let Some(proc_index) = proc_by_native(native_pid) {
+        unsafe {
+            let mut index = 0usize;
+            while index < MAX_SIGNALS {
+                if PROCS[proc_index].actions[index].handler > 1 {
+                    PROCS[proc_index].actions[index].handler = 0;
+                    PROCS[proc_index].actions[index].flags = 0;
+                    PROCS[proc_index].actions[index].mask = 0;
+                }
+                index += 1;
+            }
+        }
+    }
+    send_done(reply, 0);
+}
+
 fn handle_kill(reply: u32, message: &rt::Message) {
     let target_pid = message.words[0] as i32;
     let signal = message.words[1];
@@ -2269,6 +2320,11 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
             return;
         }
         send_done(reply, 1);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_EXEC_RESET {
+        handle_exec_reset(reply, index);
+        save_client(index);
         return;
     }
     if message.tag == rt::MSG_POSIX_KILL {

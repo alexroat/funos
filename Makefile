@@ -1306,7 +1306,7 @@ $(POSIX_SERVICE_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-us
 	        --target-dir $(ROOT)/target/build/user-posix-arm64; \
 	    cp $(ROOT)/target/build/user-posix-arm64/arm64-capax/release/capax-posix-service $(ROOT)/out/arm64/posix.elf
 
-$(POSIX_HELLO_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/examples/hello.c targets/arm64-user-c.ld
+$(POSIX_HELLO_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/signal.h user/posix/include/string.h user/posix/examples/hello.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/hello.c
 

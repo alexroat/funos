@@ -98,9 +98,10 @@ what a set of simple POSIX applications needs:
   `closedir`;
 - process basics: `exit`, `execve`, `waitpid`, `fork`, `getpid`, `dup`,
   `dup2`, `pipe`;
-- basic signals (`kill`/`raise`, handlers, masks, default terminate/ignore)
-  are present on arm64 via the generic upcall mechanism; async SIGCHLD/SIGPIPE
-  delivery, stop/continue, siginfo and full signal semantics are still open;
+- basic signals (`kill`/`raise`, handlers, masks, default terminate/ignore,
+  pipe SIGPIPE, exec caught-disposition reset) are present on arm64 via the
+  generic upcall mechanism; async SIGCHLD/socket SIGPIPE, stop/continue,
+  siginfo and full signal semantics are still open;
 - IPv4 TCP clients and UDP clients (`bind`/`sendto`/`recvfrom`) are present;
   TCP server sockets, DNS, options, non-blocking/select and IPv6 remain open;
 - pipes are present in the process server (`pipe()`, blocking read/write, EOF);

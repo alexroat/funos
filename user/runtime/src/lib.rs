@@ -173,6 +173,7 @@ pub const MSG_POSIX_BIND: u32 = 94;
 pub const MSG_POSIX_SENDTO: u32 = 95;
 pub const MSG_POSIX_RECVFROM: u32 = 96;
 pub const MSG_POSIX_DATA_FROM: u32 = 97;
+pub const MSG_POSIX_EXEC_RESET: u32 = 114;
 pub const MSG_POSIX_GETPID: u32 = 98;
 pub const MSG_POSIX_PID: u32 = 99;
 pub const MSG_POSIX_FORK_CHILD: u32 = 100;
