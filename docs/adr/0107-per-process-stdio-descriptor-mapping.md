@@ -2,7 +2,7 @@
 
 - Status: Stage 1 implemented (0/1/2 mapping, `dup2`, fork/exec inheritance, shell stdout file redirection)
 - Date: 2026-12-21
-- Related: ADR-0075, ADR-0077, ADR-0080, ADR-0101, ADR-0104, ADR-0106
+- Related: ADR-0075, ADR-0077, ADR-0080, ADR-0101, ADR-0104, ADR-0106, ADR-0108
 
 ## Context
 
@@ -46,7 +46,7 @@ without turning the console fast path into a blocking server round trip.
 
 ## Current limits
 
-- No pipes, polling/select, non-blocking descriptors, `dup` (only `dup2` for
+- Pipes are implemented separately in ADR-0108; no polling/select, non-blocking descriptors, `dup` (only `dup2` for
   new 0/1/2), or general `dup2` for new fds >=3.
 - The stdio map points at a server fd number; closing that fd while it is
   still referenced by the map is not refcounted and can leave a stale target.

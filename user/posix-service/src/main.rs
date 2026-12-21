@@ -35,12 +35,15 @@ const MAX_CLIENTS: usize = 16;
 const MAX_PROCESSES: usize = 16;
 const MAX_SIGNALS: usize = 32;
 const MAX_FS_FDS: usize = 32;
+const MAX_PIPES: usize = 8;
+const PIPE_BUFFER: usize = 512;
 
 #[derive(Clone, Copy)]
 struct AppFd {
     used: bool,
     service_fd: u32,
     socket: bool,
+    pipe: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +65,37 @@ const EMPTY_FD: AppFd = AppFd {
     used: false,
     service_fd: 0,
     socket: false,
+    pipe: 0,
 };
+#[derive(Clone, Copy)]
+struct Pipe {
+    used: bool,
+    readers: u32,
+    writers: u32,
+    head: u32,
+    length: u32,
+    buffer: [u8; PIPE_BUFFER],
+    pending_read_reply: u32,
+    pending_read_max: u32,
+    pending_write_reply: u32,
+    pending_write_len: u32,
+    pending_write_data: [u8; MAX_APP_WRITE],
+}
+
+const EMPTY_PIPE: Pipe = Pipe {
+    used: false,
+    readers: 0,
+    writers: 0,
+    head: 0,
+    length: 0,
+    buffer: [0; PIPE_BUFFER],
+    pending_read_reply: 0,
+    pending_read_max: 0,
+    pending_write_reply: 0,
+    pending_write_len: 0,
+    pending_write_data: [0; MAX_APP_WRITE],
+};
+
 const EMPTY_CLIENT: Client = Client {
     used: false,
     pid: 0,
@@ -136,9 +169,11 @@ static mut APP_FDS: [AppFd; MAX_APP_FDS] = [AppFd {
     used: false,
     service_fd: 0,
     socket: false,
+    pipe: 0,
 }; MAX_APP_FDS];
 static mut CLIENTS: [Client; MAX_CLIENTS] = [EMPTY_CLIENT; MAX_CLIENTS];
 static mut PROCS: [Proc; MAX_PROCESSES] = [EMPTY_PROC; MAX_PROCESSES];
+static mut PIPES: [Pipe; MAX_PIPES] = [EMPTY_PIPE; MAX_PIPES];
 static mut NEXT_POSIX_PID: u32 = 1;
 static mut FS_REFS: [u8; MAX_FS_FDS] = [0; MAX_FS_FDS];
 static mut SHARED_VA: u64 = 0;
@@ -513,6 +548,7 @@ fn allocate_app_fd(service_fd: u32) -> Option<u32> {
                 APP_FDS[index].used = true;
                 APP_FDS[index].service_fd = service_fd;
                 APP_FDS[index].socket = false;
+                APP_FDS[index].pipe = 0;
             }
             ref_service_fd(service_fd);
             return Some(FIRST_APP_FD + index as u32);
@@ -530,6 +566,7 @@ fn allocate_socket_fd(net_id: u32) -> Option<u32> {
                 APP_FDS[index].used = true;
                 APP_FDS[index].service_fd = net_id;
                 APP_FDS[index].socket = true;
+                APP_FDS[index].pipe = 0;
             }
             return Some(FIRST_APP_FD + index as u32);
         }
@@ -550,6 +587,326 @@ fn app_socket_fd(app_fd: u32) -> Option<u32> {
             None
         }
     }
+}
+
+fn allocate_pipe_fd(pipe_id: u32, read: bool) -> Option<u32> {
+    let mut index = 0usize;
+    while index < MAX_APP_FDS {
+        if !unsafe { APP_FDS[index].used } {
+            unsafe {
+                APP_FDS[index].used = true;
+                APP_FDS[index].service_fd = pipe_id;
+                APP_FDS[index].socket = false;
+                APP_FDS[index].pipe = if read { 1 } else { 2 };
+            }
+            return Some(FIRST_APP_FD + index as u32);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn app_pipe_fd(app_fd: u32) -> Option<(u32, bool)> {
+    if app_fd < FIRST_APP_FD || app_fd >= FIRST_APP_FD + MAX_APP_FDS as u32 {
+        return None;
+    }
+    let index = (app_fd - FIRST_APP_FD) as usize;
+    unsafe {
+        if APP_FDS[index].used && APP_FDS[index].pipe != 0 {
+            Some((APP_FDS[index].service_fd, APP_FDS[index].pipe == 1))
+        } else {
+            None
+        }
+    }
+}
+
+fn release_fd_entry(fd: AppFd) {
+    if fd.pipe != 0 {
+        pipe_close_ref(fd.service_fd, fd.pipe == 1);
+    } else if fd.socket {
+        let _ = net_close(fd.service_fd);
+    } else {
+        let _ = release_service_fd(fd.service_fd);
+    }
+}
+
+fn pipe_alloc() -> Option<u32> {
+    let mut index = 0usize;
+    while index < MAX_PIPES {
+        if !unsafe { PIPES[index].used } {
+            unsafe {
+                PIPES[index] = Pipe {
+                    used: true,
+                    readers: 1,
+                    writers: 1,
+                    head: 0,
+                    length: 0,
+                    buffer: [0; PIPE_BUFFER],
+                    pending_read_reply: 0,
+                    pending_read_max: 0,
+                    pending_write_reply: 0,
+                    pending_write_len: 0,
+                    pending_write_data: [0; MAX_APP_WRITE],
+                };
+            }
+            return Some(index as u32);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn pipe_clone_ref(pipe_id: u32, read: bool) {
+    let index = pipe_id as usize;
+    if index >= MAX_PIPES {
+        return;
+    }
+    unsafe {
+        if read {
+            PIPES[index].readers = PIPES[index].readers.saturating_add(1);
+        } else {
+            PIPES[index].writers = PIPES[index].writers.saturating_add(1);
+        }
+    }
+}
+
+fn pipe_complete_pending_write(index: usize) {
+    let reply = unsafe { PIPES[index].pending_write_reply };
+    if reply == 0 {
+        return;
+    }
+    let readers = unsafe { PIPES[index].readers };
+    if readers == 0 {
+        unsafe {
+            PIPES[index].pending_write_reply = 0;
+            PIPES[index].pending_write_len = 0;
+        }
+        send_done(reply, 1);
+        return;
+    }
+    let length = unsafe { PIPES[index].pending_write_len } as usize;
+    let current = unsafe { PIPES[index].length } as usize;
+    if current + length > PIPE_BUFFER {
+        return;
+    }
+    let mut data = [0u8; MAX_APP_WRITE];
+    unsafe {
+        let mut i = 0usize;
+        while i < length {
+            data[i] = PIPES[index].pending_write_data[i];
+            i += 1;
+        }
+    }
+    unsafe {
+        let head = PIPES[index].head as usize;
+        let mut i = 0usize;
+        while i < length {
+            PIPES[index].buffer[(head + current + i) % PIPE_BUFFER] = data[i];
+            i += 1;
+        }
+        PIPES[index].length = (current + length) as u32;
+        PIPES[index].pending_write_reply = 0;
+        PIPES[index].pending_write_len = 0;
+    }
+    send_done(reply, 0);
+    pipe_complete_pending_read(index);
+}
+
+fn pipe_complete_pending_read(index: usize) {
+    let reply = unsafe { PIPES[index].pending_read_reply };
+    if reply == 0 {
+        return;
+    }
+    let length = unsafe { PIPES[index].length } as usize;
+    let writers = unsafe { PIPES[index].writers };
+    if length == 0 && writers != 0 {
+        return;
+    }
+    let maximum = unsafe { PIPES[index].pending_read_max } as usize;
+    let take = if length < maximum { length } else { maximum };
+    let mut data = [0u8; MAX_APP_READ];
+    if take > 0 {
+        unsafe {
+            let head = PIPES[index].head as usize;
+            let mut i = 0usize;
+            while i < take {
+                data[i] = PIPES[index].buffer[(head + i) % PIPE_BUFFER];
+                i += 1;
+            }
+            PIPES[index].head = ((head + take) % PIPE_BUFFER) as u32;
+            PIPES[index].length = (length - take) as u32;
+        }
+    }
+    unsafe {
+        PIPES[index].pending_read_reply = 0;
+        PIPES[index].pending_read_max = 0;
+    }
+    if take > 0 {
+        send_data(reply, &data[..take]);
+    } else {
+        send_data(reply, &[]);
+    }
+    pipe_complete_pending_write(index);
+}
+
+fn pipe_read(pipe_id: u32, maximum: usize, reply: u32) {
+    let index = pipe_id as usize;
+    if index >= MAX_PIPES || !unsafe { PIPES[index].used } {
+        send_done(reply, 1);
+        return;
+    }
+    if unsafe { PIPES[index].pending_read_reply != 0 } {
+        send_done(reply, 1);
+        return;
+    }
+    let limit = if maximum > MAX_APP_READ {
+        MAX_APP_READ
+    } else {
+        maximum
+    };
+    let length = unsafe { PIPES[index].length } as usize;
+    let writers = unsafe { PIPES[index].writers };
+    if length > 0 {
+        let take = if length < limit { length } else { limit };
+        let mut data = [0u8; MAX_APP_READ];
+        unsafe {
+            let head = PIPES[index].head as usize;
+            let mut i = 0usize;
+            while i < take {
+                data[i] = PIPES[index].buffer[(head + i) % PIPE_BUFFER];
+                i += 1;
+            }
+            PIPES[index].head = ((head + take) % PIPE_BUFFER) as u32;
+            PIPES[index].length = (length - take) as u32;
+        }
+        send_data(reply, &data[..take]);
+        pipe_complete_pending_write(index);
+        return;
+    }
+    if writers == 0 {
+        send_data(reply, &[]);
+        return;
+    }
+    unsafe {
+        PIPES[index].pending_read_reply = reply;
+        PIPES[index].pending_read_max = limit as u32;
+    }
+}
+
+fn pipe_write(pipe_id: u32, reply: u32, data: &[u8]) {
+    let index = pipe_id as usize;
+    if index >= MAX_PIPES || !unsafe { PIPES[index].used } {
+        send_done(reply, 1);
+        return;
+    }
+    if unsafe { PIPES[index].readers == 0 } {
+        send_done(reply, 1);
+        return;
+    }
+    if unsafe { PIPES[index].pending_write_reply != 0 } {
+        send_done(reply, 1);
+        return;
+    }
+    let length = data.len();
+    if length > MAX_APP_WRITE {
+        send_done(reply, 1);
+        return;
+    }
+    let current = unsafe { PIPES[index].length } as usize;
+    if current + length <= PIPE_BUFFER {
+        unsafe {
+            let head = PIPES[index].head as usize;
+            let mut i = 0usize;
+            while i < length {
+                PIPES[index].buffer[(head + current + i) % PIPE_BUFFER] = data[i];
+                i += 1;
+            }
+            PIPES[index].length = (current + length) as u32;
+        }
+        send_done(reply, 0);
+        pipe_complete_pending_read(index);
+        return;
+    }
+    unsafe {
+        PIPES[index].pending_write_reply = reply;
+        PIPES[index].pending_write_len = length as u32;
+        let mut i = 0usize;
+        while i < length {
+            PIPES[index].pending_write_data[i] = data[i];
+            i += 1;
+        }
+    }
+}
+
+fn pipe_close_ref(pipe_id: u32, read: bool) {
+    let index = pipe_id as usize;
+    if index >= MAX_PIPES || !unsafe { PIPES[index].used } {
+        return;
+    }
+    unsafe {
+        if read {
+            PIPES[index].readers = PIPES[index].readers.saturating_sub(1);
+        } else {
+            PIPES[index].writers = PIPES[index].writers.saturating_sub(1);
+        }
+    }
+    if unsafe { PIPES[index].readers == 0 } {
+        let reply = unsafe { PIPES[index].pending_write_reply };
+        if reply != 0 {
+            unsafe {
+                PIPES[index].pending_write_reply = 0;
+                PIPES[index].pending_write_len = 0;
+            }
+            send_done(reply, 1);
+        }
+    }
+    if unsafe { PIPES[index].writers == 0 } {
+        pipe_complete_pending_read(index);
+    }
+    if unsafe {
+        PIPES[index].readers == 0
+            && PIPES[index].writers == 0
+            && PIPES[index].pending_read_reply == 0
+            && PIPES[index].pending_write_reply == 0
+    } {
+        unsafe {
+            PIPES[index] = EMPTY_PIPE;
+        }
+    }
+}
+
+fn handle_pipe(reply: u32) {
+    let pipe_id = match pipe_alloc() {
+        Some(id) => id,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let read_fd = match allocate_pipe_fd(pipe_id, true) {
+        Some(fd) => fd,
+        None => {
+            pipe_close_ref(pipe_id, true);
+            pipe_close_ref(pipe_id, false);
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let write_fd = match allocate_pipe_fd(pipe_id, false) {
+        Some(fd) => fd,
+        None => {
+            let _ = close_app_fd(read_fd);
+            pipe_close_ref(pipe_id, false);
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let mut result = rt::Message::new(rt::MSG_POSIX_PIPE_RESULT);
+    result.words[0] = 0;
+    result.words[1] = read_fd;
+    result.words[2] = write_fd;
+    result.len = 3;
+    send(reply, &result);
 }
 
 fn net_call(request: &rt::Message) -> Option<rt::Message> {
@@ -575,7 +932,7 @@ fn app_service_fd(app_fd: u32) -> Option<u32> {
     }
     let index = (app_fd - FIRST_APP_FD) as usize;
     unsafe {
-        if APP_FDS[index].used && !APP_FDS[index].socket {
+        if APP_FDS[index].used && !APP_FDS[index].socket && APP_FDS[index].pipe == 0 {
             Some(APP_FDS[index].service_fd)
         } else {
             None
@@ -589,20 +946,17 @@ fn close_app_fd(app_fd: u32) -> bool {
     } else {
         (app_fd - FIRST_APP_FD) as usize
     };
-    let (service_fd, socket) = unsafe {
+    let entry = unsafe {
         if !APP_FDS[index].used {
             return false;
         }
-        (APP_FDS[index].service_fd, APP_FDS[index].socket)
+        APP_FDS[index]
     };
     unsafe {
         APP_FDS[index].used = false;
     }
-    if socket {
-        net_close(service_fd)
-    } else {
-        release_service_fd(service_fd)
-    }
+    release_fd_entry(entry);
+    true
 }
 
 fn client_by_pid(pid: u32) -> Option<usize> {
@@ -876,12 +1230,8 @@ fn save_client(index: usize) {
     }
 }
 
-fn activate_client(pid: u32, ppid: u32) -> Option<usize> {
-    if proc_ensure(pid, ppid).is_none() {
-        return None;
-    }
-    if let Some(index) = client_by_pid(pid) {
-        load_client(index);
+fn clone_client_from_parent(child_pid: u32, parent_pid: u32) -> Option<usize> {
+    if let Some(index) = client_by_pid(child_pid) {
         return Some(index);
     }
     let mut index = 0usize;
@@ -893,17 +1243,22 @@ fn activate_client(pid: u32, ppid: u32) -> Option<usize> {
     }
     let mut client = EMPTY_CLIENT;
     client.used = true;
-    client.pid = pid;
-    client.ppid = ppid;
+    client.pid = child_pid;
+    client.ppid = parent_pid;
     client.cwd[0] = b'/';
     client.cwd_len = 1;
-    if let Some(parent) = client_by_pid(ppid) {
+    if let Some(parent) = client_by_pid(parent_pid) {
         unsafe {
             let mut fd_index = 0usize;
             while fd_index < MAX_APP_FDS {
                 if CLIENTS[parent].fds[fd_index].used && !CLIENTS[parent].fds[fd_index].socket {
                     client.fds[fd_index] = CLIENTS[parent].fds[fd_index];
-                    ref_service_fd(CLIENTS[parent].fds[fd_index].service_fd);
+                    if CLIENTS[parent].fds[fd_index].pipe != 0 {
+                        let entry = CLIENTS[parent].fds[fd_index];
+                        pipe_clone_ref(entry.service_fd, entry.pipe == 1);
+                    } else {
+                        ref_service_fd(CLIENTS[parent].fds[fd_index].service_fd);
+                    }
                 }
                 fd_index += 1;
             }
@@ -915,6 +1270,18 @@ fn activate_client(pid: u32, ppid: u32) -> Option<usize> {
     unsafe {
         CLIENTS[index] = client;
     }
+    Some(index)
+}
+
+fn activate_client(pid: u32, ppid: u32) -> Option<usize> {
+    if proc_ensure(pid, ppid).is_none() {
+        return None;
+    }
+    if let Some(index) = client_by_pid(pid) {
+        load_client(index);
+        return Some(index);
+    }
+    let index = clone_client_from_parent(pid, ppid)?;
     load_client(index);
     Some(index)
 }
@@ -923,19 +1290,9 @@ fn cleanup_client(pid: u32) {
     if let Some(index) = client_by_pid(pid) {
         let mut fd_index = 0usize;
         while fd_index < MAX_APP_FDS {
-            let used = unsafe { CLIENTS[index].fds[fd_index].used };
-            if used {
-                let (service_fd, socket) = unsafe {
-                    (
-                        CLIENTS[index].fds[fd_index].service_fd,
-                        CLIENTS[index].fds[fd_index].socket,
-                    )
-                };
-                if socket {
-                    let _ = net_close(service_fd);
-                } else {
-                    let _ = release_service_fd(service_fd);
-                }
+            let entry = unsafe { CLIENTS[index].fds[fd_index] };
+            if entry.used {
+                release_fd_entry(entry);
                 unsafe {
                     CLIENTS[index].fds[fd_index].used = false;
                 }
@@ -993,6 +1350,14 @@ fn handle_read(reply_endpoint: u32, message: &rt::Message) {
         send_data(reply_endpoint, &[]);
         return;
     }
+    if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {
+        if !read {
+            send_done(reply_endpoint, 1);
+        } else {
+            pipe_read(pipe_id, maximum, reply_endpoint);
+        }
+        return;
+    }
     let service_fd = match app_service_fd(app_fd) {
         Some(fd) => fd,
         None => {
@@ -1017,6 +1382,19 @@ fn handle_write(reply_endpoint: u32, message: &rt::Message) {
     let length = message.words[1] as usize;
     if length > MAX_APP_WRITE {
         send_done(reply_endpoint, 1);
+        return;
+    }
+    if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {
+        if read {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+        let mut buffer = [0u8; MAX_APP_WRITE];
+        if !message_bytes(message, 2, length, &mut buffer) {
+            send_done(reply_endpoint, 1);
+            return;
+        }
+        pipe_write(pipe_id, reply_endpoint, &buffer[..length]);
         return;
     }
     let service_fd = match app_service_fd(app_fd) {
@@ -1456,6 +1834,7 @@ fn handle_fork_child(reply: u32, message: &rt::Message, capability: u32) {
         PROCS[child_proc].handle = capability;
         (parent_pid, parent_ppid, PROCS[child_proc].posix_pid)
     };
+    let _ = clone_client_from_parent(child_native, parent_native);
     send_fork_result(reply, child_pid, parent_pid, parent_ppid);
 }
 
@@ -1831,6 +2210,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
     }
     match message.tag {
         rt::MSG_POSIX_OPEN => handle_open(reply, message),
+        rt::MSG_POSIX_PIPE => handle_pipe(reply),
         rt::MSG_POSIX_READ => handle_read(reply, message),
         rt::MSG_POSIX_WRITE => handle_write(reply, message),
         rt::MSG_POSIX_CLOSE => {

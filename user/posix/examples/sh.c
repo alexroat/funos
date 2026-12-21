@@ -160,6 +160,127 @@ static long spawn_redirected(const char *image, char *stream, size_t length,
     return WEXITSTATUS(status);
 }
 
+static int build_utility_stream(char *segment, char *stream, size_t *length) {
+    while (*segment == ' ') {
+        segment++;
+    }
+    if (*segment == 0) {
+        return 0;
+    }
+    char *arguments = segment;
+    while (*arguments != 0 && *arguments != ' ') {
+        arguments++;
+    }
+    if (*arguments == ' ') {
+        *arguments = 0;
+        arguments++;
+        while (*arguments == ' ') {
+            arguments++;
+        }
+    }
+    *length = 0;
+    if (!append_argument(stream, length, 256, "u", 1) ||
+        !append_argument(stream, length, 256, segment, strlen(segment)) ||
+        !append_tokens(stream, length, 256, arguments)) {
+        return 0;
+    }
+    return 1;
+}
+
+static pid_t spawn_pipeline_child(char *stream, size_t length, int input_fd,
+                                  int output_fd, int close_fd) {
+    char *argv[8];
+    pid_t child = fork();
+    if (child == 0) {
+        if (stream_to_argv(stream, length, argv, 8) < 0) {
+            _exit(12);
+        }
+        if (input_fd >= 0 && dup2(input_fd, STDIN_FILENO) < 0) {
+            _exit(13);
+        }
+        if (output_fd >= 0 && dup2(output_fd, STDOUT_FILENO) < 0) {
+            _exit(14);
+        }
+        if (close_fd >= 0) {
+            close(close_fd);
+        }
+        execv("u", argv);
+        _exit(15);
+    }
+    return child;
+}
+
+static int run_pipeline(char *line) {
+    char *bar = line;
+    while (*bar != 0 && *bar != '|') {
+        bar++;
+    }
+    if (*bar == 0) {
+        return -1;
+    }
+    char *right = bar + 1;
+    *bar = 0;
+    char *second = right;
+    while (*second != 0 && *second != '|') {
+        second++;
+    }
+    if (*second == '|') {
+        command_error("pipeline");
+        return -1;
+    }
+    char *left_end = bar;
+    while (left_end > line && (left_end[-1] == ' ' || left_end[-1] == '\t')) {
+        left_end--;
+    }
+    *left_end = 0;
+    while (*right == ' ') {
+        right++;
+    }
+    char *right_end = right + strlen(right);
+    while (right_end > right && (right_end[-1] == ' ' || right_end[-1] == '\t')) {
+        right_end--;
+    }
+    *right_end = 0;
+    if (*line == 0 || *right == 0) {
+        command_error("pipeline");
+        return -1;
+    }
+    char left_stream[256];
+    char right_stream[256];
+    size_t left_length = 0;
+    size_t right_length = 0;
+    if (!build_utility_stream(line, left_stream, &left_length) ||
+        !build_utility_stream(right, right_stream, &right_length)) {
+        command_error("pipeline");
+        return -1;
+    }
+    int fds[2];
+    if (pipe(fds) != 0) {
+        command_error("pipeline");
+        return -1;
+    }
+    pid_t left_child = spawn_pipeline_child(left_stream, left_length, -1,
+                                            fds[1], fds[0]);
+    pid_t right_child = spawn_pipeline_child(right_stream, right_length,
+                                             fds[0], -1, fds[1]);
+    close(fds[0]);
+    close(fds[1]);
+    if (left_child < 0 || right_child < 0) {
+        command_error("pipeline");
+        return -1;
+    }
+    int left_status = 0;
+    int right_status = 0;
+    pid_t waited_left = waitpid(left_child, &left_status, 0);
+    pid_t waited_right = waitpid(right_child, &right_status, 0);
+    if (waited_left != left_child || waited_right != right_child ||
+        !WIFEXITED(left_status) || !WIFEXITED(right_status)) {
+        command_error("pipeline");
+        return -1;
+    }
+    return 0;
+}
+
 static void run_external(const char *command, char *arguments,
                          const char *redirect) {
     char argv_stream[256];
@@ -483,6 +604,44 @@ static int run_builtin(const char *name, const char *arguments,
         command_error("redirtest");
         return 1;
     }
+    if (strcmp(name, "pipetest") == 0) {
+        int fds[2];
+        if (pipe(fds) != 0) {
+            command_error("pipetest");
+            return 1;
+        }
+        pid_t child = fork();
+        if (child == 0) {
+            close(fds[0]);
+            const char message[] = "capax-pipe";
+            if (write(fds[1], message, 10) != 10) {
+                _exit(3);
+            }
+            close(fds[1]);
+            _exit(0);
+        }
+        if (child < 0) {
+            close(fds[0]);
+            close(fds[1]);
+            command_error("pipetest");
+            return 1;
+        }
+        char buffer[32];
+        ssize_t length = read(fds[0], buffer, sizeof(buffer) - 1);
+        int first_ok = length == 10 && strncmp(buffer, "capax-pipe", 10) == 0;
+        close(fds[1]);
+        ssize_t eof = read(fds[0], buffer, sizeof(buffer));
+        close(fds[0]);
+        int status = 0;
+        pid_t waited = waitpid(child, &status, 0);
+        if (first_ok && eof == 0 && waited == child && WIFEXITED(status) &&
+            WEXITSTATUS(status) == 0) {
+            print_text("capax-pipe: ok\n");
+            return 0;
+        }
+        command_error("pipetest");
+        return 1;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -495,7 +654,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>; pipeline: <utility> | <utility>\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {
@@ -508,6 +667,14 @@ int main(void) {
             length--;
         }
         line[length] = 0;
+        char *pipeline = line;
+        while (*pipeline != 0 && *pipeline != '|') {
+            pipeline++;
+        }
+        if (*pipeline == '|') {
+            run_pipeline(line);
+            continue;
+        }
         char *command = line;
         char *redirect = 0;
         char *redirection = line;

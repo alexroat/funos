@@ -63,7 +63,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   name, verifies it through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a
   58-byte directory; native terminal smoke uses a 57-byte name and
   host-verifies it after reboot. Host `tools/fat32.py` parses LFN entries.
-- H618 reduced initrd is 403,480 bytes (below the 512 KiB limit at this
+- H618 reduced initrd is 411,672 bytes (below the 512 KiB limit at this
   checkpoint).
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
@@ -94,6 +94,34 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 - **Performance baseline is not yet measured.** The next sub-increment is the
   HVF/KVM baseline harness and hop/copy counters; no performance number is
   claimed from QEMU TCG.
+
+
+## I6: POSIX pipes and two-stage shell pipelines (2026-12-21)
+
+- User-space pipe objects in the process server: 8 pipes, 512-byte ring,
+  reader/writer refcounts, one pending read and one pending write, blocking
+  behavior completed by other clients, EOF on last writer close, error on
+  pending write when the last reader closes (ADR-0108).
+- Pipe app fds are inherited across fork and exec. The process server now
+  clones a forked child's Client (fds/cwd/stdio, with file/pipe refcounts) at
+  the fork-handle step, so inheritance no longer depends on the child making
+  a POSIX request before the parent closes descriptors.
+- C `pipe()`; existing `read`/`write`/`close`/`dup2` handle pipe fds. `dup2`
+  allows shell redirection onto pipes.
+- Shell `cmd1 | cmd2` for two external utility commands uses POSIX fork/exec,
+  `pipe`, `dup2`, closes parent copies and waits. `cat` with no path reads
+  stdin; test `echo pipe-test | cat` outputs `pipe-test`.
+- Tests: `pipetest` (blocking read, child write, EOF, wait) and the shell
+  pipeline test in `posix-shell-smoke`.
+- CI: **207.98 s, 158 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  566,416 bytes, H618 base 411,672 bytes (under 512 KiB), native image
+  296,376 bytes.
+- Limits: one pending read/write per pipe (no queueing beyond that), no
+  SIGPIPE, no select/poll/non-blocking, no FIFOs/named pipes or fd passing;
+  pipeline parser supports exactly two external utility commands; no shell
+  builtins/`run` images, chains (`a | b | c`) or combined `|` + `>` yet.
+  Fork preclone is bounded by the 16-client table. Pipes are not filesystem
+  objects and have no free-space quota beyond the fixed table.
 
 
 ## I5: per-process stdio descriptor mapping and redirection (2026-12-21)
@@ -1663,7 +1691,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 203.36 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation, stage-1 per-process stdio/redirection, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + stdio/redirection tests), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 207.98 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation, stage-1 per-process stdio/redirection, user-space pipes/shell pipelines, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + stdio/redirection + pipe/pipeline tests), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1961,3 +1989,4 @@ boundary
 - 2026-12-21: I3 generic upcall mechanism (ADR-0105): pending bits, armed user vector, saved frame, UPCALL_RETURN, arm64 scheduler delivery, C shell upcalltest; CI 327.28 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 517,120 bytes, H618 base 391,048 bytes.
 - 2026-12-21: I4 POSIX signal foundation (ADR-0106): self process handle, server dispositions/masks/default, C signal/sigaction/sigprocmask/kill/raise, upcall dispatcher; signaltest + killtest; CI 307.07 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 553,984 bytes, H618 base 403,336 bytes, native 296,376 bytes.
 - 2026-12-21: I5 per-process stdio stage 1 (ADR-0107): server 0/1/2 mapping, dup2, fork/exec inheritance, shell stdout file redirection; redirtest + echo/cat redirection; CI 203.36 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 558,224 bytes, H618 base 403,480 bytes, native 296,376 bytes.
+- 2026-12-21: I6 pipes/pipelines (ADR-0108): process-server pipes, blocking read/write, EOF, fork-preclone fd inheritance, C pipe, shell two-stage pipeline, cat stdin; CI 207.98 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 566,416 bytes, H618 base 411,672 bytes, native 296,376 bytes.

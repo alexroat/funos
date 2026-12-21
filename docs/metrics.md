@@ -1247,3 +1247,17 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: no pipes, general dup2/dup, stdin/stderr redirection, shell
   pipelines/job control, quote/escape parsing, or refcounted stdio target
   against close; console default remains direct.
+
+## I6: POSIX pipes and two-stage shell pipelines (2026-12-21)
+
+- Process-server pipe table (8 pipes, 512-byte rings, pending read/write),
+  per-fd pipe kind, fork/exec inheritance, server-side fork client preclone.
+- C `pipe()`, blocking read/write completed by other clients, EOF, shell
+  `cmd1 | cmd2` for two external utilities, `cat` stdin.
+- Tests: `pipetest`, `echo pipe-test | cat`.
+- CI: exit 0 in **207.98 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 566,416 bytes; H618 base 411,672 bytes (under
+  512 KiB); native image 296,376 bytes.
+- Limits: one pending read/write per pipe, no SIGPIPE/select/poll/non-blocking,
+  no FIFOs/fd passing, pipelines limited to two external utilities and no
+  combined redirection; fork preclone bounded by 16 clients.

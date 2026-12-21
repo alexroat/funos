@@ -92,20 +92,23 @@ static int utility_ls(int argc, char **argv) {
 }
 
 static int utility_cat(int argc, char **argv) {
+    int fd;
     if (argc < 3) {
-        print_text("capax-u: cat needs a path\n");
-        return 1;
-    }
-    int fd = open(argv[2], O_RDONLY);
-    if (fd < 0) {
-        print_text("capax-u: cat failed\n");
-        return 1;
+        fd = STDIN_FILENO;
+    } else {
+        fd = open(argv[2], O_RDONLY);
+        if (fd < 0) {
+            print_text("capax-u: cat failed\n");
+            return 1;
+        }
     }
     char buffer[64];
     for (;;) {
         ssize_t length = read(fd, buffer, sizeof(buffer));
         if (length < 0) {
-            close(fd);
+            if (fd != STDIN_FILENO) {
+                close(fd);
+            }
             print_text("capax-u: cat failed\n");
             return 1;
         }
@@ -114,7 +117,9 @@ static int utility_cat(int argc, char **argv) {
         }
         write(1, buffer, (size_t)length);
     }
-    close(fd);
+    if (fd != STDIN_FILENO) {
+        close(fd);
+    }
     return 0;
 }
 

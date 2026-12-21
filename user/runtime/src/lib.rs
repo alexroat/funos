@@ -178,6 +178,8 @@ pub const MSG_POSIX_SIGMASK_RESULT: u32 = 108;
 pub const MSG_POSIX_SIGNAL_ACTION: u32 = 109;
 pub const MSG_POSIX_SIGNAL_ACTION_RESULT: u32 = 110;
 pub const MSG_POSIX_DUP2: u32 = 111;
+pub const MSG_POSIX_PIPE: u32 = 112;
+pub const MSG_POSIX_PIPE_RESULT: u32 = 113;
 
 pub type SysResult<T> = Result<T, i64>;
 

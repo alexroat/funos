@@ -82,7 +82,7 @@ or the native `posix` command (ADR-0092). The project is now Capax; CAPAXFS is
 retired and the filesystem service uses standard FAT32 and ext4 with LFN names and POSIX
 paths up to 255 bytes via chunked IPC (ADR-0094/0096/0098); POSIX CWD/getcwd
  are also 255 bytes via chunked data; ext4 currently has no journal support. Standalone utilities beyond that,
-pipes/scripts, full per-process stdio and credential ownership, an
+scripts/job control, full per-process stdio and credential ownership, an
 advanced signal semantics (async SIGCHLD/SIGPIPE, stop/continue, siginfo, exec-time handler reset), process groups/credentials, stat/fstat, permissions, the wider libc
 and the declared conformance subset remain to be built. The working status matrix is
 [docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
@@ -101,6 +101,9 @@ what a set of simple POSIX applications needs:
 - basic signals (`kill`/`raise`, handlers, masks, default terminate/ignore)
   are present on arm64 via the generic upcall mechanism; async SIGCHLD/SIGPIPE
   delivery, stop/continue, siginfo and full signal semantics are still open;
+- pipes are present in the process server (`pipe()`, blocking read/write, EOF);
+  two-stage shell pipelines exist; select/poll, non-blocking and SIGPIPE are
+  still open;
 - memory: `brk`/`mmap`/`munmap`;
 - time: `clock_gettime`/`nanosleep` are present (monotonic, 10 ms ticks); POSIX timer objects remain planned, while basic POSIX signals now exist;
 - C library: startup, strings, allocation, stdio over the file-descriptor

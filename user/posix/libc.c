@@ -71,6 +71,8 @@ struct message {
 #define MSG_POSIX_SIGNAL_ACTION 109
 #define MSG_POSIX_SIGNAL_ACTION_RESULT 110
 #define MSG_POSIX_DUP2 111
+#define MSG_POSIX_PIPE 112
+#define MSG_POSIX_PIPE_RESULT 113
 #define AF_INET 2
 #define CAP_ARGV 0x8005u
 #define CAP_OUTPUT 0x8001u
@@ -1678,6 +1680,33 @@ int sigismember(const sigset_t *set, int signum) {
         return -1;
     }
     return ((*set & ((sigset_t)1 << (unsigned int)(signum - 1))) != 0) ? 1 : 0;
+}
+
+int pipe(int pipefd[2]) {
+    if (pipefd == 0) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_PIPE;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_PIPE_RESULT || reply.words[0] != 0) {
+        return -1;
+    }
+    pipefd[0] = (int)reply.words[1];
+    pipefd[1] = (int)reply.words[2];
+    return 0;
 }
 
 int dup2(int oldfd, int newfd) {
