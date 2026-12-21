@@ -5,10 +5,11 @@ Examples:
   tools/qemu.py --target x86_64 --kernel out/x86_64/capax-kernel --smoke
   tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel --interactive
 
-The runner uses TCG so results are host-independent (including on the Apple
-Silicon development host where only arm64 guests could use HVF). Serial output
-is the M1 console; the user-space desktop/terminal draws into the QEMU window
-for interactive visual runs. Smoke runs stay headless (`-display none`).
+The default accelerator is TCG so correctness results are host independent.
+Use `--accel hvf` (arm64 Mac) or `--accel kvm` (Linux) for performance
+measurements; TCG is correctness-only. Serial output is the M1 console; the
+user-space desktop/terminal draws into the QEMU window for interactive visual
+runs. Smoke runs stay headless (`-display none`).
 """
 
 import argparse
@@ -67,8 +68,6 @@ TARGETS = {
 }
 
 COMMON_ARGS = [
-    "-accel",
-    "tcg",
     "-monitor",
     "none",
     "-serial",
@@ -188,7 +187,8 @@ def qemu_command(
             extra += ["-initrd", initrd]
         else:
             raise ValueError("initrd boot modules are unsupported for {}".format(target))
-    return [info["qemu"]] + info["machine"] + COMMON_ARGS + extra + ["-kernel", kernel]
+    accel = os.environ.get("CAPAX_QEMU_ACCEL", "tcg")
+    return [info["qemu"]] + info["machine"] + ["-accel", accel] + COMMON_ARGS + extra + ["-kernel", kernel]
 
 
 def smoke_requirements(target):
@@ -726,6 +726,12 @@ def main():
         action="store_true",
         help="attach QEMU's serial console to the current terminal",
     )
+    parser.add_argument(
+        "--accel",
+        choices=("tcg", "hvf", "kvm"),
+        default=None,
+        help="QEMU accelerator (default tcg; hvf/kvm are required for performance measurements)",
+    )
     parser.add_argument("--timeout", type=float, default=10.0)
     parser.add_argument(
         "--initrd",
@@ -806,6 +812,8 @@ def main():
         help="write boot-time/image-size JSON (smoke modes only)",
     )
     args = parser.parse_args()
+    if args.accel:
+        os.environ["CAPAX_QEMU_ACCEL"] = args.accel
 
     modes = int(args.smoke) + int(args.smoke_panic) + int(args.interactive)
     if modes != 1:

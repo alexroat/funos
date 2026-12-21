@@ -35,6 +35,10 @@ pub const SYSCALL_CLOCK: u32 = 0x2e;
 /// Block until an absolute monotonic 100 Hz tick, then return via retry.
 /// This is a sleep mechanism; POSIX timer policy lives in user space.
 pub const SYSCALL_SLEEP_UNTIL: u32 = 0x2f;
+/// Monotonic high-resolution counter (model/architecture defined).
+pub const SYSCALL_COUNTER: u32 = 0x30;
+/// Frequency of SYSCALL_COUNTER in ticks per second, or 0 if unavailable.
+pub const SYSCALL_COUNTER_FREQ: u32 = 0x31;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -84,6 +88,8 @@ mod tests {
             SYSCALL_GETPPID,
             SYSCALL_CLOCK,
             SYSCALL_SLEEP_UNTIL,
+            SYSCALL_COUNTER,
+            SYSCALL_COUNTER_FREQ,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

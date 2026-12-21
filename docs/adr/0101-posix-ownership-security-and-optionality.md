@@ -140,4 +140,4 @@ Rules:
   native service images; the POSIX initrd is not a build dependency.
 - CI with `native-smoke`: 189.54 s, 157 smoke OK, 0 warnings, 105 host tests.
 - Ownership/performance baseline for PID/fd/cwd/stdio and hot paths remains the
-  next measured increment.
+  next measured increment; the counter/harness is in ADR-0103.

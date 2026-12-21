@@ -1,0 +1,4 @@
+[
+  {"expect": "capax-shell: ready", "send": "run perftest\r"},
+  {"expect": "capax-perf: done", "send": "exit\r"}
+]

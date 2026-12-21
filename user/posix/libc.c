@@ -897,6 +897,14 @@ long capax_getppid(void) {
     return syscall3(0x2d, 0, 0, 0);
 }
 
+unsigned long capax_counter(void) {
+    return (unsigned long)syscall3(0x30, 0, 0, 0);
+}
+
+unsigned long capax_counter_freq(void) {
+    return (unsigned long)syscall3(0x31, 0, 0, 0);
+}
+
 long capax_shared_create(long pages) {
     return syscall3(0x19, (unsigned long)pages, 0, 0);
 }

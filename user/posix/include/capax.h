@@ -19,6 +19,8 @@ long capax_fork(void);
 long capax_process_pid(long handle);
 long capax_getpid(void);
 long capax_getppid(void);
+unsigned long capax_counter(void);
+unsigned long capax_counter_freq(void);
 long capax_shared_create(long pages);
 long capax_shared_map(long handle);
 

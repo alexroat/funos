@@ -97,6 +97,29 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   with measured baselines.
 
 
+## I1b: high-resolution counter and performance harness (2026-12-21)
+
+- Added `SYSCALL_COUNTER`/`SYSCALL_COUNTER_FREQ` (arm64 `CNTVCT_EL0`/`CNTFRQ_EL0`,
+  x86 TSC, arm32 100 Hz fallback) and C `capax_counter`/`capax_counter_freq`.
+  This is a generic measurement mechanism, documented in ADR-0103.
+- Added `tools/qemu.py --accel tcg|hvf|kvm`; `perftest` (full samples) and
+  `perfquick` (correctness subset) measure getpid/getppid/clock_gettime, file
+  calls, socket creation, fork and waitpid with p50/p99 and timer-overhead
+  subtraction.
+- `perf-harness-smoke` runs `perfquick` under TCG as a correctness check only;
+  no TCG latency is recorded as a performance claim in this status file.
+- QEMU 9.2.1 + HVF on the Apple M1 host does not boot the ELF kernel (no serial
+  output; a raw HVF probe prints `HVF`). A raw kernel/trampoline attempt also
+  did not boot. KVM and H618 are unavailable here, so the numeric baseline
+  remains blocked; this is a tooling/platform issue, not a claim of kernel
+  performance.
+- Source-level hop/copy inventory is recorded in ADR-0103: getpid/clock 0 user
+  IPC + 1 syscall; file/socket paths 2 IPC hops today; C payloads inline 40/52;
+  fork/wait use native kernel paths plus libc child bookkeeping.
+- CI with perf harness: **337.64 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 513,016 bytes; native 296,376; H618 base 386,944.
+
+
 ## M4c.2 smoltcp network stack and POSIX sockets (2026-12-20)
 
 - The net service runs `smoltcp 0.11.0` with DHCP/TCP/UDP over virtio-net,
@@ -1522,7 +1545,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 189.54 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers and a native-only image (157 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 337.64 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1815,3 +1838,4 @@ boundary
 - 2026-12-20: smoltcp network stack and POSIX TCP sockets (ADR-0099): DHCP, net request/reply + shared-page attach, SYSCALL_CLOCK, C socket/connect/send/recv; posix-net-smoke reaches a host server through QEMU user-mode networking; CI 195.47 s, 155 smokes, 0 warnings, 105 host tests; H618 base 386,944 bytes.
 - 2026-12-20: POSIX monotonic timers and kernel sleep-until (ADR-0100): `SYSCALL_SLEEP_UNTIL`, 32-entry sleep queue, 100 Hz wake, C `clock_gettime`/`nanosleep`/`sleep`/`usleep`, `posix-timer-smoke`; CI 319.02 s, 156 smokes, 0 warnings, 105 host tests; full QEMU initrd 471,144 bytes; H618 base 386,944 bytes.
 - 2026-12-21: I1 ownership foundation and native-only image (ADR-0101/0102): ownership/security model, generic-mechanism envelope, native initrd 296,376 bytes/15 entries vs POSIX 471,144/24, `native-smoke`, build split from POSIX initrd; CI 189.54 s, 157 smokes, 0 warnings, 105 host tests; performance baseline remains next.
+- 2026-12-21: I1b high-resolution counter + performance harness (ADR-0103): SYSCALL_COUNTER/FREQ, qemu --accel, perftest/perfquick, perf-harness-smoke in CI; HVF boot blocked; CI 337.64 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 513,016 bytes, H618 base 386,944 bytes. Performance baseline pending HVF/KVM/H618.

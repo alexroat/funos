@@ -108,6 +108,8 @@ POSIX_UTIL_ELF := out/arm64/u.elf
 POSIX_SERVICE_IMAGE_ARM64 := out/arm64/posix.elf
 POSIX_NET_ELF := out/arm64/nettest.elf
 POSIX_TIMER_ELF := out/arm64/timertest.elf
+POSIX_PERF_ELF := out/arm64/perftest.elf
+POSIX_PERF_QUICK_ELF := out/arm64/perfquick.elf
 
 INIT_IMAGE_X86_64 := out/x86_64/init.elf
 CHILD_IMAGE_X86_64 := out/x86_64/child.elf
@@ -138,7 +140,7 @@ RUST_LD := $(RUSTC_SYSROOT)/lib/rustlib/$(HOST_TRIPLE)/bin/rust-lld
 CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
-.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64
+.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64
 .PHONY: m4b-fs-ext4-smoke m4b-fs-ext4-smoke-arm64 posix-file-ext4-smoke posix-file-ext4-smoke-arm64 posix-dir-ext4-smoke posix-dir-ext4-smoke-arm64
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
@@ -1284,6 +1286,14 @@ $(POSIX_TIMER_ELF): tools/capax-cc user/posix/libc.c user/posix/include/time.h u
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/timertest.c
 
+$(POSIX_PERF_ELF): tools/capax-cc user/posix/libc.c user/posix/include/capax.h user/posix/include/fcntl.h user/posix/include/sys/socket.h user/posix/include/sys/wait.h user/posix/include/time.h user/posix/include/unistd.h user/posix/examples/perftest.c targets/arm64-user-c.ld
+	@mkdir -p out/arm64
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/perftest.c
+
+$(POSIX_PERF_QUICK_ELF): tools/capax-cc user/posix/libc.c user/posix/include/capax.h user/posix/include/fcntl.h user/posix/include/sys/socket.h user/posix/include/sys/wait.h user/posix/include/time.h user/posix/include/unistd.h user/posix/examples/perftest.c user/posix/examples/perftest_quick.c targets/arm64-user-c.ld
+	@mkdir -p out/arm64
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/perftest_quick.c
+
 $(POSIX_SERVICE_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/posix-service/Cargo.toml user/posix-service/src/main.rs
@@ -1300,7 +1310,7 @@ $(POSIX_HELLO_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/hello.c
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_NET_ELF) $(POSIX_TIMER_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_NET_ELF) $(POSIX_TIMER_ELF) $(POSIX_PERF_ELF) $(POSIX_PERF_QUICK_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
@@ -1312,7 +1322,7 @@ $(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_
 	        input=$(ROOT)/out/arm64/input.elf terminal=$(ROOT)/out/arm64/terminal.elf \
 	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf \
 	        stdintest=$(ROOT)/out/arm64/stdintest.elf dirtest=$(ROOT)/out/arm64/dirtest.elf \
-	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf nettest=$(ROOT)/out/arm64/nettest.elf timertest=$(ROOT)/out/arm64/timertest.elf posix=$(ROOT)/out/arm64/posix.elf
+	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf nettest=$(ROOT)/out/arm64/nettest.elf timertest=$(ROOT)/out/arm64/timertest.elf perftest=$(ROOT)/out/arm64/perftest.elf perfquick=$(ROOT)/out/arm64/perfquick.elf posix=$(ROOT)/out/arm64/posix.elf
 
 $(INITRD_NATIVE_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) \
                            $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) \
@@ -1586,6 +1596,32 @@ posix-hello-smoke-arm64: init-smoke-build-arm64 $(POSIX_HELLO_ELF)
 	        --expect "capax-console: ready" --expect "capax-shell: ready" \
 	        --expect "capax-hello: hello from C" --expect "exit 0"
 
+PERF_ACCEL ?= hvf
+
+perf-harness-smoke: perf-harness-smoke-arm64
+
+perf-harness-smoke-arm64: init-smoke-build-arm64 $(POSIX_PERF_QUICK_ELF)
+	@rm -f out/arm64/posix-perf.img
+	@$(FAT32) format --output $(ROOT)/out/arm64/posix-perf.img --size-mb $(FAT32_SIZE_MB)
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-perf.img --net \
+	        --accel tcg --timeout 90 --script tools/perf-harness-smoke.json \
+	        --expect "capax-net: dhcp " --expect "capax-fs: mounted" \
+	        --expect "capax-posix: ready" --expect "capax-shell: ready" \
+	        --expect "capax-perf: getpid" --expect "capax-perf: done"
+
+perf-baseline: perf-baseline-arm64
+
+perf-baseline-arm64: init-smoke-build-arm64 $(POSIX_PERF_ELF)
+	@rm -f out/arm64/posix-perf.img
+	@$(FAT32) format --output $(ROOT)/out/arm64/posix-perf.img --size-mb $(FAT32_SIZE_MB)
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-perf.img --net \
+	        --accel $(PERF_ACCEL) --timeout 120 --script tools/perf-baseline.json \
+	        --expect "capax-net: dhcp " --expect "capax-fs: mounted" \
+	        --expect "capax-posix: ready" --expect "capax-shell: ready" \
+	        --expect "capax-perf: getpid" --expect "capax-perf: done"
+
 posix-timer-smoke: posix-timer-smoke-arm64
 
 posix-timer-smoke-arm64: init-smoke-build-arm64 $(POSIX_TIMER_ELF)
@@ -1852,7 +1888,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.80.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-file-ext4-smoke posix-net-smoke posix-timer-smoke native-smoke posix-stdin-smoke posix-dir-smoke posix-dir-ext4-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4b-fs-ext4-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-file-ext4-smoke posix-net-smoke posix-timer-smoke native-smoke perf-harness-smoke posix-stdin-smoke posix-dir-smoke posix-dir-ext4-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4b-fs-ext4-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
 
 clean:
 	rm -rf target out

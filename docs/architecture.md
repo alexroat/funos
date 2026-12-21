@@ -671,3 +671,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0100: kernel sleep-until timer mechanism and POSIX monotonic timers.
 - ADR-0101: POSIX ownership, credentials, security and optional native image.
 - ADR-0102: generic kernel mechanisms for POSIX-backed userland (design envelope).
+- ADR-0103: generic high-resolution counter and performance harness.

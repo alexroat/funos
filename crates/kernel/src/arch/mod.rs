@@ -334,3 +334,71 @@ pub fn load_user_image(_bytes: &[u8]) -> Option<(usize, u64)> {
 pub(crate) fn map_user_shared_pages_current(_frames: &[u64], _writable: bool) -> bool {
     false
 }
+
+/// Monotonic high-resolution counter for measurement. This is a generic
+/// mechanism; POSIX timer policy stays in user space.
+#[allow(dead_code)]
+#[cfg(target_arch = "aarch64")]
+pub fn counter() -> u64 {
+    let value: u64;
+    // SAFETY: CNTVCT_EL0 is an EL1-readable virtual timer counter.
+    unsafe {
+        core::arch::asm!(
+            "mrs {0}, cntvct_el0",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+    value
+}
+
+#[allow(dead_code)]
+#[cfg(target_arch = "aarch64")]
+pub fn counter_freq() -> u64 {
+    let value: u64;
+    // SAFETY: CNTFRQ_EL0 is an EL1-readable timer frequency register.
+    unsafe {
+        core::arch::asm!(
+            "mrs {0}, cntfrq_el0",
+            out(reg) value,
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+    value
+}
+
+#[allow(dead_code)]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub fn counter() -> u64 {
+    let low: u32;
+    let high: u32;
+    // SAFETY: RDTSC is available on every x86 target supported here.
+    unsafe {
+        core::arch::asm!(
+            "rdtsc",
+            out("eax") low,
+            out("edx") high,
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+    ((high as u64) << 32) | low as u64
+}
+
+#[allow(dead_code)]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub fn counter_freq() -> u64 {
+    // TSC frequency is not calibrated by the kernel yet.
+    0
+}
+
+#[allow(dead_code)]
+#[cfg(target_arch = "arm")]
+pub fn counter() -> u64 {
+    crate::percpu::monotonic_ticks() as u64
+}
+
+#[allow(dead_code)]
+#[cfg(target_arch = "arm")]
+pub fn counter_freq() -> u64 {
+    100
+}

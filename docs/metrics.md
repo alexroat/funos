@@ -1169,3 +1169,19 @@ Observed markers (QEMU/TCG, one vCPU):
   **0 warnings**, **105 host tests**.
 - Performance baseline: **pending** (I1b). No TCG performance claim; the next
   step is HVF/KVM measurement of syscalls, IPC hops and copies.
+
+## I1b: high-resolution counter and harness (2026-12-21)
+
+- Counter: arm64 `CNTVCT_EL0`/`CNTFRQ_EL0`; QEMU reports 62.5 MHz; x86 TSC
+  with unknown frequency; arm32 fallback 100 Hz.
+- `perfquick` TCG correctness: all measured paths complete; output includes
+  getpid/getppid/clock_gettime/open/read/write/close/socket/fork/waitpid.
+- No TCG latency values are recorded as performance claims.
+- HVF on QEMU 9.2.1 (Apple M1): current ELF kernel produces no serial output;
+  raw probe prints `HVF`; raw kernel/trampoline did not boot. Numeric baseline
+  pending HVF load-layout fix, KVM, or H618.
+- Hop inventory: file/socket paths 2 user IPC hops; getpid/clock 0; payload
+  inline 40/52 bytes; fork/wait native kernel paths plus libc child table.
+- CI with perf harness: exit 0 in **337.64 s**, **158 smoke OK**, **0 warnings**,
+  **105 host tests**. Full QEMU initrd 513,016 bytes; native 296,376; H618
+  base 386,944. No TCG latency is a performance claim.
