@@ -28,9 +28,11 @@ server.
   interface in the declared profile. The profile will prefer a smaller,
   fully implemented and tested surface over a broad, unverified one.
 - POSIX is an optional user-space layer over native capax services. The kernel
-  never implements POSIX paths, file descriptors, PIDs, UIDs, signals, sockets,
-  or errno. Binary Linux compatibility and the Linux syscall ABI are parked
-  (ADR-0007).
+  never implements POSIX paths, file descriptors, PIDs, UIDs, signal
+  dispositions, sockets, or errno. A POSIX-agnostic capability-controlled
+  thread upcall mechanism is allowed, while POSIX signal policy stays in the
+  personality (ADR-0102). Binary Linux compatibility and the Linux syscall ABI
+  are parked (ADR-0007).
 
 ## Required functional areas (planning checklist)
 
