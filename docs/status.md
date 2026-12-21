@@ -63,7 +63,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   name, verifies it through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a
   58-byte directory; native terminal smoke uses a 57-byte name and
   host-verifies it after reboot. Host `tools/fat32.py` parses LFN entries.
-- H618 reduced initrd is 391,048 bytes (below the 512 KiB limit at this
+- H618 reduced initrd is 403,336 bytes (below the 512 KiB limit at this
   checkpoint).
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
@@ -94,6 +94,44 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 - **Performance baseline is not yet measured.** The next sub-increment is the
   HVF/KVM baseline harness and hop/copy counters; no performance number is
   claimed from QEMU TCG.
+
+
+## I4: self process capability and POSIX signals foundation (2026-12-21)
+
+- Generic kernel mechanism: `SYSCALL_PROCESS_SELF` returns a capability to the
+  calling process's own process object (`SIGNAL|DUPLICATE|TRANSFER`); parent
+  attach now installs a second capability for an existing process object
+  instead of rejecting it (ADR-0106). A POSIX process transfers this self
+  handle to the process server at registration, so the server can signal every
+  registered POSIX process by POSIX PID.
+- Process server owns per-process POSIX signal dispositions (32 signals), mask
+  and default action (terminate/ignore; SIGCHLD default ignore; SIGKILL/SIGSTOP
+  always unblocked). `MSG_POSIX_KILL`, `MSG_POSIX_SIGACTION`,
+  `MSG_POSIX_SIGPROCMASK`, `MSG_POSIX_SIGNAL_ACTION` and
+  `MSG_POSIX_REGISTER_PROCESS` are implemented.
+- C libc: `signal.h` with 31/32 signals, `signal`, `sigaction` (handler-only),
+  `sigprocmask`, `sigemptyset`/`sigaddset`/..., `kill`, `raise`; a dispatcher
+  uses a temporary reply endpoint to query the authoritative action from the
+  process server, invokes the handler, and returns through `UPCALL_RETURN`.
+- Default terminate is executed by the target libc (`_exit(128+sig)`); ignore
+  and stop/continue handling are minimal as documented.
+- Tests: `signaltest` blocks SIGUSR1, raises it, verifies it is not delivered,
+  unblocks it, observes the handler and continues; `killtest` installs a
+  handler in the parent, forks, kills the child (which inherits the handler via
+  the process-server record), and verifies wait status. Both run in
+  `posix-shell-smoke`.
+- CI: **307.07 s, 158 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  553,984 bytes, H618 base 403,336 bytes (under 512 KiB), native image
+  296,376 bytes.
+- Limits: no asynchronous SIGCHLD/SIGPIPE, no SIGSTOP/SIGCONT semantics, no
+  SA_SIGINFO/siginfo/alternate signal stack, handler not automatically blocked
+  while active, no SA_RESTART/EINTR policy, no reentrant POSIX calls from a
+  handler while an RPC is in flight, no credentials/process groups/signal
+  permission checks, no exec-time reset of caught dispositions, arm64 upcall
+  delivery only. Forced kernel termination is
+  not present; a process that never arms the upcall vector cannot be killed by
+  this user-space path. A forked/signalled POSIX process that faults without
+  `_exit` can leave a server-held self handle until the parent wait path.
 
 
 ## I3: generic controlled thread upcall (2026-12-21)
@@ -1599,7 +1637,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 327.28 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, process server, generic upcall mechanism, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall mechanism test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 307.07 s with Rust 1.80, FAT32/ext4, POSIX network sockets, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal tests), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -1895,3 +1933,4 @@ boundary
 - 2026-12-21: I1b high-resolution counter + performance harness (ADR-0103): SYSCALL_COUNTER/FREQ, qemu --accel, perftest/perfquick, perf-harness-smoke in CI; HVF boot blocked; CI 337.64 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 513,016 bytes, H618 base 386,944 bytes. Performance baseline pending HVF/KVM/H618.
 - 2026-12-21: I2 process server foundation (ADR-0104): transferable process handles, POSIX PID/process table, fork/getpid/getppid/waitpid via server; C shell/file/perf tests; CI 328.99 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 517,120 bytes, H618 base 391,048 bytes.
 - 2026-12-21: I3 generic upcall mechanism (ADR-0105): pending bits, armed user vector, saved frame, UPCALL_RETURN, arm64 scheduler delivery, C shell upcalltest; CI 327.28 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 517,120 bytes, H618 base 391,048 bytes.
+- 2026-12-21: I4 POSIX signal foundation (ADR-0106): self process handle, server dispositions/masks/default, C signal/sigaction/sigprocmask/kill/raise, upcall dispatcher; signaltest + killtest; CI 307.07 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 553,984 bytes, H618 base 403,336 bytes, native 296,376 bytes.

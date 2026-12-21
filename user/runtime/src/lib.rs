@@ -23,6 +23,10 @@ pub const SYSCALL_CLOCK: u64 = 0x2e;
 pub const SYSCALL_SLEEP_UNTIL: u64 = 0x2f;
 pub const SYSCALL_COUNTER: u64 = 0x30;
 pub const SYSCALL_COUNTER_FREQ: u64 = 0x31;
+pub const SYSCALL_UPCALL_ARM: u64 = 0x32;
+pub const SYSCALL_UPCALL_SIGNAL: u64 = 0x33;
+pub const SYSCALL_UPCALL_RETURN: u64 = 0x34;
+pub const SYSCALL_PROCESS_SELF: u64 = 0x35;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
@@ -165,6 +169,14 @@ pub const MSG_POSIX_PID: u32 = 99;
 pub const MSG_POSIX_FORK_CHILD: u32 = 100;
 pub const MSG_POSIX_WAIT: u32 = 101;
 pub const MSG_POSIX_WAIT_RESULT: u32 = 102;
+pub const MSG_POSIX_REGISTER_PROCESS: u32 = 103;
+pub const MSG_POSIX_KILL: u32 = 104;
+pub const MSG_POSIX_SIGACTION: u32 = 105;
+pub const MSG_POSIX_SIGACTION_RESULT: u32 = 106;
+pub const MSG_POSIX_SIGPROCMASK: u32 = 107;
+pub const MSG_POSIX_SIGMASK_RESULT: u32 = 108;
+pub const MSG_POSIX_SIGNAL_ACTION: u32 = 109;
+pub const MSG_POSIX_SIGNAL_ACTION_RESULT: u32 = 110;
 
 pub type SysResult<T> = Result<T, i64>;
 
@@ -860,6 +872,16 @@ pub fn getppid() -> SysResult<u32> {
 
 pub fn process_pid(handle: u32) -> SysResult<u32> {
     let value = unsafe { syscall3(SYSCALL_PROCESS_PID, handle as u64, 0, 0) };
+    decode(value).map(|value| value as u32)
+}
+
+pub fn upcall_signal(handle: u32, bits: u32) -> SysResult<()> {
+    let value = unsafe { syscall3(SYSCALL_UPCALL_SIGNAL, handle as u64, bits as u64, 0) };
+    decode(value).map(|_| ())
+}
+
+pub fn process_self() -> SysResult<u32> {
+    let value = unsafe { syscall3(SYSCALL_PROCESS_SELF, 0, 0, 0) };
     decode(value).map(|value| value as u32)
 }
 

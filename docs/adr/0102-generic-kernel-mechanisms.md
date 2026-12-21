@@ -85,5 +85,7 @@ one change.
 The controlled thread upcall mechanism is now implemented as a generic kernel
 mechanism on arm64 (`SYSCALL_UPCALL_ARM`, `SYSCALL_UPCALL_SIGNAL`,
 `SYSCALL_UPCALL_RETURN`; ADR-0105). It intentionally carries no POSIX signal
-numbers, dispositions, masks or `sigaction` policy; mapping those remains a
-user-space process-server/libc increment.
+numbers, dispositions, masks or `sigaction` policy. The first user-space POSIX
+mapping (self process handle, process-server dispositions/masks/default
+actions, kill/raise and handler dispatch) is implemented in ADR-0106; advanced
+POSIX signal semantics remain open.

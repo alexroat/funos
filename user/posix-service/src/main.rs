@@ -33,6 +33,7 @@ const MAX_APP_READ: usize = 52;
 const MAX_CWD: usize = 255;
 const MAX_CLIENTS: usize = 16;
 const MAX_PROCESSES: usize = 16;
+const MAX_SIGNALS: usize = 32;
 const MAX_FS_FDS: usize = 32;
 
 #[derive(Clone, Copy)]
@@ -75,6 +76,28 @@ const EMPTY_CLIENT: Client = Client {
 };
 
 #[derive(Clone, Copy)]
+struct SignalAction {
+    handler: u64,
+    flags: u32,
+    mask: u32,
+}
+
+const EMPTY_SIGNAL_ACTION: SignalAction = SignalAction {
+    handler: 0,
+    flags: 0,
+    mask: 0,
+};
+
+fn default_signal_action(signal: u32) -> u32 {
+    // 0 = ignore, 1 = terminate, 2 = stop (stop is not implemented yet).
+    match signal {
+        17 | 18 => 0,           // SIGCHLD, SIGCONT
+        19 | 20 | 21 | 22 => 2, // SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU
+        _ => 1,
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Proc {
     used: bool,
     native_pid: u32,
@@ -86,6 +109,9 @@ struct Proc {
     exit_code: u32,
     waiting: bool,
     wait_target: i32,
+    self_handle: u32,
+    mask: u32,
+    actions: [SignalAction; MAX_SIGNALS],
 }
 
 const EMPTY_PROC: Proc = Proc {
@@ -99,6 +125,9 @@ const EMPTY_PROC: Proc = Proc {
     exit_code: 0,
     waiting: false,
     wait_target: 0,
+    self_handle: 0,
+    mask: 0,
+    actions: [EMPTY_SIGNAL_ACTION; MAX_SIGNALS],
 };
 
 static mut APP_FDS: [AppFd; MAX_APP_FDS] = [AppFd {
@@ -595,6 +624,17 @@ fn proc_by_native(pid: u32) -> Option<usize> {
     None
 }
 
+fn proc_by_posix(pid: u32) -> Option<usize> {
+    let mut index = 0usize;
+    while index < MAX_PROCESSES {
+        if unsafe { PROCS[index].used && PROCS[index].posix_pid == pid } {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
 fn proc_ensure(native_pid: u32, ppid_native: u32) -> Option<usize> {
     if let Some(index) = proc_by_native(native_pid) {
         return Some(index);
@@ -607,9 +647,15 @@ fn proc_ensure(native_pid: u32, ppid_native: u32) -> Option<usize> {
         return None;
     }
     let mut ppid_posix = 0u32;
+    let mut mask = 0u32;
+    let mut actions = [EMPTY_SIGNAL_ACTION; MAX_SIGNALS];
     if ppid_native != 0 {
         if let Some(parent) = proc_by_native(ppid_native) {
-            ppid_posix = unsafe { PROCS[parent].posix_pid };
+            unsafe {
+                ppid_posix = PROCS[parent].posix_pid;
+                mask = PROCS[parent].mask;
+                actions = PROCS[parent].actions;
+            }
         }
     }
     let posix_pid = unsafe {
@@ -629,6 +675,9 @@ fn proc_ensure(native_pid: u32, ppid_native: u32) -> Option<usize> {
             exit_code: 0,
             waiting: false,
             wait_target: 0,
+            self_handle: 0,
+            mask,
+            actions,
         };
     }
     Some(index)
@@ -686,10 +735,23 @@ fn find_exited_child(parent_native: u32, target: i32) -> Option<usize> {
     None
 }
 
+fn revoke_proc_self(pid: u32) {
+    if let Some(index) = proc_by_native(pid) {
+        let handle = unsafe { PROCS[index].self_handle };
+        if handle != 0 {
+            let _ = rt::cap_revoke(handle);
+            unsafe {
+                PROCS[index].self_handle = 0;
+            }
+        }
+    }
+}
+
 fn reap_child(child_index: usize, reply: u32) -> bool {
     let child_native = unsafe { PROCS[child_index].native_pid };
     let child_pid = unsafe { PROCS[child_index].posix_pid };
     let code = unsafe { PROCS[child_index].exit_code };
+    revoke_proc_self(child_native);
     send_wait_result(reply, child_pid, code);
     unsafe {
         PROCS[child_index] = EMPTY_PROC;
@@ -722,6 +784,7 @@ fn resolve_waiters() {
                     let _ = reap_child(child_index, reply);
                 } else {
                     let child_native = unsafe { PROCS[child_index].native_pid };
+                    revoke_proc_self(child_native);
                     unsafe {
                         PROCS[child_index] = EMPTY_PROC;
                     }
@@ -1435,11 +1498,160 @@ fn handle_wait(reply: u32, message: &rt::Message) {
     }
 }
 
+fn handle_kill(reply: u32, message: &rt::Message) {
+    let target_pid = message.words[0] as i32;
+    let signal = message.words[1];
+    if target_pid <= 0 || signal == 0 || signal > MAX_SIGNALS as u32 {
+        send_done(reply, 1);
+        return;
+    }
+    let target = match proc_by_posix(target_pid as u32) {
+        Some(index) => index,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let (self_handle, child_handle, exited) = unsafe {
+        (
+            PROCS[target].self_handle,
+            PROCS[target].handle,
+            PROCS[target].exited,
+        )
+    };
+    if exited {
+        send_done(reply, 1);
+        return;
+    }
+    let handle = if self_handle != 0 {
+        self_handle
+    } else {
+        child_handle
+    };
+    if handle == 0 {
+        send_done(reply, 1);
+        return;
+    }
+    let bit = 1u32 << (signal - 1);
+    let result = rt::upcall_signal(handle, bit);
+    send_done(reply, if result.is_ok() { 0 } else { 1 });
+}
+
+fn handle_sigaction(reply: u32, message: &rt::Message, client_index: usize) {
+    let signal = message.words[0];
+    if signal == 0 || signal > MAX_SIGNALS as u32 || signal == 9 || signal == 19 {
+        send_done(reply, 1);
+        return;
+    }
+    let native_pid = unsafe { CLIENTS[client_index].pid };
+    let proc_index = match proc_by_native(native_pid) {
+        Some(index) => index,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let old = unsafe { PROCS[proc_index].actions[(signal - 1) as usize] };
+    if message.words[5] != 0 {
+        let action = SignalAction {
+            handler: ((message.words[2] as u64) << 32) | message.words[1] as u64,
+            flags: message.words[3],
+            mask: message.words[4],
+        };
+        unsafe {
+            PROCS[proc_index].actions[(signal - 1) as usize] = action;
+        }
+    }
+    let mut result = rt::Message::new(rt::MSG_POSIX_SIGACTION_RESULT);
+    result.words[0] = old.handler as u32;
+    result.words[1] = (old.handler >> 32) as u32;
+    result.words[2] = old.flags;
+    result.words[3] = old.mask;
+    result.len = 4;
+    send(reply, &result);
+}
+
+fn handle_sigprocmask(reply: u32, message: &rt::Message, client_index: usize) {
+    let how = message.words[0];
+    let set = message.words[1];
+    let has_set = message.words[2] != 0;
+    let native_pid = unsafe { CLIENTS[client_index].pid };
+    let proc_index = match proc_by_native(native_pid) {
+        Some(index) => index,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let old = unsafe { PROCS[proc_index].mask };
+    let mut new = old;
+    if has_set {
+        match how {
+            0 => new |= set,
+            1 => new &= !set,
+            2 => new = set,
+            _ => {
+                send_done(reply, 1);
+                return;
+            }
+        }
+    }
+    // SIGKILL (9) and SIGSTOP (19) are never blockable.
+    new &= !((1u32 << 8) | (1u32 << 18));
+    unsafe {
+        PROCS[proc_index].mask = new;
+    }
+    let mut result = rt::Message::new(rt::MSG_POSIX_SIGMASK_RESULT);
+    result.words[0] = old;
+    result.words[1] = new;
+    result.len = 2;
+    send(reply, &result);
+}
+
+fn handle_signal_action(reply_cap: u32, message: &rt::Message, client_index: usize) {
+    if reply_cap == 0 {
+        return;
+    }
+    let signal = message.words[0];
+    if signal == 0 || signal > MAX_SIGNALS as u32 {
+        send_done(reply_cap, 1);
+        let _ = rt::cap_revoke(reply_cap);
+        return;
+    }
+    let native_pid = unsafe { CLIENTS[client_index].pid };
+    let proc_index = match proc_by_native(native_pid) {
+        Some(index) => index,
+        None => {
+            send_done(reply_cap, 1);
+            let _ = rt::cap_revoke(reply_cap);
+            return;
+        }
+    };
+    let action = unsafe { PROCS[proc_index].actions[(signal - 1) as usize] };
+    let default_action = if action.handler == 1 {
+        0
+    } else if action.handler == 0 {
+        default_signal_action(signal)
+    } else {
+        0
+    };
+    let mut result = rt::Message::new(rt::MSG_POSIX_SIGNAL_ACTION_RESULT);
+    result.words[0] = action.handler as u32;
+    result.words[1] = (action.handler >> 32) as u32;
+    result.words[2] = action.flags;
+    result.words[3] = action.mask;
+    result.words[4] = default_action;
+    result.len = 5;
+    send(reply_cap, &result);
+    let _ = rt::cap_revoke(reply_cap);
+}
+
 fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
     let pid = message.words[12];
     let ppid = message.words[13];
     if message.tag == rt::MSG_POSIX_EXIT {
         cleanup_client(pid);
+        revoke_proc_self(pid);
         if let Some(index) = proc_by_native(pid) {
             if unsafe { PROCS[index].handle == 0 } {
                 unsafe {
@@ -1476,7 +1688,15 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
             CLIENTS[index].reply = capability;
         }
         save_client(index);
-        send_done(capability, 0);
+        let mut reply = rt::Message::new(rt::MSG_POSIX_DONE);
+        reply.words[0] = 0;
+        reply.words[1] = if let Some(proc_index) = proc_by_native(pid) {
+            unsafe { PROCS[proc_index].mask }
+        } else {
+            0
+        };
+        reply.len = 2;
+        send(capability, &reply);
         return;
     }
     let reply = unsafe {
@@ -1498,6 +1718,46 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
     }
     if message.tag == rt::MSG_POSIX_WAIT {
         handle_wait(reply, message);
+        save_client(index);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_SIGNAL_ACTION {
+        handle_signal_action(capability, message, index);
+        save_client(index);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_REGISTER_PROCESS {
+        if capability == 0 {
+            send_done(reply, 1);
+            return;
+        }
+        if let Some(proc_index) = proc_by_native(pid) {
+            let old = unsafe { PROCS[proc_index].self_handle };
+            if old != 0 && old != capability {
+                let _ = rt::cap_revoke(old);
+            }
+            unsafe {
+                PROCS[proc_index].self_handle = capability;
+            }
+            save_client(index);
+            send_done(reply, 0);
+            return;
+        }
+        send_done(reply, 1);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_KILL {
+        handle_kill(reply, message);
+        save_client(index);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_SIGACTION {
+        handle_sigaction(reply, message, index);
+        save_client(index);
+        return;
+    }
+    if message.tag == rt::MSG_POSIX_SIGPROCMASK {
+        handle_sigprocmask(reply, message, index);
         save_client(index);
         return;
     }

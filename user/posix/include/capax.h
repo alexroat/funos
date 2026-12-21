@@ -17,6 +17,7 @@ long capax_spawn_caps(const char *name, const unsigned long *caps, unsigned long
 long capax_setup_argv(const char *stream, unsigned long length);
 long capax_fork(void);
 long capax_process_pid(long handle);
+long capax_process_self(void);
 long capax_getpid(void);
 long capax_getppid(void);
 unsigned long capax_counter(void);

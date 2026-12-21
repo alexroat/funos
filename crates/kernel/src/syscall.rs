@@ -18,8 +18,8 @@ use capax_abi::{
     SYSCALL_DMA_MAP, SYSCALL_DMA_PHYS, SYSCALL_ENDPOINT_CREATE, SYSCALL_ENDPOINT_RECV,
     SYSCALL_ENDPOINT_RECV_CAP, SYSCALL_ENDPOINT_SEND, SYSCALL_ENDPOINT_SEND_CAP, SYSCALL_EXEC,
     SYSCALL_GETPID, SYSCALL_GETPPID, SYSCALL_NOTIFICATION_CREATE, SYSCALL_NOTIFICATION_SIGNAL,
-    SYSCALL_NOTIFICATION_WAIT, SYSCALL_PROCESS_PID, SYSCALL_SHARED_CREATE, SYSCALL_SHARED_MAP,
-    SYSCALL_SLEEP_UNTIL, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_UPCALL_ARM,
+    SYSCALL_NOTIFICATION_WAIT, SYSCALL_PROCESS_PID, SYSCALL_PROCESS_SELF, SYSCALL_SHARED_CREATE,
+    SYSCALL_SHARED_MAP, SYSCALL_SLEEP_UNTIL, SYSCALL_SPAWN, SYSCALL_SPAWN_CAPS, SYSCALL_UPCALL_ARM,
     SYSCALL_UPCALL_RETURN, SYSCALL_UPCALL_SIGNAL, SYSCALL_WAIT,
 };
 
@@ -404,6 +404,7 @@ pub fn dispatch_for_process(process: usize, number: u32, args: [usize; 6]) -> Op
             Some(pid) if pid <= 0x7fff_ffff => Some(pid as isize),
             _ => Some(Error::NotFound.as_wire()),
         },
+        SYSCALL_PROCESS_SELF => Some(handle_result(crate::process::self_process_handle(process))),
         SYSCALL_PROCESS_PID => {
             let handle = Handle::from_raw(args[0] as u32);
             Some(match crate::process::handle_process_id(process, handle) {
@@ -503,6 +504,7 @@ pub fn try_dispatch(number: u32, args: [usize; 6]) -> Option<isize> {
         | SYSCALL_SPAWN_CAPS
         | SYSCALL_GETPID
         | SYSCALL_PROCESS_PID
+        | SYSCALL_PROCESS_SELF
         | SYSCALL_GETPPID
         | SYSCALL_WAIT
         | SYSCALL_CONSOLE_READ

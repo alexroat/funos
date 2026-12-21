@@ -2,7 +2,7 @@
 
 - Status: Foundation implemented (arm64 delivery; C test)
 - Date: 2026-12-21
-- Related: ADR-0075, ADR-0101, ADR-0102, ADR-0104
+- Related: ADR-0075, ADR-0101, ADR-0102, ADR-0104, ADR-0106
 
 ## Context
 

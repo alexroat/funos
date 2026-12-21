@@ -674,3 +674,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0103: generic high-resolution counter and performance harness.
 - ADR-0104: process-handle delegation and POSIX process server foundation.
 - ADR-0105: generic controlled thread upcall (arm64 delivery foundation).
+- ADR-0106: self process capability and POSIX signal mapping (arm64 foundation).

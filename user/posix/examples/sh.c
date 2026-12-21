@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <signal.h>
 #include <unistd.h>
 
 static volatile unsigned long fork_memory_probe = 0;
@@ -11,6 +12,14 @@ static volatile unsigned upcall_bits = 0;
 
 static void upcall_handler(unsigned bits) {
     upcall_bits = bits;
+}
+
+static volatile unsigned signal_seen = 0;
+
+static void signal_handler(int signum) {
+    if (signum == SIGUSR1) {
+        signal_seen = 1;
+    }
 }
 
 static void print_text(const char *text) {
@@ -313,6 +322,64 @@ static int run_builtin(const char *name, const char *arguments) {
         command_error("upcalltest");
         return 1;
     }
+    if (strcmp(name, "signaltest") == 0) {
+        sigset_t blocked;
+        if (signal(SIGUSR1, signal_handler) == SIG_ERR ||
+            sigemptyset(&blocked) != 0 ||
+            sigaddset(&blocked, SIGUSR1) != 0 ||
+            sigprocmask(SIG_BLOCK, &blocked, 0) != 0) {
+            command_error("signaltest");
+            return 1;
+        }
+        signal_seen = 0;
+        if (raise(SIGUSR1) != 0) {
+            command_error("signaltest");
+            return 1;
+        }
+        if (signal_seen != 0) {
+            command_error("signaltest");
+            return 1;
+        }
+        if (sigprocmask(SIG_UNBLOCK, &blocked, 0) != 0) {
+            command_error("signaltest");
+            return 1;
+        }
+        while (signal_seen == 0) {
+        }
+        print_text("capax-signal: ok\n");
+        return 0;
+    }
+    if (strcmp(name, "killtest") == 0) {
+        signal_seen = 0;
+        if (signal(SIGUSR1, signal_handler) == SIG_ERR) {
+            command_error("killtest");
+            return 1;
+        }
+        pid_t child = fork();
+        if (child == 0) {
+            signal_seen = 0;
+            if (getpid() <= 0) {
+                _exit(6);
+            }
+            while (signal_seen == 0) {
+            }
+            _exit(signal_seen == 1 ? 0 : 5);
+        }
+        if (child < 0) {
+            command_error("killtest");
+            return 1;
+        }
+        int sent = kill(child, SIGUSR1);
+        int status = 0;
+        pid_t waited = waitpid(child, &status, 0);
+        if (sent == 0 && waited == child && WIFEXITED(status) &&
+            WEXITSTATUS(status) == 0) {
+            print_text("capax-kill: ok\n");
+            return 0;
+        }
+        command_error("killtest");
+        return 1;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -325,7 +392,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

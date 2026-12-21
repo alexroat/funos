@@ -22,6 +22,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <time.h>
+#include <signal.h>
 #include <unistd.h>
 
 struct message {
@@ -61,6 +62,14 @@ struct message {
 #define MSG_POSIX_FORK_CHILD 100
 #define MSG_POSIX_WAIT 101
 #define MSG_POSIX_WAIT_RESULT 102
+#define MSG_POSIX_REGISTER_PROCESS 103
+#define MSG_POSIX_KILL 104
+#define MSG_POSIX_SIGACTION 105
+#define MSG_POSIX_SIGACTION_RESULT 106
+#define MSG_POSIX_SIGPROCMASK 107
+#define MSG_POSIX_SIGMASK_RESULT 108
+#define MSG_POSIX_SIGNAL_ACTION 109
+#define MSG_POSIX_SIGNAL_ACTION_RESULT 110
 #define AF_INET 2
 #define CAP_ARGV 0x8005u
 #define CAP_OUTPUT 0x8001u
@@ -72,6 +81,8 @@ static int posix_registered = 0;
 static int posix_ids_known = 0;
 static pid_t posix_pid_cache = 0;
 static pid_t posix_ppid_cache = 0;
+static unsigned long posix_signal_mask = 0;
+static void capax_signal_dispatch(unsigned int bits);
 #define MAX_PATH 255
 #define MAX_INLINE_PATH 48
 #define MAX_NAME_CHUNK 44
@@ -251,8 +262,36 @@ static int ensure_posix_client(void) {
         capax_release(endpoint);
         return -1;
     }
+    unsigned long initial_mask = reply.words[1];
     posix_reply_handle = (unsigned long)endpoint;
+    long self_handle = capax_process_self();
+    if (self_handle < 0) {
+        capax_release(endpoint);
+        return -1;
+    }
+    struct message process_request;
+    process_request.tag = MSG_POSIX_REGISTER_PROCESS;
+    process_request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        process_request.words[i] = 0;
+    }
+    fill_client_ids(&process_request);
+    if (endpoint_send_cap_blocking(CAP_POSIX_REQUEST, &process_request,
+                                   (unsigned long)self_handle) < 0) {
+        capax_release(self_handle);
+        capax_release(endpoint);
+        return -1;
+    }
+    struct message process_reply;
+    if (endpoint_recv_blocking((unsigned long)endpoint, &process_reply) < 0 ||
+        process_reply.tag != MSG_POSIX_DONE || process_reply.words[0] != 0) {
+        capax_release(endpoint);
+        return -1;
+    }
+    posix_signal_mask = initial_mask;
     posix_registered = 1;
+    capax_upcall_arm((unsigned long)capax_signal_dispatch,
+                     (unsigned long)capax_upcall_return, posix_signal_mask);
     return 0;
 }
 
@@ -948,6 +987,10 @@ long capax_getppid(void) {
     return syscall3(0x2d, 0, 0, 0);
 }
 
+long capax_process_self(void) {
+    return syscall3(0x35, 0, 0, 0);
+}
+
 unsigned long capax_counter(void) {
     return (unsigned long)syscall3(0x30, 0, 0, 0);
 }
@@ -1375,6 +1418,238 @@ int execv(const char *path, char *const argv[]) {
                            (unsigned long)endpoint);
     capax_release(endpoint);
     return result < 0 ? -1 : 0;
+}
+
+
+static int signal_get_action(int signum, unsigned long *handler,
+                             unsigned int *flags, unsigned long *mask,
+                             unsigned int *default_action) {
+    if (handler == 0 || flags == 0 || mask == 0 || default_action == 0) {
+        return -1;
+    }
+    long endpoint = syscall3(0x10, 0, 0, 0);
+    if (endpoint < 0) {
+        return -1;
+    }
+    long transferred = syscall3(0x11, (unsigned long)endpoint,
+                                (unsigned long)(16 | 32 | 256 | 512), 0);
+    if (transferred < 0) {
+        capax_release(endpoint);
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_SIGNAL_ACTION;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)signum;
+    fill_client_ids(&request);
+    if (endpoint_send_cap_blocking(CAP_POSIX_REQUEST, &request,
+                                   (unsigned long)transferred) < 0) {
+        capax_release(transferred);
+        capax_release(endpoint);
+        return -1;
+    }
+    struct message reply;
+    int ok = endpoint_recv_blocking((unsigned long)endpoint, &reply) >= 0 &&
+             reply.tag == MSG_POSIX_SIGNAL_ACTION_RESULT;
+    if (ok) {
+        *handler = ((unsigned long)reply.words[1] << 32) | reply.words[0];
+        *flags = reply.words[2];
+        *mask = reply.words[3];
+        *default_action = reply.words[4];
+    }
+    capax_release(endpoint);
+    return ok ? 0 : -1;
+}
+
+static void capax_signal_dispatch(unsigned int bits) {
+    for (int signum = 1; signum <= NSIG; signum++) {
+        unsigned int bit = 1u << (unsigned int)(signum - 1);
+        if ((bits & bit) == 0) {
+            continue;
+        }
+        unsigned long handler = 0;
+        unsigned int flags = 0;
+        unsigned long mask = 0;
+        unsigned int default_action = 0;
+        if (signal_get_action(signum, &handler, &flags, &mask,
+                              &default_action) != 0) {
+            continue;
+        }
+        (void)flags;
+        (void)mask;
+        if (handler == 1) {
+            continue;
+        }
+        if (handler == 0) {
+            if (default_action == 1) {
+                _exit(128 + signum);
+            }
+            continue;
+        }
+        ((sighandler_t)handler)(signum);
+    }
+}
+
+static int send_signal_request(unsigned int tag, struct message *request,
+                               struct message *reply) {
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    fill_client_ids(request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, request) < 0) {
+        return -1;
+    }
+    if (endpoint_recv_blocking(posix_reply_handle, reply) < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+int sigaction(int signum, const struct sigaction *act,
+              struct sigaction *oldact) {
+    if (signum <= 0 || signum > NSIG) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_SIGACTION;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)signum;
+    if (act != 0) {
+        unsigned long handler = (unsigned long)act->sa_handler;
+        request.words[1] = (unsigned int)handler;
+        request.words[2] = (unsigned int)(handler >> 32);
+        request.words[3] = (unsigned int)act->sa_flags;
+        request.words[4] = (unsigned int)act->sa_mask;
+        request.words[5] = 1;
+    }
+    struct message reply;
+    if (send_signal_request(MSG_POSIX_SIGACTION, &request, &reply) != 0) {
+        return -1;
+    }
+    if (reply.tag == MSG_POSIX_DONE) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_SIGACTION_RESULT) {
+        return -1;
+    }
+    if (oldact != 0) {
+        oldact->sa_handler = (sighandler_t)(
+            ((unsigned long)reply.words[1] << 32) | reply.words[0]);
+        oldact->sa_flags = (int)reply.words[2];
+        oldact->sa_mask = (sigset_t)reply.words[3];
+    }
+    return 0;
+}
+
+sighandler_t signal(int signum, sighandler_t handler) {
+    struct sigaction action;
+    struct sigaction old;
+    action.sa_handler = handler;
+    action.sa_mask = 0;
+    action.sa_flags = 0;
+    if (sigaction(signum, &action, &old) != 0) {
+        return SIG_ERR;
+    }
+    return old.sa_handler;
+}
+
+int sigprocmask(int how, const sigset_t *set, sigset_t *oldset) {
+    struct message request;
+    request.tag = MSG_POSIX_SIGPROCMASK;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)how;
+    if (set != 0) {
+        request.words[1] = (unsigned int)*set;
+        request.words[2] = 1;
+    }
+    struct message reply;
+    if (send_signal_request(MSG_POSIX_SIGPROCMASK, &request, &reply) != 0) {
+        return -1;
+    }
+    if (reply.tag == MSG_POSIX_DONE) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_SIGMASK_RESULT) {
+        return -1;
+    }
+    if (oldset != 0) {
+        *oldset = (sigset_t)reply.words[0];
+    }
+    posix_signal_mask = reply.words[1];
+    capax_upcall_arm((unsigned long)capax_signal_dispatch,
+                     (unsigned long)capax_upcall_return, posix_signal_mask);
+    return 0;
+}
+
+int kill(pid_t pid, int sig) {
+    struct message request;
+    request.tag = MSG_POSIX_KILL;
+    request.len = 14;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)pid;
+    request.words[1] = (unsigned int)sig;
+    struct message reply;
+    if (send_signal_request(MSG_POSIX_KILL, &request, &reply) != 0) {
+        return -1;
+    }
+    if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+int raise(int sig) {
+    return kill(getpid(), sig);
+}
+
+int sigemptyset(sigset_t *set) {
+    if (set == 0) {
+        return -1;
+    }
+    *set = 0;
+    return 0;
+}
+
+int sigfillset(sigset_t *set) {
+    if (set == 0) {
+        return -1;
+    }
+    *set = ~(sigset_t)0;
+    return 0;
+}
+
+int sigaddset(sigset_t *set, int signum) {
+    if (set == 0 || signum <= 0 || signum > NSIG) {
+        return -1;
+    }
+    *set |= (sigset_t)1 << (unsigned int)(signum - 1);
+    return 0;
+}
+
+int sigdelset(sigset_t *set, int signum) {
+    if (set == 0 || signum <= 0 || signum > NSIG) {
+        return -1;
+    }
+    *set &= ~((sigset_t)1 << (unsigned int)(signum - 1));
+    return 0;
+}
+
+int sigismember(const sigset_t *set, int signum) {
+    if (set == 0 || signum <= 0 || signum > NSIG) {
+        return -1;
+    }
+    return ((*set & ((sigset_t)1 << (unsigned int)(signum - 1))) != 0) ? 1 : 0;
 }
 
 void _exit(int status) {

@@ -78,6 +78,9 @@ const PROCESS_CREATOR_RIGHTS: Rights = Rights::WAIT
     .union(Rights::DUPLICATE)
     .union(Rights::TRANSFER)
     .union(Rights::MANAGE);
+const SELF_PROCESS_RIGHTS: Rights = Rights::SIGNAL
+    .union(Rights::DUPLICATE)
+    .union(Rights::TRANSFER);
 const SHARED_MEMORY_RIGHTS: Rights = Rights::MAP
     .union(Rights::READ)
     .union(Rights::WRITE)
@@ -1093,6 +1096,39 @@ pub fn wait_child_blockable(
     }
 }
 
+/// Return a capability to the calling process's own process object. This is
+/// a generic capability mechanism; no POSIX PID policy is involved.
+pub fn self_process_handle(process: usize) -> SysResult<Handle> {
+    let mut processes = PROCESSES.lock();
+    let table = processes.as_mut().ok_or(Error::Internal)?;
+    let meta = table.slots.get_mut(process).ok_or(Error::NotFound)?;
+    if !meta.active {
+        return Err(Error::NotFound);
+    }
+    let caps_lock = CAPS.get(process).ok_or(Error::NotFound)?;
+    let mut caps = caps_lock.lock();
+    let mut objects = OBJECTS.lock();
+    let state = objects.as_mut().ok_or(Error::Internal)?;
+    let (id, created) = match meta.process_object {
+        Some(id) => (id, false),
+        None => {
+            let id = state.objects.create(ObjectKind::Process, process)?;
+            meta.process_object = Some(id);
+            (id, true)
+        }
+    };
+    match caps.install(&mut state.objects, id, SELF_PROCESS_RIGHTS, Badge::NONE) {
+        Ok(handle) => Ok(handle),
+        Err(error) => {
+            if created {
+                let _ = state.objects.release(id);
+                meta.process_object = None;
+            }
+            Err(error)
+        }
+    }
+}
+
 pub fn attach_process_object(parent: usize, child: usize) -> SysResult<Handle> {
     let mut processes = PROCESSES.lock();
     let table = processes.as_mut().ok_or(Error::Internal)?;
@@ -1108,13 +1144,13 @@ pub fn attach_process_object(parent: usize, child: usize) -> SysResult<Handle> {
     if !child_meta.active {
         return Err(Error::NotFound);
     }
-    if child_meta.process_object.is_some() {
-        return Err(Error::AlreadyExists);
-    }
     let caps_lock = CAPS.get(parent).ok_or(Error::NotFound)?;
     let mut caps = caps_lock.lock();
     let mut objects = OBJECTS.lock();
     let state = objects.as_mut().ok_or(Error::Internal)?;
+    if let Some(id) = child_meta.process_object {
+        return caps.install(&mut state.objects, id, PROCESS_CREATOR_RIGHTS, Badge::NONE);
+    }
     let handle = caps.create(
         &mut state.objects,
         ObjectKind::Process,

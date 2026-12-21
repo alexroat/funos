@@ -45,6 +45,8 @@ pub const SYSCALL_UPCALL_ARM: u32 = 0x32;
 pub const SYSCALL_UPCALL_SIGNAL: u32 = 0x33;
 /// Restore the user context interrupted by the active upcall (user stub).
 pub const SYSCALL_UPCALL_RETURN: u32 = 0x34;
+/// Return a capability to the calling process's own process object.
+pub const SYSCALL_PROCESS_SELF: u32 = 0x35;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -99,6 +101,7 @@ mod tests {
             SYSCALL_UPCALL_ARM,
             SYSCALL_UPCALL_SIGNAL,
             SYSCALL_UPCALL_RETURN,
+            SYSCALL_PROCESS_SELF,
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,

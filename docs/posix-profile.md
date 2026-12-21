@@ -83,7 +83,7 @@ retired and the filesystem service uses standard FAT32 and ext4 with LFN names a
 paths up to 255 bytes via chunked IPC (ADR-0094/0096/0098); POSIX CWD/getcwd
  are also 255 bytes via chunked data; ext4 currently has no journal support. Standalone utilities beyond that,
 pipes/redirection/scripts, per-process stdio/credential ownership, an
-signals, process groups/credentials, stat/fstat, permissions, the wider libc
+advanced signal semantics (async SIGCHLD/SIGPIPE, stop/continue, siginfo, exec-time handler reset), process groups/credentials, stat/fstat, permissions, the wider libc
 and the declared conformance subset remain to be built. The working status matrix is
 [docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
 claimed.
@@ -98,10 +98,11 @@ what a set of simple POSIX applications needs:
   `closedir`;
 - process basics: `exit`, `execve`, `waitpid`, `fork`, `getpid`, `dup`,
   `dup2`, `pipe`;
-- basic signals and `SIGCHLD`/`SIGPIPE` delivery (generic kernel upcall
-  mechanism exists on arm64; POSIX mapping still open);
+- basic signals (`kill`/`raise`, handlers, masks, default terminate/ignore)
+  are present on arm64 via the generic upcall mechanism; async SIGCHLD/SIGPIPE
+  delivery, stop/continue, siginfo and full signal semantics are still open;
 - memory: `brk`/`mmap`/`munmap`;
-- time: `clock_gettime`/`nanosleep` are present (monotonic, 10 ms ticks); POSIX timer objects/signals remain planned;
+- time: `clock_gettime`/`nanosleep` are present (monotonic, 10 ms ticks); POSIX timer objects remain planned, while basic POSIX signals now exist;
 - C library: startup, strings, allocation, stdio over the file-descriptor
   layer, and a `capax-cc` clang wrapper/sysroot.
 

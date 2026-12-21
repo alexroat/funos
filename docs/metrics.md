@@ -1214,3 +1214,22 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: one quantum delivery latency for a running thread, no nesting, mask
   changes do not wake blocked targets, arm64-only delivery; POSIX signal
   numbers/dispositions/masks are not mapped yet.
+
+## I4: self process capability and POSIX signals foundation (2026-12-21)
+
+- New `SYSCALL_PROCESS_SELF` generic capability; process server stores one
+  self handle per registered POSIX process and owns dispositions, masks and
+  default actions for 32 signals.
+- C `signal`/`sigaction`/`sigprocmask`/`kill`/`raise` plus upcall dispatcher;
+  handler addresses remain opaque per-address-space data in the server.
+- Tests: `signaltest` (block/raise/no-delivery/unblock/handler) and `killtest`
+  (parent installs handler, forks, kills child, wait status) in
+  `posix-shell-smoke`.
+- CI: exit 0 in **307.07 s**, **158 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 553,984 bytes; H618 base 403,336 bytes (under
+  512 KiB); native image 296,376 bytes.
+- Limits: no async SIGCHLD/SIGPIPE, stop/continue, siginfo/SA_SIGINFO,
+  alternate stack, automatic handler mask, SA_RESTART/EINTR, handler
+  reentrancy, credentials/process groups/signal permission checks, arm64-only
+  upcall delivery; default terminate is user-space `_exit` and requires the
+  target to have armed the upcall vector.
