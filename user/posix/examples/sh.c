@@ -6,6 +6,9 @@
 #include <sys/wait.h>
 #include <signal.h>
 #include <pthread.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -803,6 +806,46 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-dev: ok\n");
         return 0;
     }
+    if (strcmp(name, "tcpserver") == 0) {
+        int listening = socket(AF_INET, SOCK_STREAM, 0);
+        if (listening < 0) {
+            command_error("tcpserver");
+            return 1;
+        }
+        struct sockaddr_in local;
+        for (unsigned int i = 0; i < sizeof(local); i++) {
+            ((unsigned char *)&local)[i] = 0;
+        }
+        local.sin_family = AF_INET;
+        local.sin_port = htons(19002);
+        local.sin_addr.s_addr = htonl(INADDR_ANY);
+        if (bind(listening, (const struct sockaddr *)&local, sizeof(local)) != 0 ||
+            listen(listening, 4) != 0) {
+            close(listening);
+            command_error("tcpserver");
+            return 1;
+        }
+        print_text("capax-tcpserver: listening\n");
+        int connection = accept(listening, 0, 0);
+        if (connection < 0) {
+            close(listening);
+            command_error("tcpserver");
+            return 1;
+        }
+        char request[32];
+        ssize_t received = recv(connection, request, sizeof(request), 0);
+        if (received > 0) {
+            send(connection, request, (size_t)received, 0);
+        }
+        close(connection);
+        close(listening);
+        if (received > 0) {
+            print_text("capax-tcpserver: ok\n");
+            return 0;
+        }
+        command_error("tcpserver");
+        return 1;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -815,7 +858,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest sigpipetest execsigtest devtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest sigpipetest execsigtest devtest tcpserver exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

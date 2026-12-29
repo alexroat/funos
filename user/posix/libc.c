@@ -59,6 +59,8 @@ struct message {
 #define MSG_POSIX_SEND 92
 #define MSG_POSIX_RECV 93
 #define MSG_POSIX_BIND 94
+#define MSG_POSIX_LISTEN 115
+#define MSG_POSIX_ACCEPT 116
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
@@ -687,6 +689,69 @@ int bind(int fd, const struct sockaddr *address, socklen_t length) {
         return -1;
     }
     return 0;
+}
+
+int listen(int fd, int backlog) {
+    if (fd < 3) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_LISTEN;
+    request.len = 2;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)backlog;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+int accept(int fd, struct sockaddr *address, socklen_t *length) {
+    (void)address;
+    (void)length;
+    if (fd < 3) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    for (;;) {
+        struct message request;
+        request.tag = MSG_POSIX_ACCEPT;
+        request.len = 1;
+        for (unsigned int i = 0; i < 14; i++) {
+            request.words[i] = 0;
+        }
+        request.words[0] = (unsigned int)fd;
+        fill_client_ids(&request);
+        if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+            return -1;
+        }
+        struct message reply;
+        if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+            return -1;
+        }
+        if (reply.tag == MSG_POSIX_FD && reply.words[0] == 0) {
+            return (int)reply.words[1];
+        }
+        if (reply.tag == MSG_POSIX_DONE && reply.words[0] == 2) {
+            usleep(1000);
+            continue;
+        }
+        return -1;
+    }
 }
 
 int connect(int fd, const struct sockaddr *address, socklen_t length) {

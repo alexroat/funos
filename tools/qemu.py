@@ -89,6 +89,7 @@ def qemu_command(
     gpu_only=False,
     block=None,
     net=False,
+    hostfwd=None,
     audio=False,
     audio_backend="none",
     show_window=False,
@@ -139,17 +140,20 @@ def qemu_command(
         else:
             raise ValueError("--block is supported for arm64 and x86_64 only")
     if net:
+        netdev = "user,id=capaxnet"
+        if hostfwd:
+            netdev += ",hostfwd={}".format(hostfwd)
         if target == "arm64":
             extra += [
                 "-netdev",
-                "user,id=capaxnet",
+                netdev,
                 "-device",
                 "virtio-net-device,netdev=capaxnet",
             ]
         elif target == "x86_64":
             extra += [
                 "-netdev",
-                "user,id=capaxnet",
+                netdev,
                 "-device",
                 "virtio-net-pci,netdev=capaxnet",
             ]
@@ -448,6 +452,39 @@ def qmp_send_keys(socket_path, text):
     return True, ""
 
 
+def host_tcp_exchange(port, payload, expected):
+    """Connect from the host to a QEMU hostfwd listener and exchange bytes."""
+    deadline = time.monotonic() + 5.0
+    connection = None
+    while connection is None:
+        try:
+            connection = socket.create_connection(("127.0.0.1", int(port)), timeout=3.0)
+        except OSError:
+            if time.monotonic() >= deadline:
+                return False, "host TCP connect to 127.0.0.1:{} failed".format(port)
+            time.sleep(0.05)
+    received = bytearray()
+    try:
+        connection.setblocking(True)
+        connection.settimeout(3.0)
+        if payload:
+            connection.sendall(payload.encode("utf-8"))
+        want = expected.encode("utf-8")
+        while want and want not in received:
+            chunk = connection.recv(4096)
+            if not chunk:
+                break
+            received.extend(chunk)
+    except OSError as error:
+        return False, "host TCP exchange failed: {}".format(error)
+    finally:
+        connection.close()
+    if want and want not in received:
+        return False, "host TCP expected {!r}, got {!r}".format(expected, bytes(received))
+    print("capax-tcp-host: {} bytes".format(len(received)))
+    return True, ""
+
+
 def qmp_execute(socket_path, command):
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     connection.settimeout(2.0)
@@ -508,6 +545,7 @@ def run_checked(
     gpu_only=False,
     block=None,
     net=False,
+    hostfwd=None,
     audio=False,
     audio_backend="none",
     mouse=False,
@@ -541,6 +579,7 @@ def run_checked(
             gpu_only,
             block,
             net,
+            hostfwd,
             audio,
             audio_backend,
             mouse=mouse,
@@ -601,6 +640,16 @@ def run_checked(
                     keys_ok, keys_reason = qmp_send_keys(qmp_socket, keys_action)
                     if not keys_ok:
                         failure_reason = keys_reason
+                        break
+                tcp_action = action.get("tcp")
+                if tcp_action is not None:
+                    tcp_ok, tcp_reason = host_tcp_exchange(
+                        tcp_action["port"],
+                        tcp_action.get("send", ""),
+                        tcp_action.get("expect", ""),
+                    )
+                    if not tcp_ok:
+                        failure_reason = tcp_reason
                         break
                 script_index += 1
             if failure_reason:
@@ -762,6 +811,11 @@ def main():
         help="attach a QEMU user-mode virtio-net NIC (arm64/x86_64)",
     )
     parser.add_argument(
+        "--hostfwd",
+        default=None,
+        help="QEMU user-net hostfwd specification, e.g. tcp:0.0.0.0:18081-:19002",
+    )
+    parser.add_argument(
         "--audio",
         action="store_true",
         help="attach a virtio-sound device with a QEMU audio backend",
@@ -909,6 +963,15 @@ def main():
                     )
                 )
                 or ("keys" in action and not isinstance(action["keys"], str))
+                or (
+                    "tcp" in action
+                    and (
+                        not isinstance(action["tcp"], dict)
+                        or not isinstance(action["tcp"].get("port"), int)
+                        or not isinstance(action["tcp"].get("send", ""), str)
+                        or not isinstance(action["tcp"].get("expect", ""), str)
+                    )
+                )
                 for action in script
             ):
                 raise ValueError(
@@ -934,6 +997,7 @@ def main():
         args.gpu_only,
         args.block,
         args.net,
+        args.hostfwd,
         args.audio,
         args.audio_backend,
         args.mouse,
@@ -956,6 +1020,7 @@ def main():
                         gpu_only=args.gpu_only,
                         block=args.block,
                         net=args.net,
+                        hostfwd=args.hostfwd,
                         audio=args.audio,
                         audio_backend=args.audio_backend,
                         mouse=args.mouse,

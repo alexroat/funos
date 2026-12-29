@@ -63,7 +63,7 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   name, verifies it through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a
   58-byte directory; native terminal smoke uses a 57-byte name and
   host-verifies it after reboot. Host `tools/fat32.py` parses LFN entries.
-- H618 reduced initrd is 423,984 bytes (below the 512 KiB limit at this
+- H618 reduced initrd is 432,176 bytes (below the 512 KiB limit at this
   checkpoint).
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
@@ -94,6 +94,27 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 - **Performance baseline is not yet measured.** The next sub-increment is the
   HVF/KVM baseline harness and hop/copy counters; no performance number is
   claimed from QEMU TCG.
+
+
+## I12: TCP server sockets `bind`/`listen`/`accept` (2026-12-29)
+
+- Net service TCP bind records the local port and rejects conflicting
+  listeners; listen starts a smoltcp listener; accept polls once and returns
+  WouldBlock so the single-threaded net service stays responsive.
+- On accept, the established connection keeps its handle and a fresh TCP
+  socket becomes the replacement listener on the same port.
+- POSIX service exposes listen/accept; C `accept` retries on WouldBlock with
+  `usleep`, keeping both single-threaded services free to serve the client.
+- QEMU runner gains `--hostfwd` and a script TCP host-client action.
+- New target `posix-tcp-server-smoke-arm64`: guest `tcpserver` listens on
+  19002, host connects to QEMU hostfwd 18081, sends `host-ping`, receives echo
+  and guest prints `capax-tcpserver: ok`.
+- CI: **218.35 s, 159 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  611,496 bytes, H618 base 432,176 bytes (under 512 KiB), native image
+  300,472 bytes.
+- Limits: backlog ignored, peer sockaddr not filled, one accepted connection
+  tested, no non-blocking/select/poll/shutdown/options/IPv6/DNS/AF_UNIX; net
+  service remains single-threaded.
 
 
 ## I11: POSIX `/dev` pseudo-device front-end (2026-12-21)
@@ -1797,7 +1818,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 216.56 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + UDP bind/sendto/recvfrom), monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero` POSIX pseudo-devices, user threads/TLS, native-only image and perf harness correctness (158 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + stdio/redirection + N-stage pipeline/stdin + thread + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 218.35 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept + UDP bind/sendto/recvfrom), monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero` POSIX pseudo-devices, user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept with a real host client through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + stdio/redirection + N-stage pipeline/stdin + thread + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -2101,3 +2122,4 @@ boundary
 - 2026-12-21: I9 SIGPIPE + exec signal reset (ADR-0111): pipe write SIGPIPE, exec reset caught dispositions, sigpipetest/execsigtest; CI 205.36 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 586,920 bytes, H618 base 419,888 bytes, native 300,472 bytes.
 - 2026-12-21: I10 N-stage pipelines + stdin redirection (ADR-0112): up to four stages, < redirection, endpoint 32/object 128 capacity; CI 281.62 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 591,016 bytes, H618 base 423,984 bytes, native 300,472 bytes.
 - 2026-12-21: I11 POSIX /dev pseudo-devices (ADR-0113): /dev/null, /dev/zero, special fds and devtest; CI 216.56 s, 158 smokes, 0 warnings, 105 host tests; full QEMU initrd 591,016 bytes, H618 base 423,984 bytes, native 300,472 bytes.
+- 2026-12-29: I12 TCP server (ADR-0114): bind/listen/accept, nonblocking accept with C retry, replacement listener, hostfwd host-client test; CI 218.35 s, 159 smokes, 0 warnings, 105 host tests; full QEMU initrd 611,496 bytes, H618 base 432,176 bytes, native 300,472 bytes.

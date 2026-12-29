@@ -1325,3 +1325,16 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 300,472 bytes.
 - Limits: only null/zero, no device-manager bridge, stat/permissions, /dev
   listing or console/random/full.
+
+## I12: TCP server sockets (2026-12-29)
+
+- TCP `bind`/`listen`/`accept` through smoltcp; accept returns WouldBlock and
+  C retries, keeping the single-threaded net/POSIX services responsive;
+  accepted connection keeps its handle and a replacement listener is created.
+- New `posix-tcp-server-smoke-arm64` uses QEMU hostfwd and a real host TCP
+  client; 159 smoke tests now.
+- CI: exit 0 in **218.35 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 611,496 bytes; H618 base 432,176 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: backlog ignored, peer sockaddr unfilled, one connection tested, no
+  nonblocking/select/poll/shutdown/options/IPv6/DNS/AF_UNIX.

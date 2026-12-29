@@ -181,6 +181,7 @@ struct NetSocket {
     handle: Option<SocketHandle>,
     peer: Option<IpEndpoint>,
     local_port: u16,
+    listening: bool,
 }
 
 const EMPTY_NET_SOCKET: NetSocket = NetSocket {
@@ -189,6 +190,7 @@ const EMPTY_NET_SOCKET: NetSocket = NetSocket {
     handle: None,
     peer: None,
     local_port: 0,
+    listening: false,
 };
 
 fn net_shared() -> &'static mut [u8; 4096] {
@@ -453,6 +455,7 @@ fn alloc_socket(
         handle: Some(handle),
         peer: None,
         local_port: 49152 + index as u16,
+        listening: false,
     };
     Some(index as u32)
 }
@@ -516,30 +519,182 @@ fn handle_net_request(
             handle = client.handle;
             local_port = client.local_port;
         }
-        if !found || handle.is_none() || kind != 2 {
+        if !found || handle.is_none() || (kind != 1 && kind != 2) {
             net_reply(reply, 1, 0);
             return;
         }
         let handle = handle.unwrap();
-        let local_port = if requested == 0 {
+        let port = if requested == 0 {
             local_port
         } else {
             requested
         };
+        if kind == 1 {
+            let state = sockets.get_mut::<tcp::Socket>(handle).state();
+            if state != tcp::State::Closed && state != tcp::State::Listen {
+                net_reply(reply, 1, 0);
+                return;
+            }
+            let mut conflict = false;
+            let mut index = 0usize;
+            while index < MAX_NET_SOCKETS {
+                if index as u32 != identifier
+                    && clients[index].used
+                    && clients[index].kind == 1
+                    && clients[index].listening
+                    && clients[index].local_port == port
+                {
+                    conflict = true;
+                    break;
+                }
+                index += 1;
+            }
+            if conflict {
+                net_reply(reply, 1, 0);
+                return;
+            }
+            if let Some(client) = find_socket(clients, identifier) {
+                client.local_port = port;
+            }
+            net_reply(reply, 0, 0);
+            return;
+        }
         let socket = sockets.get_mut::<udp::Socket>(handle);
         if socket.is_open() {
             if requested != 0 && requested != local_port {
                 net_reply(reply, 1, 0);
                 return;
             }
-        } else if socket.bind(local_port).is_err() {
+        } else if socket.bind(port).is_err() {
             net_reply(reply, 1, 0);
             return;
         }
         if let Some(client) = find_socket(clients, identifier) {
-            client.local_port = local_port;
+            client.local_port = port;
         }
         net_reply(reply, 0, 0);
+        return;
+    }
+    if message.tag == rt::MSG_NET_LISTEN {
+        let identifier = message.words[0];
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        let mut port = 0u16;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+            port = client.local_port;
+        }
+        if !found || kind != 1 || handle.is_none() || port == 0 {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        let handle = handle.unwrap();
+        let state = sockets.get_mut::<tcp::Socket>(handle).state();
+        if state == tcp::State::Listen {
+            if let Some(client) = find_socket(clients, identifier) {
+                client.listening = true;
+            }
+            net_reply(reply, 0, 0);
+            return;
+        }
+        if state != tcp::State::Closed {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        if sockets.get_mut::<tcp::Socket>(handle).listen(port).is_err() {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        if let Some(client) = find_socket(clients, identifier) {
+            client.listening = true;
+        }
+        let now = Instant::from_millis(rt::monotonic_millis() as i64);
+        iface.poll(now, device, sockets);
+        net_reply(reply, 0, 0);
+        return;
+    }
+    if message.tag == rt::MSG_NET_ACCEPT {
+        let identifier = message.words[0];
+        let mut found = false;
+        let mut handle = None;
+        let mut port = 0u16;
+        let mut listening = false;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            handle = client.handle;
+            port = client.local_port;
+            listening = client.listening && client.kind == 1;
+        }
+        if !found || !listening || handle.is_none() {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        let listener_handle = handle.unwrap();
+        let now = Instant::from_millis(rt::monotonic_millis() as i64);
+        iface.poll(now, device, sockets);
+        let state = sockets.get_mut::<tcp::Socket>(listener_handle).state();
+        if state != tcp::State::Established {
+            // The service is single threaded; report WouldBlock and let the
+            // POSIX/C accept client retry without blocking other sockets.
+            net_reply(reply, 2, 0);
+            return;
+        }
+        let remote = match sockets
+            .get_mut::<tcp::Socket>(listener_handle)
+            .remote_endpoint()
+        {
+            Some(remote) => remote,
+            None => {
+                net_reply(reply, 1, 0);
+                return;
+            }
+        };
+        let mut free = None;
+        let mut index = 0usize;
+        while index < MAX_NET_SOCKETS {
+            if !clients[index].used {
+                free = Some(index);
+                break;
+            }
+            index += 1;
+        }
+        let Some(free_index) = free else {
+            net_reply(reply, 1, 0);
+            return;
+        };
+        let new_socket = tcp::Socket::new(
+            tcp::SocketBuffer::new(alloc::vec![0u8; 2048]),
+            tcp::SocketBuffer::new(alloc::vec![0u8; 2048]),
+        );
+        let new_handle = sockets.add(new_socket);
+        if sockets
+            .get_mut::<tcp::Socket>(new_handle)
+            .listen(port)
+            .is_err()
+        {
+            let _ = sockets.remove(new_handle);
+            net_reply(reply, 1, 0);
+            return;
+        }
+        clients[free_index] = NetSocket {
+            used: true,
+            kind: 1,
+            handle: Some(listener_handle),
+            peer: Some(remote),
+            local_port: port,
+            listening: false,
+        };
+        if let Some(client) = find_socket(clients, identifier) {
+            client.handle = Some(new_handle);
+            client.listening = true;
+            client.peer = None;
+        }
+        let now = Instant::from_millis(rt::monotonic_millis() as i64);
+        iface.poll(now, device, sockets);
+        net_reply2(reply, 0, free_index as u32, 0);
         return;
     }
     if message.tag == rt::MSG_NET_SENDTO {

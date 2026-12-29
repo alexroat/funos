@@ -140,7 +140,7 @@ RUST_LD := $(RUSTC_SYSROOT)/lib/rustlib/$(HOST_TRIPLE)/bin/rust-lld
 CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
-.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64
+.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-tcp-server-smoke posix-tcp-server-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64
 .PHONY: m4b-fs-ext4-smoke m4b-fs-ext4-smoke-arm64 posix-file-ext4-smoke posix-file-ext4-smoke-arm64 posix-dir-ext4-smoke posix-dir-ext4-smoke-arm64
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
@@ -1630,6 +1630,19 @@ posix-timer-smoke-arm64: init-smoke-build-arm64 $(POSIX_TIMER_ELF)
 	        --timeout 20 \
 	        --expect "capax-shell: ready" --expect "capax-timer: ok" --expect "exit 0"
 
+posix-tcp-server-smoke: posix-tcp-server-smoke-arm64
+
+posix-tcp-server-smoke-arm64: init-smoke-build-arm64 $(POSIX_SHELL_ELF)
+	@rm -f out/arm64/posix-tcp-server.img
+	@$(FAT32) format --output $(ROOT)/out/arm64/posix-tcp-server.img --size-mb $(FAT32_SIZE_MB)
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-tcp-server.img \
+	        --net --hostfwd tcp:127.0.0.1:18081-:19002 \
+	        --timeout 60 --script tools/posix-tcp-server-smoke.json \
+	        --expect "capax-net: dhcp " --expect "capax-posix: ready" \
+	        --expect "capax-shell: ready" --expect "capax-sh: ready" \
+	        --expect "capax-tcpserver: listening" --expect "capax-tcpserver: ok"
+
 posix-net-smoke: posix-net-smoke-arm64
 
 posix-net-smoke-arm64: init-smoke-build-arm64 $(POSIX_NET_ELF)
@@ -1888,7 +1901,7 @@ metrics: build
 	@$(PYTHON) tools/metrics.py target/metrics/*.json
 
 # Local plus CI gate. CI runs this on Linux with QEMU and rustc 1.80.0.
-ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-file-ext4-smoke posix-net-smoke posix-timer-smoke native-smoke perf-harness-smoke posix-stdin-smoke posix-dir-smoke posix-dir-ext4-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4b-fs-ext4-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
+ci: check-toolchain fmt-check clippy test-host build smoke smoke-panic smp-smoke smp-sched-smoke smp-tlb-smoke smp-ipc-smoke smp-user-smoke smp-exec-smoke smp-irq-tlb-smoke smp-tlb-multi-smoke ap-smoke ap-init-smoke user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke task-guard-smoke task-badptr-smoke task-multi-smoke task-timer-smoke task-tlb-smoke task-stress-smoke task-ipc-smoke init-smoke shell-smoke exec-smoke posix-hello-smoke posix-file-smoke posix-file-ext4-smoke posix-net-smoke posix-tcp-server-smoke posix-timer-smoke native-smoke perf-harness-smoke posix-stdin-smoke posix-dir-smoke posix-dir-ext4-smoke posix-shell-smoke init-smoke-x86_64 shell-smoke-x86_64 exec-smoke-x86_64 h3-smoke m4b-block-smoke m4b-fs-smoke m4b-fs-ext4-smoke m4c-net-smoke m4c-audio-smoke desktop-smoke desktop-mouse-smoke desktop-posix-smoke h618-check h618-serial-check m4a-probe-smoke m4a-display-smoke m4a-input-smoke m4a-terminal-smoke m4a-probe-smoke-x86_64 m4a-display-smoke-x86_64 m4a-input-smoke-x86_64 m4a-terminal-smoke-x86_64 m4a-terminal-scrollback-smoke m4a-terminal-scrollback-smoke-x86_64 runner-self-test size-check
 
 clean:
 	rm -rf target out

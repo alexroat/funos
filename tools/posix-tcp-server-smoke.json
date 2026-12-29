@@ -1,0 +1,6 @@
+[
+  {"expect": "capax-shell: ready", "send": "run sh\r"},
+  {"expect": "capax-sh: ready\ncapax-sh> ", "send": "tcpserver\r"},
+  {"expect": "capax-tcpserver: listening", "tcp": {"port": 18081, "send": "host-ping\n", "expect": "host-ping\n"}},
+  {"expect": "capax-tcpserver: ok", "send": "exit\r"}
+]

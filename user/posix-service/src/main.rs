@@ -1878,6 +1878,56 @@ fn handle_recvfrom(reply: u32, message: &rt::Message) {
     send_data_from(reply, &buffer[..length], address, port);
 }
 
+fn handle_listen(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let backlog = message.words[1];
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let mut request = rt::Message::new(rt::MSG_NET_LISTEN);
+    request.words[0] = net_id;
+    request.words[1] = backlog;
+    request.len = 2;
+    let ok = matches!(net_call(&request), Some(reply) if reply.tag == rt::MSG_NET_REPLY && reply.words[0] == 0);
+    send_done(reply, if ok { 0 } else { 1 });
+}
+
+fn handle_accept(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_fd(reply, None);
+            return;
+        }
+    };
+    let mut request = rt::Message::new(rt::MSG_NET_ACCEPT);
+    request.words[0] = net_id;
+    request.len = 1;
+    let accepted = match net_call(&request) {
+        Some(answer) if answer.tag == rt::MSG_NET_REPLY && answer.words[0] == 0 => answer.words[1],
+        Some(answer) if answer.tag == rt::MSG_NET_REPLY && answer.words[0] == 2 => {
+            send_done(reply, 2);
+            return;
+        }
+        _ => {
+            send_fd(reply, None);
+            return;
+        }
+    };
+    match allocate_socket_fd(accepted) {
+        Some(fd) => send_fd(reply, Some(fd)),
+        None => {
+            let _ = net_close(accepted);
+            send_fd(reply, None);
+        }
+    }
+}
+
 fn handle_socket(reply_endpoint: u32, message: &rt::Message) {
     let kind = message.words[0];
     if kind != 1 && kind != 2 {
@@ -2472,6 +2522,8 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_SEND => handle_send(reply, message),
         rt::MSG_POSIX_RECV => handle_recv(reply, message),
         rt::MSG_POSIX_BIND => handle_bind(reply, message),
+        rt::MSG_POSIX_LISTEN => handle_listen(reply, message),
+        rt::MSG_POSIX_ACCEPT => handle_accept(reply, message),
         rt::MSG_POSIX_SENDTO => handle_sendto(reply, message),
         rt::MSG_POSIX_RECVFROM => handle_recvfrom(reply, message),
         _ => {}
