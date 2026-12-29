@@ -1641,7 +1641,8 @@ posix-tcp-server-smoke-arm64: init-smoke-build-arm64 $(POSIX_SHELL_ELF)
 	        --timeout 60 --script tools/posix-tcp-server-smoke.json \
 	        --expect "capax-net: dhcp " --expect "capax-posix: ready" \
 	        --expect "capax-shell: ready" --expect "capax-sh: ready" \
-	        --expect "capax-tcpserver: listening" --expect "capax-tcpserver: ok"
+	        --expect "capax-tcpserver: listening" --expect "capax-tcpserver: peer" \
+	        --expect "capax-tcpserver: second" --expect "capax-tcpserver: ok"
 
 posix-net-smoke: posix-net-smoke-arm64
 

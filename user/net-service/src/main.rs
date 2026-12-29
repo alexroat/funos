@@ -694,7 +694,14 @@ fn handle_net_request(
         }
         let now = Instant::from_millis(rt::monotonic_millis() as i64);
         iface.poll(now, device, sockets);
-        net_reply2(reply, 0, free_index as u32, 0);
+        let IpAddress::Ipv4(remote_address) = remote.addr;
+        net_reply3(
+            reply,
+            0,
+            free_index as u32,
+            ipv4_word(remote_address),
+            remote.port as u32,
+        );
         return;
     }
     if message.tag == rt::MSG_NET_SENDTO {

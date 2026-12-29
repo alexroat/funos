@@ -683,3 +683,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0112: N-stage shell pipelines, stdin redirection and endpoint capacity.
 - ADR-0113: POSIX /dev pseudo-device front-end (/dev/null, /dev/zero).
 - ADR-0114: TCP server sockets (bind/listen/accept) over the single-threaded net service.
+- ADR-0115: TCP accept peer address and sequential listener replacement test.

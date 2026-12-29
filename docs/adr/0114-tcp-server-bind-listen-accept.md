@@ -43,15 +43,15 @@ policy.
 ## Current limits
 
 - Backlog is ignored; no listen queue depth enforcement.
-- `accept` does not fill peer `sockaddr`; there is no `getsockname`/`getpeername`.
+- Peer `sockaddr` is filled (`ADR-0115`); there is no `getsockname`/`getpeername`.
 - Listener replacement consumes a net socket entry per accepted connection;
   the accepted connection and replacement listener coexist.
 - The net service remains single-threaded; accept is non-blocking at the
   service level and polled by C with `usleep`.
 - No non-blocking sockets, `select`/`poll`, shutdown/half-close, socket
   options, TCP_NODELAY, SO_REUSEADDR, IPv6, DNS or AF_UNIX.
-- Only one accepted connection is exercised by the smoke test; multi-connection
-  server loops and source-address reporting remain to be tested.
+- The smoke test now accepts two sequential host connections and checks peer
+  IPv4/port (`ADR-0115`); concurrent backlog behavior remains untested.
 - Hostfwd is test infrastructure, not part of the OS.
 - H618 physical validation remains deferred.
 

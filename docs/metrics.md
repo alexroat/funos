@@ -1338,3 +1338,13 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 300,472 bytes.
 - Limits: backlog ignored, peer sockaddr unfilled, one connection tested, no
   nonblocking/select/poll/shutdown/options/IPv6/DNS/AF_UNIX.
+
+## I13: TCP accept peer address and sequential connections (2026-12-29)
+
+- Peer IPv4/port returned through accept and filled into C `sockaddr_in`;
+  two sequential host connections exercise listener replacement.
+- CI: exit 0, **159 smoke OK**, **0 warnings**, **105 host tests**; duration
+  **3921.54 s** (host under load). Full QEMU initrd 611,496 bytes; H618 base
+  432,176 bytes (under 512 KiB); native image 300,472 bytes.
+- Limits: backlog ignored, no getpeername/shutdown/non-blocking/select/poll,
+  no options/IPv6/DNS/AF_UNIX; concurrent backlog untested.

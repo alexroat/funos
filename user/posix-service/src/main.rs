@@ -229,6 +229,23 @@ fn send_fd(reply: u32, fd: Option<u32>) {
     send(reply, &message);
 }
 
+fn send_fd_from(reply: u32, fd: Option<u32>, address: u32, port: u32) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_FD);
+    match fd {
+        Some(fd) => {
+            message.words[0] = 0;
+            message.words[1] = fd;
+            message.words[2] = address;
+            message.words[3] = port;
+        }
+        None => {
+            message.words[0] = 1;
+        }
+    }
+    message.len = 4;
+    send(reply, &message);
+}
+
 fn send_data(reply: u32, buffer: &[u8]) {
     let mut message = rt::Message::new(rt::MSG_POSIX_DATA);
     message.words[0] = buffer.len() as u32;
@@ -1908,8 +1925,10 @@ fn handle_accept(reply: u32, message: &rt::Message) {
     let mut request = rt::Message::new(rt::MSG_NET_ACCEPT);
     request.words[0] = net_id;
     request.len = 1;
-    let accepted = match net_call(&request) {
-        Some(answer) if answer.tag == rt::MSG_NET_REPLY && answer.words[0] == 0 => answer.words[1],
+    let (accepted, address, port) = match net_call(&request) {
+        Some(answer) if answer.tag == rt::MSG_NET_REPLY && answer.words[0] == 0 => {
+            (answer.words[1], answer.words[2], answer.words[3])
+        }
         Some(answer) if answer.tag == rt::MSG_NET_REPLY && answer.words[0] == 2 => {
             send_done(reply, 2);
             return;
@@ -1920,7 +1939,7 @@ fn handle_accept(reply: u32, message: &rt::Message) {
         }
     };
     match allocate_socket_fd(accepted) {
-        Some(fd) => send_fd(reply, Some(fd)),
+        Some(fd) => send_fd_from(reply, Some(fd), address, port),
         None => {
             let _ = net_close(accepted);
             send_fd(reply, None);

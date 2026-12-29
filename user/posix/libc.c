@@ -719,8 +719,6 @@ int listen(int fd, int backlog) {
 }
 
 int accept(int fd, struct sockaddr *address, socklen_t *length) {
-    (void)address;
-    (void)length;
     if (fd < 3) {
         return -1;
     }
@@ -744,6 +742,17 @@ int accept(int fd, struct sockaddr *address, socklen_t *length) {
             return -1;
         }
         if (reply.tag == MSG_POSIX_FD && reply.words[0] == 0) {
+            if (address != 0 && length != 0 &&
+                *length >= sizeof(struct sockaddr_in)) {
+                struct sockaddr_in *inet = (struct sockaddr_in *)address;
+                for (unsigned int i = 0; i < sizeof(*inet); i++) {
+                    ((unsigned char *)inet)[i] = 0;
+                }
+                inet->sin_family = AF_INET;
+                inet->sin_port = htons((unsigned short)reply.words[3]);
+                inet->sin_addr.s_addr = htonl(reply.words[2]);
+                *length = sizeof(struct sockaddr_in);
+            }
             return (int)reply.words[1];
         }
         if (reply.tag == MSG_POSIX_DONE && reply.words[0] == 2) {

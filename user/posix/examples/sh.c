@@ -826,25 +826,42 @@ static int run_builtin(const char *name, const char *arguments,
             return 1;
         }
         print_text("capax-tcpserver: listening\n");
-        int connection = accept(listening, 0, 0);
-        if (connection < 0) {
-            close(listening);
-            command_error("tcpserver");
-            return 1;
+        for (int connection_index = 0; connection_index < 2; connection_index++) {
+            struct sockaddr_in peer;
+            socklen_t peer_length = sizeof(peer);
+            int connection = accept(listening, (struct sockaddr *)&peer, &peer_length);
+            if (connection < 0) {
+                close(listening);
+                command_error("tcpserver");
+                return 1;
+            }
+            if (peer.sin_family != AF_INET || peer.sin_port == 0) {
+                close(connection);
+                close(listening);
+                command_error("tcpserver");
+                return 1;
+            }
+            if (connection_index == 0) {
+                print_text("capax-tcpserver: peer\n");
+            }
+            char request[32];
+            ssize_t received = recv(connection, request, sizeof(request), 0);
+            if (received > 0) {
+                send(connection, request, (size_t)received, 0);
+            }
+            close(connection);
+            if (received <= 0) {
+                close(listening);
+                command_error("tcpserver");
+                return 1;
+            }
+            if (connection_index == 0) {
+                print_text("capax-tcpserver: second\n");
+            }
         }
-        char request[32];
-        ssize_t received = recv(connection, request, sizeof(request), 0);
-        if (received > 0) {
-            send(connection, request, (size_t)received, 0);
-        }
-        close(connection);
         close(listening);
-        if (received > 0) {
-            print_text("capax-tcpserver: ok\n");
-            return 0;
-        }
-        command_error("tcpserver");
-        return 1;
+        print_text("capax-tcpserver: ok\n");
+        return 0;
     }
     if (strcmp(name, "exit") == 0) {
         return 0;
