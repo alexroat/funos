@@ -2276,6 +2276,82 @@ void pthread_exit(void *retval) {
     }
 }
 
+int pthread_mutex_init(pthread_mutex_t *mutex, const void *attr) {
+    (void)attr;
+    if (mutex == 0) {
+        return -1;
+    }
+    __atomic_store_n(&mutex->locked, 0, __ATOMIC_RELEASE);
+    return 0;
+}
+
+int pthread_mutex_destroy(pthread_mutex_t *mutex) {
+    return mutex == 0 ? -1 : 0;
+}
+
+int pthread_mutex_lock(pthread_mutex_t *mutex) {
+    if (mutex == 0) {
+        return -1;
+    }
+    while (__atomic_test_and_set(&mutex->locked, __ATOMIC_ACQUIRE)) {
+        usleep(1000);
+    }
+    return 0;
+}
+
+int pthread_mutex_trylock(pthread_mutex_t *mutex) {
+    if (mutex == 0) {
+        return -1;
+    }
+    return __atomic_test_and_set(&mutex->locked, __ATOMIC_ACQUIRE) ? 1 : 0;
+}
+
+int pthread_mutex_unlock(pthread_mutex_t *mutex) {
+    if (mutex == 0) {
+        return -1;
+    }
+    __atomic_clear(&mutex->locked, __ATOMIC_RELEASE);
+    return 0;
+}
+
+int pthread_cond_init(pthread_cond_t *condition, const void *attr) {
+    (void)attr;
+    if (condition == 0) {
+        return -1;
+    }
+    __atomic_store_n(&condition->sequence, 0u, __ATOMIC_RELEASE);
+    return 0;
+}
+
+int pthread_cond_destroy(pthread_cond_t *condition) {
+    return condition == 0 ? -1 : 0;
+}
+
+int pthread_cond_wait(pthread_cond_t *condition, pthread_mutex_t *mutex) {
+    if (condition == 0 || mutex == 0) {
+        return -1;
+    }
+    unsigned int sequence = __atomic_load_n(&condition->sequence, __ATOMIC_ACQUIRE);
+    pthread_mutex_unlock(mutex);
+    while (__atomic_load_n(&condition->sequence, __ATOMIC_ACQUIRE) == sequence) {
+        usleep(1000);
+    }
+    pthread_mutex_lock(mutex);
+    return 0;
+}
+
+int pthread_cond_signal(pthread_cond_t *condition) {
+    if (condition == 0) {
+        return -1;
+    }
+    __atomic_add_fetch(&condition->sequence, 1u, __ATOMIC_RELEASE);
+    return 0;
+}
+
+int pthread_cond_broadcast(pthread_cond_t *condition) {
+    return pthread_cond_signal(condition);
+}
+
 void _exit(int status) {
     if (posix_registered) {
         struct message request;

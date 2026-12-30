@@ -1370,3 +1370,15 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 300,472 bytes.
 - Limits: sockets only, no pselect/epoll/edge/POLLPRI, timeval unchanged,
   no shutdown/options/peer credentials, non-socket select fails.
+
+## I16: pthread mutex and condition variables (2026-12-30)
+
+- User-space atomic mutex with usleep backoff and sequence-based condition
+  variable; no futex/kernel primitive.
+- `threadtest` covers TLS, join, two mutex workers and a condition handshake.
+- CI: exit 0 in **214.25 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 623,784 bytes; H618 base 440,368 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: spin/backoff, wake-all condition, no recursive/robust mutexes,
+  timed waits/cancellation/rwlock/barrier/keys, per-thread errno or
+  thread-directed signals, POSIX RPC concurrency unaddressed.

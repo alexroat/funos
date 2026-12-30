@@ -686,3 +686,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0115: TCP accept peer address and sequential listener replacement test.
 - ADR-0116: socket readiness and C poll (sockets only).
 - ADR-0117: select over socket poll and getpeername/getsockname.
+- ADR-0118: basic pthread mutex and condition variables (user-space spin/backoff).

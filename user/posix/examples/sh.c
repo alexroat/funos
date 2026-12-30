@@ -33,6 +33,32 @@ static void sigpipe_handler(int signum) {
 
 static volatile unsigned long thread_value = 0;
 static unsigned long thread_main_id = 0;
+static pthread_mutex_t thread_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t thread_cond = PTHREAD_COND_INITIALIZER;
+static volatile unsigned long thread_counter = 0;
+static volatile int thread_cond_ready = 0;
+static volatile int thread_cond_seen = 0;
+
+static void *thread_mutex_worker(void *argument) {
+    (void)argument;
+    for (int i = 0; i < 10; i++) {
+        pthread_mutex_lock(&thread_mutex);
+        thread_counter++;
+        pthread_mutex_unlock(&thread_mutex);
+    }
+    return (void *)0x4321;
+}
+
+static void *thread_cond_worker(void *argument) {
+    (void)argument;
+    pthread_mutex_lock(&thread_mutex);
+    thread_cond_ready = 1;
+    while (!thread_cond_seen) {
+        pthread_cond_wait(&thread_cond, &thread_mutex);
+    }
+    pthread_mutex_unlock(&thread_mutex);
+    return (void *)0x8765;
+}
 
 static void *thread_worker(void *argument) {
     if ((unsigned long)pthread_self() != thread_main_id) {
@@ -735,12 +761,47 @@ static int run_builtin(const char *name, const char *arguments,
             command_error("threadtest");
             return 1;
         }
-        if (thread_value == 0x5678 && result == (void *)0x1234) {
-            print_text("capax-thread: ok\n");
-            return 0;
+        if (thread_value != 0x5678 || result != (void *)0x1234) {
+            command_error("threadtest");
+            return 1;
         }
-        command_error("threadtest");
-        return 1;
+        thread_counter = 0;
+        pthread_t first;
+        pthread_t second;
+        void *mutex_result = 0;
+        if (pthread_create(&first, 0, thread_mutex_worker, 0) != 0 ||
+            pthread_create(&second, 0, thread_mutex_worker, 0) != 0 ||
+            pthread_join(first, &mutex_result) != 0 ||
+            mutex_result != (void *)0x4321 ||
+            pthread_join(second, &mutex_result) != 0 ||
+            mutex_result != (void *)0x4321 ||
+            thread_counter != 20) {
+            command_error("threadtest");
+            return 1;
+        }
+        thread_cond_ready = 0;
+        thread_cond_seen = 0;
+        pthread_t waiter;
+        if (pthread_create(&waiter, 0, thread_cond_worker, 0) != 0) {
+            command_error("threadtest");
+            return 1;
+        }
+        pthread_mutex_lock(&thread_mutex);
+        while (!thread_cond_ready) {
+            pthread_mutex_unlock(&thread_mutex);
+            usleep(1000);
+            pthread_mutex_lock(&thread_mutex);
+        }
+        thread_cond_seen = 1;
+        pthread_cond_signal(&thread_cond);
+        pthread_mutex_unlock(&thread_mutex);
+        if (pthread_join(waiter, &mutex_result) != 0 ||
+            mutex_result != (void *)0x8765) {
+            command_error("threadtest");
+            return 1;
+        }
+        print_text("capax-thread: ok\n");
+        return 0;
     }
     if (strcmp(name, "sigpipetest") == 0) {
         sigpipe_seen = 0;
