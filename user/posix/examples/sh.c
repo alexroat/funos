@@ -901,6 +901,55 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-poll: ok\n");
         return 0;
     }
+    if (strcmp(name, "nonblocktest") == 0) {
+        int tcp = socket(AF_INET, SOCK_STREAM, 0);
+        int udp = socket(AF_INET, SOCK_DGRAM, 0);
+        if (tcp < 3 || udp < 3 || fcntl(tcp, F_GETFL) != 0 ||
+            fcntl(tcp, F_SETFL, O_NONBLOCK) != 0 ||
+            fcntl(tcp, F_GETFL) != O_NONBLOCK ||
+            fcntl(udp, F_SETFL, O_NONBLOCK) != 0) {
+            command_error("nonblocktest");
+            return 1;
+        }
+        struct sockaddr_in address;
+        for (unsigned int i = 0; i < sizeof(address); i++) {
+            ((unsigned char *)&address)[i] = 0;
+        }
+        address.sin_family = AF_INET;
+        address.sin_port = htons(19003);
+        address.sin_addr.s_addr = 0;
+        if (bind(tcp, (struct sockaddr *)&address, sizeof(address)) != 0 ||
+            listen(tcp, 1) != 0) {
+            command_error("nonblocktest");
+            return 1;
+        }
+        errno = 0;
+        if (accept(tcp, 0, 0) != -1 || errno != EAGAIN) {
+            command_error("nonblocktest");
+            return 1;
+        }
+        struct sockaddr_in udp_address;
+        for (unsigned int i = 0; i < sizeof(udp_address); i++) {
+            ((unsigned char *)&udp_address)[i] = 0;
+        }
+        udp_address.sin_family = AF_INET;
+        udp_address.sin_port = htons(19004);
+        udp_address.sin_addr.s_addr = 0;
+        if (bind(udp, (struct sockaddr *)&udp_address, sizeof(udp_address)) != 0) {
+            command_error("nonblocktest");
+            return 1;
+        }
+        errno = 0;
+        char byte = 0;
+        if (recv(udp, &byte, 1, 0) != -1 || errno != EAGAIN) {
+            command_error("nonblocktest");
+            return 1;
+        }
+        close(tcp);
+        close(udp);
+        print_text("capax-nonblock: ok\n");
+        return 0;
+    }
     if (strcmp(name, "errortest") == 0) {
         errno = 0;
         if (open("/definitely-missing", O_RDONLY) != -1 || errno != ENOENT ||
@@ -1276,7 +1325,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest errortest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest errortest nonblocktest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

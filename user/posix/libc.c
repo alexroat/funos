@@ -109,6 +109,37 @@ static pid_t posix_pid_cache = 0;
 static pid_t posix_ppid_cache = 0;
 #define FAIL_ERRNO(code) do { errno = (code); return -1; } while (0)
 
+#define CAPAX_NONBLOCK_FDS 16
+static unsigned int posix_nonblock_flags[CAPAX_NONBLOCK_FDS];
+
+static int posix_fd_nonblock(int fd) {
+    if (fd < 3 || fd >= 3 + CAPAX_NONBLOCK_FDS) {
+        return 0;
+    }
+    return posix_nonblock_flags[fd - 3] != 0;
+}
+
+static int posix_nonblock_ready(int fd, short events) {
+    struct pollfd probe;
+    probe.fd = fd;
+    probe.events = events;
+    probe.revents = 0;
+    int ready = poll(&probe, 1, 0);
+    if (ready < 0) {
+        errno = EIO;
+        return -1;
+    }
+    if (ready == 0) {
+        errno = EAGAIN;
+        return 0;
+    }
+    if ((probe.revents & (events | POLLERR | POLLHUP | POLLNVAL)) == 0) {
+        errno = EAGAIN;
+        return 0;
+    }
+    return 1;
+}
+
 static unsigned long posix_signal_mask = 0;
 #define CAPAX_EVENT_CHILD_EXIT (1u << 31)
 static int posix_sigchld_pending = 0;
@@ -654,6 +685,30 @@ in_addr_t inet_addr(const char *text) {
     return htonl((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]);
 }
 
+int fcntl(int fd, int command, ...) {
+    if (fd < 3) {
+        FAIL_ERRNO(EBADF);
+    }
+    if (command == F_GETFL) {
+        if (fd >= 3 + CAPAX_NONBLOCK_FDS) {
+            FAIL_ERRNO(EBADF);
+        }
+        return posix_nonblock_flags[fd - 3] != 0 ? O_NONBLOCK : 0;
+    }
+    if (command == F_SETFL) {
+        va_list arguments;
+        va_start(arguments, command);
+        int flags = va_arg(arguments, int);
+        va_end(arguments);
+        if (fd >= 3 + CAPAX_NONBLOCK_FDS) {
+            FAIL_ERRNO(EBADF);
+        }
+        posix_nonblock_flags[fd - 3] = ((unsigned int)flags & O_NONBLOCK) != 0;
+        return 0;
+    }
+    FAIL_ERRNO(EINVAL);
+}
+
 int socket(int domain, int type, int protocol) {
     if (domain != AF_INET || (type != SOCK_STREAM && type != SOCK_DGRAM)) {
         FAIL_ERRNO(EINVAL);
@@ -1105,6 +1160,9 @@ int accept(int fd, struct sockaddr *address, socklen_t *length) {
             return (int)reply.words[1];
         }
         if (reply.tag == MSG_POSIX_DONE && reply.words[0] == 2) {
+            if (posix_fd_nonblock(fd)) {
+                FAIL_ERRNO(EAGAIN);
+            }
             usleep(1000);
             continue;
         }
@@ -1151,6 +1209,12 @@ ssize_t send(int fd, const void *buffer, size_t length, int flags) {
     if (fd < 3 || buffer == 0) {
         return -1;
     }
+    if (posix_fd_nonblock(fd)) {
+        int ready = posix_nonblock_ready(fd, POLLOUT);
+        if (ready <= 0) {
+            return -1;
+        }
+    }
     if (length > MAX_SOCKET_SEND) {
         length = MAX_SOCKET_SEND;
     }
@@ -1189,6 +1253,12 @@ ssize_t sendto(int fd, const void *buffer, size_t length, int flags,
     if (fd < 3 || buffer == 0 || address == 0 ||
         address_length < sizeof(struct sockaddr_in)) {
         return -1;
+    }
+    if (posix_fd_nonblock(fd)) {
+        int ready = posix_nonblock_ready(fd, POLLOUT);
+        if (ready <= 0) {
+            return -1;
+        }
     }
     const struct sockaddr_in *inet = (const struct sockaddr_in *)address;
     if (inet->sin_family != AF_INET) {
@@ -1231,6 +1301,12 @@ ssize_t recvfrom(int fd, void *buffer, size_t length, int flags,
     (void)flags;
     if (fd < 3 || buffer == 0) {
         return -1;
+    }
+    if (posix_fd_nonblock(fd)) {
+        int ready = posix_nonblock_ready(fd, POLLIN);
+        if (ready <= 0) {
+            return -1;
+        }
     }
     if (length > MAX_SOCKET_RECVFROM) {
         length = MAX_SOCKET_RECVFROM;
@@ -1283,6 +1359,12 @@ ssize_t recv(int fd, void *buffer, size_t length, int flags) {
     (void)flags;
     if (fd < 3 || buffer == 0) {
         return -1;
+    }
+    if (posix_fd_nonblock(fd)) {
+        int ready = posix_nonblock_ready(fd, POLLIN);
+        if (ready <= 0) {
+            return -1;
+        }
     }
     if (length == 0) {
         return 0;

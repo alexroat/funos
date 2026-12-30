@@ -1487,3 +1487,13 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 304,568 bytes.
 - Limits: static local-exec C TLS only, no dynamic TLS/DTV/dtors, private TCB
   ABI, fixed threads, AArch64-specific.
+
+## I27: non-blocking sockets (2026-12-30)
+
+- libc fcntl F_GETFL/F_SETFL/O_NONBLOCK; accept/recv/send EAGAIN via poll;
+  nonblocktest runs in tcp-server target (network-enabled).
+- CI: exit 0 in **238.72 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 756,856 bytes; H618 base 486,024 bytes (under
+  512 KiB); native image 304,568 bytes.
+- Limits: local flag table, readiness race, server remains blocking, no
+  read/write/connect nonblock, no other fcntl, no SIGPIPE/ECONNRESET.
