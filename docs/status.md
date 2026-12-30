@@ -96,6 +96,19 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   claimed from QEMU TCG.
 
 
+## I23: static heap `malloc`/`free`/`calloc`/`realloc` (2026-12-30)
+
+- 64 KiB aligned BSS heap per C image, first-fit blocks with split/coalesce and
+  atomic spinlock; C malloc/free/calloc/realloc and `<stdlib.h>`.
+- No kernel syscall or mapping added. `malloctest` allocates/frees, verifies
+  calloc zeroing and realloc data preservation.
+- CI: **219.98 s, 159 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  668,840 bytes, H618 base 456,752 bytes (under 512 KiB), native image
+  304,568 bytes.
+- Limits: fixed 64 KiB, no mmap/brk/grow, no thread caches/arena, invalid/double
+  free unchecked, no stdio/errno/atexit integration yet.
+
+
 ## I22: `lseek` on regular files (2026-12-30)
 
 - FS service `MSG_FS_SEEK` supports SEEK_SET/CUR/END, derives size from FAT32
@@ -1992,7 +2005,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 231.22 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept with peer address, two sequential connections, socket poll/select, names and TCP shutdown half-close + UDP bind/sendto/recvfrom), pipe/file/device poll, pthread mutex/cond, async SIGCHLD, stat/fstat, dup/dup2, lseek, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero` POSIX pseudo-devices, user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept, poll/select readiness, names, peer address and two sequential real host clients through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + async SIGCHLD + stdio/redirection + N-stage pipeline/stdin + thread/TLS/mutex/cond + poll + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 219.98 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept with peer address, two sequential connections, socket poll/select, names and TCP shutdown half-close + UDP bind/sendto/recvfrom), pipe/file/device poll, pthread mutex/cond, async SIGCHLD, stat/fstat, dup/dup2, lseek, malloc/free, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero` POSIX pseudo-devices, user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept, poll/select readiness, names, peer address and two sequential real host clients through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + async SIGCHLD + stdio/redirection + N-stage pipeline/stdin + thread/TLS/mutex/cond + poll + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -2307,3 +2320,4 @@ boundary
 - 2026-12-30: I20 C stat/lstat/fstat + FS stat-by-fd (ADR-0122); polltest checks file size/type; CI 261.07 s, 159 smokes, 0 warnings, 105 host tests; full QEMU initrd 644,264 bytes, H618 base 440,368 bytes, native 300,472 bytes.
 - 2026-12-30: I21 general dup/dup2 (ADR-0123); duptest; CI 219.76 s, 159 smokes, 0 warnings, 105 host tests; full QEMU initrd 656,552 bytes, H618 base 448,560 bytes, native 300,472 bytes.
 - 2026-12-30: I22 lseek on files (ADR-0124); seektest; CI 231.22 s, 159 smokes, 0 warnings, 105 host tests; full QEMU initrd 664,744 bytes, H618 base 456,752 bytes, native 304,568 bytes.
+- 2026-12-30: I23 static heap malloc/free/calloc/realloc (ADR-0125); malloctest; CI 219.98 s, 159 smokes, 0 warnings, 105 host tests; full QEMU initrd 668,840 bytes, H618 base 456,752 bytes, native 304,568 bytes.

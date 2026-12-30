@@ -9,6 +9,7 @@
 #include <sys/select.h>
 #include <sys/time.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -907,6 +908,41 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-dup: ok\n");
         return 0;
     }
+    if (strcmp(name, "malloctest") == 0) {
+        unsigned char *first = (unsigned char *)malloc(128);
+        unsigned char *second = (unsigned char *)malloc(256);
+        if (first == 0 || second == 0) {
+            command_error("malloctest");
+            return 1;
+        }
+        first[0] = 'a';
+        second[0] = 'b';
+        free(first);
+        unsigned char *third = (unsigned char *)malloc(64);
+        unsigned char *zeroed = (unsigned char *)calloc(8, 8);
+        if (third == 0 || zeroed == 0 || zeroed[63] != 0) {
+            command_error("malloctest");
+            return 1;
+        }
+        third[0] = 'c';
+        unsigned char *grown = (unsigned char *)malloc(16);
+        if (grown == 0) {
+            command_error("malloctest");
+            return 1;
+        }
+        grown[0] = 'z';
+        grown = (unsigned char *)realloc(grown, 1024);
+        if (grown == 0 || grown[0] != 'z') {
+            command_error("malloctest");
+            return 1;
+        }
+        free(second);
+        free(third);
+        free(zeroed);
+        free(grown);
+        print_text("capax-malloc: ok\n");
+        return 0;
+    }
     if (strcmp(name, "seektest") == 0) {
         int fd = open("/seek.out", O_RDWR | O_CREAT | O_TRUNC);
         if (fd < 0 || write(fd, "abcdef", 6) != 6 ||
@@ -1175,7 +1211,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest malloctest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

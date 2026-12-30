@@ -1445,3 +1445,13 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 304,568 bytes.
 - Limits: 32-bit offsets, no O_APPEND/ftruncate/pread/pwrite/mmap, no directory
   seek, no ESPIPE errno.
+
+## I23: static heap malloc (2026-12-30)
+
+- 64 KiB BSS heap, first-fit/split/coalesce, atomic spinlock; malloc/free/
+  calloc/realloc; malloctest.
+- CI: exit 0 in **219.98 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 668,840 bytes; H618 base 456,752 bytes (under
+  512 KiB); native image 304,568 bytes.
+- Limits: fixed heap, no mmap/brk, no thread caches, invalid frees unchecked,
+  no stdio/errno/atexit integration.

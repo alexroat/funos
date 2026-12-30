@@ -26,6 +26,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <poll.h>
+#include <stdlib.h>
 #include <sys/select.h>
 #include <sys/time.h>
 
@@ -2373,6 +2374,125 @@ int dup2(int oldfd, int newfd) {
         }
     }
     return newfd;
+}
+
+struct malloc_block {
+    unsigned long size;
+    struct malloc_block *next;
+    unsigned long free;
+    unsigned long pad;
+};
+
+static unsigned char malloc_heap[64 * 1024] __attribute__((aligned(16)));
+static struct malloc_block *malloc_head = 0;
+static volatile int malloc_lock = 0;
+
+static void malloc_lock_acquire(void) {
+    while (__atomic_test_and_set(&malloc_lock, __ATOMIC_ACQUIRE)) {
+    }
+}
+
+static void malloc_lock_release(void) {
+    __atomic_clear(&malloc_lock, __ATOMIC_RELEASE);
+}
+
+static void malloc_init(void) {
+    if (malloc_head != 0) {
+        return;
+    }
+    malloc_head = (struct malloc_block *)malloc_heap;
+    malloc_head->size = sizeof(malloc_heap) - sizeof(struct malloc_block);
+    malloc_head->next = 0;
+    malloc_head->free = 1;
+}
+
+void *malloc(size_t size) {
+    if (size == 0) {
+        size = 1;
+    }
+    if (size > sizeof(malloc_heap)) {
+        return 0;
+    }
+    size = (size + 15UL) & ~15UL;
+    malloc_lock_acquire();
+    malloc_init();
+    struct malloc_block *block = malloc_head;
+    while (block != 0) {
+        if (block->free && block->size >= size) {
+            if (block->size >= size + sizeof(struct malloc_block) + 16) {
+                struct malloc_block *remainder =
+                    (struct malloc_block *)((unsigned char *)(block + 1) + size);
+                remainder->size = block->size - size - sizeof(struct malloc_block);
+                remainder->next = block->next;
+                remainder->free = 1;
+                block->size = size;
+                block->next = remainder;
+            }
+            block->free = 0;
+            malloc_lock_release();
+            return (void *)(block + 1);
+        }
+        block = block->next;
+    }
+    malloc_lock_release();
+    return 0;
+}
+
+void free(void *pointer) {
+    if (pointer == 0) {
+        return;
+    }
+    struct malloc_block *block =
+        ((struct malloc_block *)pointer) - 1;
+    malloc_lock_acquire();
+    block->free = 1;
+    struct malloc_block *cursor = malloc_head;
+    while (cursor != 0 && cursor->next != 0) {
+        if (cursor->free && cursor->next->free) {
+            cursor->size += sizeof(struct malloc_block) + cursor->next->size;
+            cursor->next = cursor->next->next;
+        } else {
+            cursor = cursor->next;
+        }
+    }
+    malloc_lock_release();
+}
+
+void *calloc(size_t count, size_t size) {
+    if (count != 0 && size > (size_t)-1 / count) {
+        return 0;
+    }
+    size_t total = count * size;
+    unsigned char *memory = (unsigned char *)malloc(total);
+    if (memory == 0) {
+        return 0;
+    }
+    for (size_t i = 0; i < total; i++) {
+        memory[i] = 0;
+    }
+    return memory;
+}
+
+void *realloc(void *pointer, size_t size) {
+    if (pointer == 0) {
+        return malloc(size);
+    }
+    if (size == 0) {
+        free(pointer);
+        return 0;
+    }
+    struct malloc_block *block = ((struct malloc_block *)pointer) - 1;
+    size_t old_size = (size_t)block->size;
+    unsigned char *memory = (unsigned char *)malloc(size);
+    if (memory == 0) {
+        return 0;
+    }
+    size_t copy = old_size < size ? old_size : size;
+    for (size_t i = 0; i < copy; i++) {
+        memory[i] = ((unsigned char *)pointer)[i];
+    }
+    free(pointer);
+    return memory;
 }
 
 #define PTHREAD_MAX 4
