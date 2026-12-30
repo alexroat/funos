@@ -63,8 +63,8 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   name, verifies it through `opendir/readdir`, and `chdir`/`getcwd`/`rmdir` a
   58-byte directory; native terminal smoke uses a 57-byte name and
   host-verifies it after reboot. Host `tools/fat32.py` parses LFN entries.
-- H618 reduced initrd is 494,216 bytes (below the 512 KiB limit at this
-  checkpoint).
+- H618 reduced initrd is 436,728 bytes (below the 512 KiB limit at this
+  checkpoint; section GC restored headroom).
 - Full CI with full LFN/path/CWD chunking: **140.16 s**, **150 smoke OK**, **0
   warnings**, **105 host tests**.
 
@@ -94,6 +94,20 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
 - **Performance baseline is not yet measured.** The next sub-increment is the
   HVF/KVM baseline harness and hop/copy counters; no performance number is
   claimed from QEMU TCG.
+
+
+## I32: C image section GC (2026-12-30)
+
+- `capax-cc` now compiles with `-ffunction-sections -fdata-sections` and links
+  with `--gc-sections`; entry `_start` and reachable TLS/pthread/signal/socket
+  code are retained.
+- Sizes: hello.elf 37,496 -> 8,768; sh.elf 58,056 -> 49,832; u.elf 41,592 ->
+  21,056; full QEMU initrd 765,048 -> 535,136; H618 base 494,216 -> 436,728.
+- CI: **242.80 s, 159 smoke OK, 0 warnings, 105 host tests**; full QEMU initrd
+  535,136 bytes, H618 base 436,728 bytes (margin ~87 KiB), native image
+  304,568 bytes.
+- Limits: no LTO, no shared libc, no runtime performance claim; TCG timings are
+  correctness only.
 
 
 ## I31: `/dev/console` input verified (2026-12-30)
@@ -2146,7 +2160,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 242.89 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept with peer address, two sequential connections, socket poll/select, names, TCP shutdown half-close, non-blocking accept/recv/send, socket SIGPIPE/EPIPE with MSG_NOSIGNAL and UDP bind/sendto/recvfrom), pipe/file/device poll, pthread mutex/cond, async SIGCHLD, stat/fstat, dup/dup2, lseek, malloc/free/stdio/errno, static __thread TLS, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero`/`/dev/console` POSIX devices (console via native capability), user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept, poll/select readiness, names, peer address and two sequential real host clients through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + async SIGCHLD + stdio/redirection + N-stage pipeline/stdin + thread/TLS/mutex/cond + poll + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 242.80 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept with peer address, two sequential connections, socket poll/select, names, TCP shutdown half-close, non-blocking accept/recv/send, socket SIGPIPE/EPIPE with MSG_NOSIGNAL and UDP bind/sendto/recvfrom), pipe/file/device poll, pthread mutex/cond, async SIGCHLD, stat/fstat, dup/dup2, lseek, malloc/free/stdio/errno, static __thread TLS, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero`/`/dev/console` POSIX devices (console via native capability), user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 105 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept, poll/select readiness, names, peer address and two sequential real host clients through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + async SIGCHLD + stdio/redirection + N-stage pipeline/stdin + thread/TLS/mutex/cond + poll + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -2470,3 +2484,4 @@ boundary
 - 2026-12-30: I29 wc/head/grep/touch in u (ADR-0131); shell smoke utility sequence; CI 242.67 s, 159 smokes, 0 warnings, 105 host tests; full QEMU initrd 760,952 bytes, H618 base 490,120 bytes, native 304,568 bytes.
 - 2026-12-30: I30 /dev/console via console caps at spawn + has_net setup flag (ADR-0132); consoletest output; CI 247.32 s, 159 smokes, 0 warnings, 105 host tests; full QEMU initrd 760,952 bytes, H618 base 490,120 bytes, native 304,568 bytes.
 - 2026-12-30: I31 /dev/console input verified via consoleinputtest (ADR-0132 amendment); CI 242.89 s, 159 smokes, 0 warnings, 105 host tests; full QEMU initrd 765,048 bytes, H618 base 494,216 bytes, native 304,568 bytes.
+- 2026-12-30: I32 C section GC (ADR-0133); hello 8,768, sh 49,832, u 21,056; initrd 535,136, H618 436,728, native 304,568; CI 242.80 s, 159 smokes, 0 warnings, 105 host tests.

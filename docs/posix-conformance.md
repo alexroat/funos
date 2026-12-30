@@ -52,7 +52,7 @@ bring-up bridge with listed limits; **N** not implemented.
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| C compiler wrapper | P | `tools/capax-cc` (clang + rust-lld + compact C linker script, `--strip-all`), static arm64 (ADR-0078, ADR-0083). |
+| C compiler wrapper | P | `tools/capax-cc` (clang + rust-lld + compact C linker script, `--strip-all`, `-ffunction-sections -fdata-sections` + `--gc-sections`), static arm64 (ADRs 0078/0083/0133). |
 | crt0/startup | P | `_start` → `main` → `_exit`; no argv/env, no constructors, no TLS. |
 | libc I/O | P | console read/write, file open/read/write/close, stat/lstat/fstat, dup/dup2, lseek (32-bit, files), chdir/getcwd, mkdir/unlink/rmdir, string functions, static-heap malloc/free/calloc/realloc, unbuffered stdio/printf subset, fcntl O_NONBLOCK, per-thread errno (common wrappers); no locale, scanf/fgets/fseek. |
 | Directories | P | `opendir/readdir/closedir` and stat by path/fd; no seek/tell on directories. |
@@ -79,7 +79,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **242.89 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **242.80 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

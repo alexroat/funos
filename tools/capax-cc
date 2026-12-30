@@ -70,7 +70,7 @@ fi
 
 TEMP=$(mktemp -d "${TMPDIR:-/tmp}/capax-cc.XXXXXX")
 trap 'rm -rf "$TEMP"' EXIT
-CFLAGS="-target aarch64-none-elf -ffreestanding -nostdinc -isystem $ROOT/user/posix/include -fno-stack-protector -fno-pic -fno-pie -fno-builtin -mgeneral-regs-only -mno-outline-atomics -O2 -c"
+CFLAGS="-target aarch64-none-elf -ffreestanding -nostdinc -isystem $ROOT/user/posix/include -fno-stack-protector -fno-pic -fno-pie -fno-builtin -mgeneral-regs-only -mno-outline-atomics -O2 -ffunction-sections -fdata-sections -c"
 OBJECTS=""
 
 "$CLANG" $CFLAGS "$ROOT/user/posix/libc.c" -o "$TEMP/libc.o"
@@ -90,5 +90,5 @@ done
 
 OUTDIR=$(dirname -- "$OUTPUT")
 mkdir -p "$OUTDIR"
-"$LINKER" -flavor gnu --strip-all -T "$ROOT/targets/arm64-user-c.ld" -o "$OUTPUT" $OBJECTS
+"$LINKER" -flavor gnu --strip-all --gc-sections -T "$ROOT/targets/arm64-user-c.ld" -o "$OUTPUT" $OBJECTS
 echo "capax-cc: $OUTPUT"

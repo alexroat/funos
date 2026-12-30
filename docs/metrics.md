@@ -1536,3 +1536,12 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB, margin ~30 KiB); native image 304,568 bytes.
 - Limits: single-byte blocking read, single-threaded POSIX service, no
   tty/termios/job control, shared input queue, no device-manager bridge.
+
+## I32: C image section GC (2026-12-30)
+
+- `-ffunction-sections -fdata-sections` + `--gc-sections`; entry and reachable
+  TLS/pthread/signal/socket code retained.
+- hello 8,768; sh 49,832; u 21,056; full initrd 535,136; H618 base 436,728;
+  native 304,568.
+- CI: exit 0 in **242.80 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. H618 margin ~87 KiB.

@@ -701,3 +701,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0130: socket send EPIPE/SIGPIPE and MSG_NOSIGNAL.
 - ADR-0131: base utilities wc/head/grep/touch in multicall u.
 - ADR-0132: /dev/console via console capabilities passed at spawn.
+- ADR-0133: C image function/data section GC (`--gc-sections`).
