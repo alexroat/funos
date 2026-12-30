@@ -1954,6 +1954,36 @@ fn handle_name(reply: u32, message: &rt::Message) {
 
 fn handle_poll(reply: u32, message: &rt::Message) {
     let app_fd = message.words[0];
+    if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {
+        let mut ready = 0u32;
+        if pipe_id < MAX_PIPES as u32 {
+            let index = pipe_id as usize;
+            let (length, readers, writers) = unsafe {
+                (
+                    PIPES[index].length,
+                    PIPES[index].readers,
+                    PIPES[index].writers,
+                )
+            };
+            if read {
+                if length > 0 || writers == 0 {
+                    ready |= 1;
+                }
+            } else if readers > 0 && (length as usize) < PIPE_BUFFER {
+                ready |= 4;
+            }
+        }
+        send_poll_result(reply, ready);
+        return;
+    }
+    if app_special_fd(app_fd).is_some() {
+        send_poll_result(reply, 1 | 4);
+        return;
+    }
+    if app_service_fd(app_fd).is_some() {
+        send_poll_result(reply, 1 | 4);
+        return;
+    }
     let net_id = match app_socket_fd(app_fd) {
         Some(id) => id,
         None => {

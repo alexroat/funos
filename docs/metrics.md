@@ -1382,3 +1382,14 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: spin/backoff, wake-all condition, no recursive/robust mutexes,
   timed waits/cancellation/rwlock/barrier/keys, per-thread errno or
   thread-directed signals, POSIX RPC concurrency unaddressed.
+
+## I17: poll/select for pipes, regular files and pseudo devices (2026-12-30)
+
+- POSIX poll reports pipe data/EOF, pipe write space, regular file ready and
+  `/dev/null`/`/dev/zero` ready; sockets use net readiness.
+- `polltest`: pipe empty/data/EOF, select timeout 0, regular file and /dev/null.
+- CI: exit 0 in **216.91 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 623,784 bytes; H618 base 440,368 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: console stdio not pollable, regular files always ready, no
+  event queue, no async SIGCHLD, socket shutdown/options or peer credentials.

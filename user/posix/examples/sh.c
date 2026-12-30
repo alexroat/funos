@@ -803,6 +803,70 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-thread: ok\n");
         return 0;
     }
+    if (strcmp(name, "polltest") == 0) {
+        int fds[2];
+        if (pipe(fds) != 0) {
+            command_error("polltest");
+            return 1;
+        }
+        struct pollfd pending;
+        pending.fd = fds[0];
+        pending.events = POLLIN;
+        pending.revents = 0;
+        if (poll(&pending, 1, 0) != 0 || write(fds[1], "p", 1) != 1 ||
+            poll(&pending, 1, 0) != 1 || (pending.revents & POLLIN) == 0) {
+            command_error("polltest");
+            return 1;
+        }
+        char byte = 0;
+        if (read(fds[0], &byte, 1) != 1 || byte != 'p') {
+            command_error("polltest");
+            return 1;
+        }
+        fd_set readable;
+        struct timeval timeout;
+        FD_ZERO(&readable);
+        FD_SET(fds[0], &readable);
+        timeout.tv_sec = 0;
+        timeout.tv_usec = 0;
+        if (select(fds[0] + 1, &readable, 0, 0, &timeout) != 0) {
+            command_error("polltest");
+            return 1;
+        }
+        if (close(fds[1]) != 0 || poll(&pending, 1, 0) != 1 ||
+            (pending.revents & POLLIN) == 0) {
+            command_error("polltest");
+            return 1;
+        }
+        if (close(fds[0]) != 0) {
+            command_error("polltest");
+            return 1;
+        }
+        int file_fd = open("/polltest.out", O_WRONLY | O_CREAT | O_TRUNC);
+        struct pollfd file_poll;
+        file_poll.fd = file_fd;
+        file_poll.events = POLLIN | POLLOUT;
+        file_poll.revents = 0;
+        if (file_fd < 0 || poll(&file_poll, 1, 0) != 1 ||
+            (file_poll.revents & POLLOUT) == 0 ||
+            close(file_fd) != 0 || unlink("/polltest.out") != 0) {
+            command_error("polltest");
+            return 1;
+        }
+        int null_fd = open("/dev/null", O_RDWR);
+        struct pollfd null_poll;
+        null_poll.fd = null_fd;
+        null_poll.events = POLLIN | POLLOUT;
+        null_poll.revents = 0;
+        if (null_fd < 0 || poll(&null_poll, 1, 0) != 1 ||
+            (null_poll.revents & (POLLIN | POLLOUT)) != (POLLIN | POLLOUT) ||
+            close(null_fd) != 0) {
+            command_error("polltest");
+            return 1;
+        }
+        print_text("capax-poll: ok\n");
+        return 0;
+    }
     if (strcmp(name, "sigpipetest") == 0) {
         sigpipe_seen = 0;
         if (signal(SIGPIPE, sigpipe_handler) == SIG_ERR) {
@@ -854,6 +918,17 @@ static int run_builtin(const char *name, const char *arguments,
     }
     if (strcmp(name, "devtest") == 0) {
         char buffer[4];
+        int file_fd = open("/polltest.out", O_WRONLY | O_CREAT | O_TRUNC);
+        struct pollfd file_poll;
+        file_poll.fd = file_fd;
+        file_poll.events = POLLIN | POLLOUT;
+        file_poll.revents = 0;
+        if (file_fd < 0 || poll(&file_poll, 1, 0) != 1 ||
+            (file_poll.revents & POLLOUT) == 0 ||
+            close(file_fd) != 0 || unlink("/polltest.out") != 0) {
+            command_error("polltest");
+            return 1;
+        }
         int null_fd = open("/dev/null", O_RDWR);
         if (null_fd < 0 || write(null_fd, "abc", 3) != 3 ||
             read(null_fd, buffer, 4) != 0 || close(null_fd) != 0) {
@@ -999,7 +1074,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest sigpipetest execsigtest devtest tcpserver exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {
