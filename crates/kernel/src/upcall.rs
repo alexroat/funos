@@ -9,6 +9,10 @@ use crate::sync::IrqLock;
 const MAX_PROCESSES: usize = crate::process::MAX_PROCESSES;
 const SAVED_FRAME_BYTES: usize = 1024;
 
+/// Reserved generic process-lifecycle event: a child process exited.
+/// User space decides what this event means (POSIX maps it to SIGCHLD).
+pub const EVENT_CHILD_EXIT: u32 = 1 << 31;
+
 #[derive(Clone, Copy)]
 struct Upcall {
     armed: bool,
@@ -49,8 +53,21 @@ pub fn arm(process: usize, entry: u64, link: u64, mask: u32) -> bool {
     state.armed = true;
     state.entry = entry;
     state.link = link;
-    state.mask = mask;
+    // Process lifecycle events are not maskable by signal masks.
+    state.mask = mask & !EVENT_CHILD_EXIT;
     true
+}
+
+/// Set a generic lifecycle event bit. Unlike signal bits, the event only wakes
+/// a process that has an armed upcall vector.
+pub fn signal_event(process: usize, bits: u32) -> bool {
+    if process >= MAX_PROCESSES || bits == 0 {
+        return false;
+    }
+    let mut states = UPCALLS.lock();
+    let state = &mut states[process];
+    state.pending |= bits;
+    state.armed && state.pending & !state.mask != 0
 }
 
 /// Set pending bits for a target process. Returns true when the pending set

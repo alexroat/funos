@@ -98,6 +98,9 @@ static int posix_ids_known = 0;
 static pid_t posix_pid_cache = 0;
 static pid_t posix_ppid_cache = 0;
 static unsigned long posix_signal_mask = 0;
+#define CAPAX_EVENT_CHILD_EXIT (1u << 31)
+static int posix_sigchld_pending = 0;
+static int posix_signal_active = 0;
 static unsigned int posix_stdio_fd[3] = {0, 0, 0};
 static int posix_stdio_known = 0;
 static void capax_signal_dispatch(unsigned int bits);
@@ -311,7 +314,7 @@ static int ensure_posix_client(void) {
         capax_release(endpoint);
         return -1;
     }
-    posix_signal_mask = initial_mask;
+    posix_signal_mask = initial_mask & 0x7fffffffu;
     posix_stdio_known = 1;
     posix_registered = 1;
     capax_upcall_arm((unsigned long)capax_signal_dispatch,
@@ -1916,40 +1919,63 @@ static int signal_get_action(int signum, unsigned long *handler,
     if (ok) {
         *handler = ((unsigned long)reply.words[1] << 32) | reply.words[0];
         *flags = reply.words[2];
-        *mask = reply.words[3];
+        *mask = reply.words[3] & 0x7fffffffu;
         *default_action = reply.words[4];
     }
     capax_release(endpoint);
     return ok ? 0 : -1;
 }
 
+static void signal_dispatch_one(int signum) {
+    unsigned long handler = 0;
+    unsigned int flags = 0;
+    unsigned long mask = 0;
+    unsigned int default_action = 0;
+    if (signal_get_action(signum, &handler, &flags, &mask,
+                          &default_action) != 0) {
+        return;
+    }
+    (void)flags;
+    (void)mask;
+    if (handler == 1) {
+        return;
+    }
+    if (handler == 0) {
+        if (default_action == 1) {
+            _exit(128 + signum);
+        }
+        return;
+    }
+    posix_signal_active = 1;
+    ((sighandler_t)handler)(signum);
+    posix_signal_active = 0;
+}
+
+static void signal_deliver_pending(void) {
+    if (!posix_sigchld_pending || posix_signal_active) {
+        return;
+    }
+    if ((posix_signal_mask & (1UL << (SIGCHLD - 1))) != 0) {
+        return;
+    }
+    posix_sigchld_pending = 0;
+    signal_dispatch_one(SIGCHLD);
+}
+
 static void capax_signal_dispatch(unsigned int bits) {
-    for (int signum = 1; signum <= NSIG; signum++) {
+    if ((bits & CAPAX_EVENT_CHILD_EXIT) != 0) {
+        bits &= ~CAPAX_EVENT_CHILD_EXIT;
+        posix_sigchld_pending = 1;
+        signal_deliver_pending();
+    }
+    for (int signum = 1; signum < NSIG; signum++) {
         unsigned int bit = 1u << (unsigned int)(signum - 1);
         if ((bits & bit) == 0) {
             continue;
         }
-        unsigned long handler = 0;
-        unsigned int flags = 0;
-        unsigned long mask = 0;
-        unsigned int default_action = 0;
-        if (signal_get_action(signum, &handler, &flags, &mask,
-                              &default_action) != 0) {
-            continue;
-        }
-        (void)flags;
-        (void)mask;
-        if (handler == 1) {
-            continue;
-        }
-        if (handler == 0) {
-            if (default_action == 1) {
-                _exit(128 + signum);
-            }
-            continue;
-        }
-        ((sighandler_t)handler)(signum);
+        signal_dispatch_one(signum);
     }
+    signal_deliver_pending();
 }
 
 static int send_signal_request(unsigned int tag, struct message *request,
@@ -1969,7 +1995,7 @@ static int send_signal_request(unsigned int tag, struct message *request,
 
 int sigaction(int signum, const struct sigaction *act,
               struct sigaction *oldact) {
-    if (signum <= 0 || signum > NSIG) {
+    if (signum <= 0 || signum >= NSIG) {
         return -1;
     }
     struct message request;
@@ -2043,9 +2069,10 @@ int sigprocmask(int how, const sigset_t *set, sigset_t *oldset) {
     if (oldset != 0) {
         *oldset = (sigset_t)reply.words[0];
     }
-    posix_signal_mask = reply.words[1];
+    posix_signal_mask = reply.words[1] & 0x7fffffffu;
     capax_upcall_arm((unsigned long)capax_signal_dispatch,
                      (unsigned long)capax_upcall_return, posix_signal_mask);
+    signal_deliver_pending();
     return 0;
 }
 
@@ -2084,12 +2111,12 @@ int sigfillset(sigset_t *set) {
     if (set == 0) {
         return -1;
     }
-    *set = ~(sigset_t)0;
+    *set = (sigset_t)((1UL << (NSIG - 1)) - 1UL);
     return 0;
 }
 
 int sigaddset(sigset_t *set, int signum) {
-    if (set == 0 || signum <= 0 || signum > NSIG) {
+    if (set == 0 || signum <= 0 || signum >= NSIG) {
         return -1;
     }
     *set |= (sigset_t)1 << (unsigned int)(signum - 1);
@@ -2097,7 +2124,7 @@ int sigaddset(sigset_t *set, int signum) {
 }
 
 int sigdelset(sigset_t *set, int signum) {
-    if (set == 0 || signum <= 0 || signum > NSIG) {
+    if (set == 0 || signum <= 0 || signum >= NSIG) {
         return -1;
     }
     *set &= ~((sigset_t)1 << (unsigned int)(signum - 1));
@@ -2105,7 +2132,7 @@ int sigdelset(sigset_t *set, int signum) {
 }
 
 int sigismember(const sigset_t *set, int signum) {
-    if (set == 0 || signum <= 0 || signum > NSIG) {
+    if (set == 0 || signum <= 0 || signum >= NSIG) {
         return -1;
     }
     return ((*set & ((sigset_t)1 << (unsigned int)(signum - 1))) != 0) ? 1 : 0;

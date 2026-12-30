@@ -873,7 +873,7 @@ fn pipe_read(pipe_id: u32, maximum: usize, reply: u32) {
 }
 
 fn signal_native_process(native_pid: u32, signal: u32) {
-    if signal == 0 || signal > MAX_SIGNALS as u32 {
+    if signal == 0 || signal >= MAX_SIGNALS as u32 {
         return;
     }
     if let Some(index) = proc_by_native(native_pid) {
@@ -2306,7 +2306,7 @@ fn handle_exec_reset(reply: u32, client_index: usize) {
 fn handle_kill(reply: u32, message: &rt::Message) {
     let target_pid = message.words[0] as i32;
     let signal = message.words[1];
-    if target_pid <= 0 || signal == 0 || signal > MAX_SIGNALS as u32 {
+    if target_pid <= 0 || signal == 0 || signal >= MAX_SIGNALS as u32 {
         send_done(reply, 1);
         return;
     }
@@ -2344,7 +2344,7 @@ fn handle_kill(reply: u32, message: &rt::Message) {
 
 fn handle_sigaction(reply: u32, message: &rt::Message, client_index: usize) {
     let signal = message.words[0];
-    if signal == 0 || signal > MAX_SIGNALS as u32 || signal == 9 || signal == 19 {
+    if signal == 0 || signal >= MAX_SIGNALS as u32 || signal == 9 || signal == 19 {
         send_done(reply, 1);
         return;
     }
@@ -2356,12 +2356,13 @@ fn handle_sigaction(reply: u32, message: &rt::Message, client_index: usize) {
             return;
         }
     };
-    let old = unsafe { PROCS[proc_index].actions[(signal - 1) as usize] };
+    let mut old = unsafe { PROCS[proc_index].actions[(signal - 1) as usize] };
+    old.mask &= 0x7fff_ffff;
     if message.words[5] != 0 {
         let action = SignalAction {
             handler: ((message.words[2] as u64) << 32) | message.words[1] as u64,
             flags: message.words[3],
-            mask: message.words[4],
+            mask: message.words[4] & 0x7fff_ffff,
         };
         unsafe {
             PROCS[proc_index].actions[(signal - 1) as usize] = action;
@@ -2388,9 +2389,10 @@ fn handle_sigprocmask(reply: u32, message: &rt::Message, client_index: usize) {
             return;
         }
     };
-    let old = unsafe { PROCS[proc_index].mask };
+    let old = unsafe { PROCS[proc_index].mask } & 0x7fff_ffff;
     let mut new = old;
     if has_set {
+        let set = set & 0x7fff_ffff;
         match how {
             0 => new |= set,
             1 => new &= !set,
@@ -2403,6 +2405,7 @@ fn handle_sigprocmask(reply: u32, message: &rt::Message, client_index: usize) {
     }
     // SIGKILL (9) and SIGSTOP (19) are never blockable.
     new &= !((1u32 << 8) | (1u32 << 18));
+    new &= 0x7fff_ffff;
     unsafe {
         PROCS[proc_index].mask = new;
     }
@@ -2418,7 +2421,7 @@ fn handle_signal_action(reply_cap: u32, message: &rt::Message, client_index: usi
         return;
     }
     let signal = message.words[0];
-    if signal == 0 || signal > MAX_SIGNALS as u32 {
+    if signal == 0 || signal >= MAX_SIGNALS as u32 {
         send_done(reply_cap, 1);
         let _ = rt::cap_revoke(reply_cap);
         return;
@@ -2496,7 +2499,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         let mut reply = rt::Message::new(rt::MSG_POSIX_DONE);
         reply.words[0] = 0;
         reply.words[1] = if let Some(proc_index) = proc_by_native(pid) {
-            unsafe { PROCS[proc_index].mask }
+            unsafe { PROCS[proc_index].mask & 0x7fff_ffff }
         } else {
             0
         };

@@ -24,6 +24,13 @@ static void upcall_handler(unsigned bits) {
 
 static volatile unsigned signal_seen = 0;
 static volatile unsigned sigpipe_seen = 0;
+static volatile unsigned sigchld_seen = 0;
+
+static void sigchld_handler(int signum) {
+    if (signum == SIGCHLD) {
+        sigchld_seen = 1;
+    }
+}
 
 static void sigpipe_handler(int signum) {
     if (signum == SIGPIPE) {
@@ -867,6 +874,34 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-poll: ok\n");
         return 0;
     }
+    if (strcmp(name, "sigchldtest") == 0) {
+        sigchld_seen = 0;
+        if (signal(SIGCHLD, sigchld_handler) == SIG_ERR) {
+            command_error("sigchldtest");
+            return 1;
+        }
+        pid_t child = fork();
+        if (child == 0) {
+            _exit(7);
+        }
+        if (child < 0) {
+            command_error("sigchldtest");
+            return 1;
+        }
+        for (int i = 0; i < 100 && sigchld_seen == 0; i++) {
+            usleep(1000);
+        }
+        int status = 0;
+        pid_t waited = waitpid(child, &status, 0);
+        (void)signal(SIGCHLD, SIG_DFL);
+        if (sigchld_seen != 0 && waited == child && WIFEXITED(status) &&
+            WEXITSTATUS(status) == 7) {
+            print_text("capax-sigchld: ok\n");
+            return 0;
+        }
+        command_error("sigchldtest");
+        return 1;
+    }
     if (strcmp(name, "sigpipetest") == 0) {
         sigpipe_seen = 0;
         if (signal(SIGPIPE, sigpipe_handler) == SIG_ERR) {
@@ -1074,7 +1109,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

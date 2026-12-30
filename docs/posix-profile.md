@@ -102,7 +102,7 @@ what a set of simple POSIX applications needs:
   `dup2`, `pipe`;
 - basic signals (`kill`/`raise`, handlers, masks, default terminate/ignore,
   pipe SIGPIPE, exec caught-disposition reset) are present on arm64 via the
-  generic upcall mechanism; async SIGCHLD/socket SIGPIPE, stop/continue,
+  generic upcall mechanism; socket SIGPIPE, stop/continue,
   siginfo and full signal semantics are still open;
 - IPv4 TCP clients and UDP clients (`bind`/`sendto`/`recvfrom`) are present;
   TCP server sockets, DNS, options, non-blocking/select and IPv6 remain open;

@@ -688,3 +688,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0117: select over socket poll and getpeername/getsockname.
 - ADR-0118: basic pthread mutex and condition variables (user-space spin/backoff).
 - ADR-0119: poll/select readiness for pipes, regular files and pseudo devices.
+- ADR-0120: generic child-exit process event and asynchronous POSIX SIGCHLD.

@@ -1393,3 +1393,15 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 300,472 bytes.
 - Limits: console stdio not pollable, regular files always ready, no
   event queue, no async SIGCHLD, socket shutdown/options or peer credentials.
+
+## I18: generic child-exit event and async SIGCHLD (2026-12-30)
+
+- Kernel child-exit event on reserved upcall bit 31 to armed native parent;
+  C maps to SIGCHLD with process mask and pending-on-block; `sigchldtest`
+  passes without waitpid being called first.
+- CI: exit 0 in **283.13 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 623,784 bytes; H618 base 440,368 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: coalescing event, no siginfo/status/pid, no thread/stop/continue
+  SIGCHLD, handler/RPC reentrancy limited, process-wide masks, signal 32
+  reserved.

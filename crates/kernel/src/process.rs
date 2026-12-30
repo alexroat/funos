@@ -1695,6 +1695,8 @@ pub fn mark_exited(process: usize, code: u32) -> bool {
     let mut waiter_count = 0usize;
     let mut pending = [None; CAPS_PER_PROCESS];
     let mut pending_count = 0usize;
+    #[cfg(feature = "task-smoke")]
+    let mut parent_slot: Option<usize> = None;
     {
         let mut processes = PROCESSES.lock();
         let table = match processes.as_mut() {
@@ -1708,6 +1710,7 @@ pub fn mark_exited(process: usize, code: u32) -> bool {
         if !meta.active || meta.state != ProcessState::Running {
             return false;
         }
+        let parent_pid = meta.ppid;
         meta.state = ProcessState::Exited;
         meta.exit_code = code;
         while let Some(id) = meta.waiters.pop() {
@@ -1759,6 +1762,23 @@ pub fn mark_exited(process: usize, code: u32) -> bool {
             meta.active = false;
             meta.state = ProcessState::Running;
             meta.exit_code = 0;
+        }
+        #[cfg(feature = "task-smoke")]
+        if parent_pid != 0 {
+            let mut index = 0usize;
+            while index < table.slots.len() {
+                if table.slots[index].active && table.slots[index].pid == parent_pid {
+                    parent_slot = Some(index);
+                    break;
+                }
+                index += 1;
+            }
+        }
+    }
+    #[cfg(feature = "task-smoke")]
+    if let Some(parent) = parent_slot {
+        if crate::upcall::signal_event(parent, crate::upcall::EVENT_CHILD_EXIT) {
+            let _ = crate::sched::wake_process(parent);
         }
     }
     for waiter in waiters.iter().take(waiter_count).flatten() {
