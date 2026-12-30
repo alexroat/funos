@@ -1748,6 +1748,14 @@ fn path_message(
     Some((absolute, absolute_length))
 }
 
+fn synthetic_dev_stats(path: &[u8]) -> Option<(u32, u32)> {
+    match path {
+        b"/dev" => Some((0o040755, 0)),
+        b"/dev/null" | b"/dev/zero" | b"/dev/console" => Some((0o020666, 0)),
+        _ => None,
+    }
+}
+
 fn handle_list(reply_endpoint: u32, message: &rt::Message) {
     let (path, length) = match path_message(reply_endpoint, message, MAX_APP_PATH) {
         Some(value) => value,
@@ -1756,6 +1764,13 @@ fn handle_list(reply_endpoint: u32, message: &rt::Message) {
             return;
         }
     };
+    if &path[..length] == b"/dev" || &path[..length] == b"/dev/" {
+        send_name(reply_endpoint, b"null");
+        send_name(reply_endpoint, b"zero");
+        send_name(reply_endpoint, b"console");
+        send_done(reply_endpoint, 0);
+        return;
+    }
     if !copy_shared_path(&path[..length]) {
         send_done(reply_endpoint, 1);
         return;
@@ -2134,7 +2149,7 @@ fn handle_stat(reply: u32, message: &rt::Message) {
             return;
         }
     };
-    match fs_stats(&path[..length]) {
+    match synthetic_dev_stats(&path[..length]).or_else(|| fs_stats(&path[..length])) {
         Some((mode, size)) => send_stat_result(reply, 0, mode, size),
         None => send_stat_result(reply, 1, 0, 0),
     }

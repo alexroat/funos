@@ -1192,6 +1192,15 @@ static int run_builtin(const char *name, const char *arguments,
     }
     if (strcmp(name, "devtest") == 0) {
         char buffer[4];
+        struct stat dev_info;
+        struct stat console_info;
+        if (stat("/dev", &dev_info) != 0 ||
+            (dev_info.st_mode & S_IFMT) != S_IFDIR ||
+            stat("/dev/console", &console_info) != 0 ||
+            (console_info.st_mode & S_IFMT) != S_IFCHR) {
+            command_error("devtest");
+            return 1;
+        }
         int file_fd = open("/polltest.out", O_WRONLY | O_CREAT | O_TRUNC);
         struct pollfd file_poll;
         file_poll.fd = file_fd;

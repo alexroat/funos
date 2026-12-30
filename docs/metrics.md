@@ -1545,3 +1545,12 @@ Observed markers (QEMU/TCG, one vCPU):
   native 304,568.
 - CI: exit 0 in **242.80 s**, **159 smoke OK**, **0 warnings**, **105 host
   tests**. H618 margin ~87 KiB.
+
+## I33: synthetic /dev directory and stat (2026-12-30)
+
+- `/dev` listing returns null/zero/console; `/dev` stat is a directory and the
+  three names are char devices; `ls /dev` and `devtest` cover both.
+- CI: exit 0 in **242.72 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full initrd 535,136 bytes; H618 436,728 bytes; native 304,568.
+- Limits: three names only, synthetic non-filesystem namespace, no device
+  manager bridge, no permissions/cwd-relative /dev.
