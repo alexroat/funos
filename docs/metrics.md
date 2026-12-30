@@ -1435,3 +1435,13 @@ Observed markers (QEMU/TCG, one vCPU):
   tests**. Full QEMU initrd 656,552 bytes; H618 base 448,560 bytes (under
   512 KiB); native image 300,472 bytes.
 - Limits: no socket dup, direct-console dup, dup3/fcntl/cloexec, fixed fd table.
+
+## I22: lseek on regular files (2026-12-30)
+
+- FS seek SEEK_SET/CUR/END with FAT32/ext4 size and shared fd offset; C lseek.
+- seektest verifies reads after offsets.
+- CI: exit 0 in **231.22 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 664,744 bytes; H618 base 456,752 bytes (under
+  512 KiB); native image 304,568 bytes.
+- Limits: 32-bit offsets, no O_APPEND/ftruncate/pread/pwrite/mmap, no directory
+  seek, no ESPIPE errno.

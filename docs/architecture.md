@@ -692,3 +692,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0121: TCP shutdown and half-close (SHUT_RD/WR/RDWR).
 - ADR-0122: stat/lstat/fstat and FS stat-by-fd.
 - ADR-0123: general dup/dup2 for application fds (files/pipes/devices).
+- ADR-0124: lseek on regular files (32-bit offsets).

@@ -385,6 +385,19 @@ fn fs_stat_fd(service_fd: u32) -> Option<(u32, u32)> {
     Some((reply.words[1], reply.words[2]))
 }
 
+fn fs_lseek(service_fd: u32, offset: i32, whence: u32) -> Option<u32> {
+    let mut message = rt::Message::new(rt::MSG_FS_SEEK);
+    message.words[0] = service_fd;
+    message.words[1] = offset as u32;
+    message.words[2] = whence;
+    message.len = 3;
+    let reply = fs_request(0, &message)?;
+    if reply.tag != rt::MSG_FS_DONE || reply.words[0] != 0 {
+        return None;
+    }
+    Some(reply.words[1])
+}
+
 fn normalize_absolute(input: &[u8], out: &mut [u8; 256]) -> Option<usize> {
     let mut starts = [0usize; 32];
     let mut lengths = [0usize; 32];
@@ -2075,6 +2088,39 @@ fn handle_fstat(reply: u32, message: &rt::Message) {
     }
 }
 
+fn send_done_value(reply: u32, status: u32, value: u32) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_DONE);
+    message.words[0] = status;
+    message.words[1] = value;
+    message.len = 2;
+    send(reply, &message);
+}
+
+fn handle_lseek(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let offset = message.words[1] as i32;
+    let whence = message.words[2];
+    if app_special_fd(app_fd).is_some() {
+        send_done_value(reply, 0, 0);
+        return;
+    }
+    if app_pipe_fd(app_fd).is_some() || app_socket_fd(app_fd).is_some() {
+        send_done_value(reply, 1, 0);
+        return;
+    }
+    let service_fd = match app_service_fd(app_fd) {
+        Some(service_fd) => service_fd,
+        None => {
+            send_done_value(reply, 1, 0);
+            return;
+        }
+    };
+    match fs_lseek(service_fd, offset, whence) {
+        Some(value) => send_done_value(reply, 0, value),
+        None => send_done_value(reply, 1, 0),
+    }
+}
+
 fn handle_poll(reply: u32, message: &rt::Message) {
     let app_fd = message.words[0];
     if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {
@@ -2795,6 +2841,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_SHUTDOWN => handle_shutdown(reply, message),
         rt::MSG_POSIX_STAT => handle_stat(reply, message),
         rt::MSG_POSIX_FSTAT => handle_fstat(reply, message),
+        rt::MSG_POSIX_LSEEK => handle_lseek(reply, message),
         rt::MSG_POSIX_DUP => handle_dup(reply, message),
         rt::MSG_POSIX_SENDTO => handle_sendto(reply, message),
         rt::MSG_POSIX_RECVFROM => handle_recvfrom(reply, message),

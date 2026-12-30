@@ -907,6 +907,29 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-dup: ok\n");
         return 0;
     }
+    if (strcmp(name, "seektest") == 0) {
+        int fd = open("/seek.out", O_RDWR | O_CREAT | O_TRUNC);
+        if (fd < 0 || write(fd, "abcdef", 6) != 6 ||
+            lseek(fd, 2, SEEK_SET) != 2) {
+            command_error("seektest");
+            return 1;
+        }
+        char buffer[8];
+        if (read(fd, buffer, 4) != 4 || strncmp(buffer, "cdef", 4) != 0 ||
+            lseek(fd, -2, SEEK_END) != 4 ||
+            read(fd, buffer, 2) != 2 || strncmp(buffer, "ef", 2) != 0 ||
+            lseek(fd, 0, SEEK_CUR) != 6) {
+            command_error("seektest");
+            return 1;
+        }
+        close(fd);
+        if (unlink("/seek.out") != 0) {
+            command_error("seektest");
+            return 1;
+        }
+        print_text("capax-seek: ok\n");
+        return 0;
+    }
     if (strcmp(name, "sigchldtest") == 0) {
         sigchld_seen = 0;
         if (signal(SIGCHLD, sigchld_handler) == SIG_ERR) {
@@ -1152,7 +1175,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

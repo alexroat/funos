@@ -1090,6 +1090,14 @@ fn send_done(fs_reply: u32, status: u32) {
     let _ = rt::endpoint_send_blocking(fs_reply, &message);
 }
 
+fn send_done_value(fs_reply: u32, status: u32, value: u32) {
+    let mut message = rt::Message::new(rt::MSG_FS_DONE);
+    message.words[0] = status;
+    message.words[1] = value;
+    message.len = 2;
+    let _ = rt::endpoint_send_blocking(fs_reply, &message);
+}
+
 fn send_data(fs_reply: u32, length: usize) {
     let mut message = rt::Message::new(rt::MSG_FS_DATA);
     message.words[0] = length as u32;
@@ -1668,6 +1676,68 @@ pub extern "C" fn _start() -> ! {
                 index += 1;
             }
             stat_path(fs_reply, &absolute[..length + 1]);
+            continue;
+        }
+        if message.tag == rt::MSG_FS_SEEK {
+            let fd = message.words[0] as usize;
+            if fd >= MAX_FDS || !unsafe { FDS[fd].used } {
+                send_done_value(fs_reply, 1, 0);
+                continue;
+            }
+            let offset = message.words[1] as i32;
+            let whence = message.words[2];
+            let length = unsafe { FDS[fd].path_len };
+            if length > MAX_FD_PATH {
+                send_done_value(fs_reply, 1, 0);
+                continue;
+            }
+            let path_slice = unsafe { &FDS[fd].path[..length] };
+            let relative = match core::str::from_utf8(path_slice) {
+                Ok(value) => value,
+                Err(_) => {
+                    send_done_value(fs_reply, 1, 0);
+                    continue;
+                }
+            };
+            let size = if is_ext4() {
+                match ext4_attr(relative) {
+                    Some(attr) if attr.kind == InodeFileType::S_IFDIR => {
+                        send_done_value(fs_reply, 1, 0);
+                        continue;
+                    }
+                    Some(attr) => attr.size as u64,
+                    None => {
+                        send_done_value(fs_reply, 1, 0);
+                        continue;
+                    }
+                }
+            } else {
+                match lookup_entry(relative) {
+                    Some((false, size)) => size as u64,
+                    _ => {
+                        send_done_value(fs_reply, 1, 0);
+                        continue;
+                    }
+                }
+            };
+            let base = match whence {
+                0 => 0i64,
+                1 => (unsafe { FDS[fd].offset }) as i64,
+                2 => size as i64,
+                _ => {
+                    send_done_value(fs_reply, 1, 0);
+                    continue;
+                }
+            };
+            let target = base + offset as i64;
+            if target < 0 || target > u32::MAX as i64 {
+                send_done_value(fs_reply, 1, 0);
+                continue;
+            }
+            unsafe {
+                FDS[fd].offset = target as u32;
+            }
+            send_done_value(fs_reply, 0, target as u32);
             continue;
         }
         if message.tag == rt::MSG_FS_CLOSE {

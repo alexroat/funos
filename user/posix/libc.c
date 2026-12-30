@@ -71,6 +71,7 @@ struct message {
 #define MSG_POSIX_FSTAT 121
 #define MSG_POSIX_STAT_RESULT 122
 #define MSG_POSIX_DUP 123
+#define MSG_POSIX_LSEEK 124
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
@@ -967,6 +968,34 @@ int fstat(int fd, struct stat *buffer) {
         return -1;
     }
     return fill_stat_result(&reply, buffer);
+}
+
+off_t lseek(int fd, off_t offset, int whence) {
+    if (fd < 3) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_LSEEK;
+    request.len = 3;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)(int)offset;
+    request.words[2] = (unsigned int)whence;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return (off_t)reply.words[1];
 }
 
 int shutdown(int fd, int how) {
