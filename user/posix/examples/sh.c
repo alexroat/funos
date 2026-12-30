@@ -854,8 +854,18 @@ static int run_builtin(const char *name, const char *arguments,
         file_poll.fd = file_fd;
         file_poll.events = POLLIN | POLLOUT;
         file_poll.revents = 0;
-        if (file_fd < 0 || poll(&file_poll, 1, 0) != 1 ||
-            (file_poll.revents & POLLOUT) == 0 ||
+        if (file_fd < 0 || write(file_fd, "hi", 2) != 2 ||
+            poll(&file_poll, 1, 0) != 1 ||
+            (file_poll.revents & POLLOUT) == 0) {
+            command_error("polltest");
+            return 1;
+        }
+        struct stat file_info;
+        struct stat path_info;
+        if (fstat(file_fd, &file_info) != 0 ||
+            stat("/polltest.out", &path_info) != 0 ||
+            (file_info.st_mode & S_IFMT) != S_IFREG ||
+            file_info.st_size != 2 || path_info.st_size != 2 ||
             close(file_fd) != 0 || unlink("/polltest.out") != 0) {
             command_error("polltest");
             return 1;
@@ -958,8 +968,18 @@ static int run_builtin(const char *name, const char *arguments,
         file_poll.fd = file_fd;
         file_poll.events = POLLIN | POLLOUT;
         file_poll.revents = 0;
-        if (file_fd < 0 || poll(&file_poll, 1, 0) != 1 ||
-            (file_poll.revents & POLLOUT) == 0 ||
+        if (file_fd < 0 || write(file_fd, "hi", 2) != 2 ||
+            poll(&file_poll, 1, 0) != 1 ||
+            (file_poll.revents & POLLOUT) == 0) {
+            command_error("polltest");
+            return 1;
+        }
+        struct stat file_info;
+        struct stat path_info;
+        if (fstat(file_fd, &file_info) != 0 ||
+            stat("/polltest.out", &path_info) != 0 ||
+            (file_info.st_mode & S_IFMT) != S_IFREG ||
+            file_info.st_size != 2 || path_info.st_size != 2 ||
             close(file_fd) != 0 || unlink("/polltest.out") != 0) {
             command_error("polltest");
             return 1;

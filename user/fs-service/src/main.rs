@@ -1649,6 +1649,27 @@ pub extern "C" fn _start() -> ! {
             send_fd_reply(fs_reply, fd);
             continue;
         }
+        if message.tag == rt::MSG_FS_STAT_FD {
+            let fd = message.words[0] as usize;
+            if fd >= MAX_FDS || !unsafe { FDS[fd].used } {
+                send_stat(fs_reply, 1, 0, 0);
+                continue;
+            }
+            let mut absolute = [0u8; MAX_FD_PATH + 1];
+            absolute[0] = b'/';
+            let length = unsafe { FDS[fd].path_len };
+            if length > MAX_FD_PATH {
+                send_stat(fs_reply, 1, 0, 0);
+                continue;
+            }
+            let mut index = 0usize;
+            while index < length {
+                absolute[index + 1] = unsafe { FDS[fd].path[index] };
+                index += 1;
+            }
+            stat_path(fs_reply, &absolute[..length + 1]);
+            continue;
+        }
         if message.tag == rt::MSG_FS_CLOSE {
             let ok = fd_close(message.words[0]);
             send_done(fs_reply, if ok { 0 } else { 1 });

@@ -374,6 +374,17 @@ fn fs_stats(path: &[u8]) -> Option<(u32, u32)> {
     Some((reply.words[1], reply.words[2]))
 }
 
+fn fs_stat_fd(service_fd: u32) -> Option<(u32, u32)> {
+    let mut message = rt::Message::new(rt::MSG_FS_STAT_FD);
+    message.words[0] = service_fd;
+    message.len = 1;
+    let reply = fs_request(0, &message)?;
+    if reply.tag != rt::MSG_FS_STAT || reply.words[0] != 0 {
+        return None;
+    }
+    Some((reply.words[1], reply.words[2]))
+}
+
 fn normalize_absolute(input: &[u8], out: &mut [u8; 256]) -> Option<usize> {
     let mut starts = [0usize; 32];
     let mut lengths = [0usize; 32];
@@ -1970,6 +1981,48 @@ fn handle_shutdown(reply: u32, message: &rt::Message) {
     send_done(reply, if ok { 0 } else { 1 });
 }
 
+fn send_stat_result(reply: u32, status: u32, mode: u32, size: u32) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_STAT_RESULT);
+    message.words[0] = status;
+    message.words[1] = mode;
+    message.words[2] = size;
+    message.len = 3;
+    send(reply, &message);
+}
+
+fn handle_stat(reply: u32, message: &rt::Message) {
+    let (path, length) = match path_message(reply, message, MAX_APP_PATH) {
+        Some(value) => value,
+        None => {
+            send_stat_result(reply, 1, 0, 0);
+            return;
+        }
+    };
+    match fs_stats(&path[..length]) {
+        Some((mode, size)) => send_stat_result(reply, 0, mode, size),
+        None => send_stat_result(reply, 1, 0, 0),
+    }
+}
+
+fn handle_fstat(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let result = if app_special_fd(app_fd).is_some() {
+        Some((0o020666, 0))
+    } else if app_pipe_fd(app_fd).is_some() {
+        Some((0o010600, 0))
+    } else if app_socket_fd(app_fd).is_some() {
+        Some((0o140600, 0))
+    } else if let Some(service_fd) = app_service_fd(app_fd) {
+        fs_stat_fd(service_fd)
+    } else {
+        None
+    };
+    match result {
+        Some((mode, size)) => send_stat_result(reply, 0, mode, size),
+        None => send_stat_result(reply, 1, 0, 0),
+    }
+}
+
 fn handle_poll(reply: u32, message: &rt::Message) {
     let app_fd = message.words[0];
     if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {
@@ -2656,6 +2709,8 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_POLL => handle_poll(reply, message),
         rt::MSG_POSIX_SOCKNAME => handle_name(reply, message),
         rt::MSG_POSIX_SHUTDOWN => handle_shutdown(reply, message),
+        rt::MSG_POSIX_STAT => handle_stat(reply, message),
+        rt::MSG_POSIX_FSTAT => handle_fstat(reply, message),
         rt::MSG_POSIX_SENDTO => handle_sendto(reply, message),
         rt::MSG_POSIX_RECVFROM => handle_recvfrom(reply, message),
         _ => {}

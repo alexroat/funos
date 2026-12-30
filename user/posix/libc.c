@@ -67,6 +67,9 @@ struct message {
 #define MSG_POSIX_POLL 117
 #define MSG_POSIX_SOCKNAME 118
 #define MSG_POSIX_SHUTDOWN 119
+#define MSG_POSIX_STAT 120
+#define MSG_POSIX_FSTAT 121
+#define MSG_POSIX_STAT_RESULT 122
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
@@ -876,6 +879,93 @@ int poll(struct pollfd *fds, nfds_t nfds, int timeout) {
         }
         usleep(1000);
     }
+}
+
+static int fill_stat_result(struct message *reply, struct stat *buffer) {
+    if (reply->tag != MSG_POSIX_STAT_RESULT || reply->words[0] != 0) {
+        return -1;
+    }
+    if (buffer == 0) {
+        return -1;
+    }
+    buffer->st_mode = reply->words[1];
+    buffer->st_size = reply->words[2];
+    buffer->st_dev = 0;
+    buffer->st_ino = 0;
+    buffer->st_nlink = 1;
+    buffer->st_uid = 0;
+    buffer->st_gid = 0;
+    buffer->st_blksize = 512;
+    buffer->st_blocks = 0;
+    return 0;
+}
+
+int stat(const char *path, struct stat *buffer) {
+    if (path == 0 || buffer == 0) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    size_t length = string_length(path);
+    if (length == 0 || length > MAX_PATH) {
+        return -1;
+    }
+    int staged = length > MAX_INLINE_PATH;
+    if (staged && stage_path(path, length) != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_STAT;
+    request.len = staged ? 2 : 2 + (unsigned int)((length + 3) / 4);
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = staged ? 0 : (unsigned int)length;
+    if (!staged) {
+        for (size_t i = 0; i < length; i++) {
+            request.words[2 + i / 4] |= ((unsigned int)(unsigned char)path[i]) << ((i % 4) * 8);
+        }
+    }
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    return fill_stat_result(&reply, buffer);
+}
+
+int lstat(const char *path, struct stat *buffer) {
+    return stat(path, buffer);
+}
+
+int fstat(int fd, struct stat *buffer) {
+    if (fd < 3 || buffer == 0) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_FSTAT;
+    request.len = 2;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)fd;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        return -1;
+    }
+    return fill_stat_result(&reply, buffer);
 }
 
 int shutdown(int fd, int how) {

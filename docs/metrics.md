@@ -1415,3 +1415,13 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 300,472 bytes.
 - Limits: local SHUT_RD only, no socket SIGPIPE/SO_LINGER/non-blocking/options,
   no IPv6/DNS/AF_UNIX, no listener shutdown/backlog.
+
+## I20: C stat/lstat/fstat (2026-12-30)
+
+- FS stat-by-fd and POSIX path/fd stat; compact struct stat; file type/size
+  verified in polltest.
+- CI: exit 0 in **261.07 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 644,264 bytes; H618 base 440,368 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: no symlink semantics, timestamps/owner/block/rdev, errno, fstatat,
+  dup/lseek.
