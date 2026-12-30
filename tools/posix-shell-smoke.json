@@ -41,6 +41,7 @@
   {"expect": "one two", "send": "grep two /text.txt\r"},
   {"expect": "one two", "send": "echo one two | wc\r"},
   {"expect": "1 2 8", "send": "rm /text.txt\r"},
-  {"expect": "capax-sh> ", "send": "devtest\r"},
+  {"expect": "capax-sh> ", "send": "consoletest\r"},
+  {"expect": "capax-console: ok", "send": "devtest\r"},
   {"expect": "capax-dev: ok\ncapax-sh> ", "send": "exit\r"}
 ]

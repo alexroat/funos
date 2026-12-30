@@ -29,7 +29,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | lseek/dup/dup2/fcntl | N | No protocol or C wrappers. |
 | permissions/ownership/umask | N | Mode bits stored by FS but not enforced; POSIX process credentials absent. |
 | rename/link/symlink | N | FS has no such operations. |
-| /dev front-end | P | First POSIX VFS pseudo-device front-end: `/dev/null` (EOF read, discarded write) and `/dev/zero` (zero read, discarded write), fd fork/dup2/close, test `devtest`. Limits: only these two exact names, no `/dev/console`, random/full, stat/permissions, `/dev` listing, or bridge to native device-manager handlers/device capabilities (ADR-0113). |
+| /dev front-end | P | POSIX VFS special devices: `/dev/null` (EOF read, discarded write), `/dev/zero` (zero read, discarded write) and `/dev/console` (char device backed by native console out/in capabilities passed at spawn). Limits: only these three names, no random/full, no `/dev` listing/permissions, no device-manager bridge, no termios/line discipline/controlling tty; blocking console read is single-threaded (ADRs 0113/0132). |
 
 ## Processes, threads, signals, time, sockets
 
@@ -79,7 +79,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **242.67 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **247.32 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

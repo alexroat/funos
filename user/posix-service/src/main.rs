@@ -186,6 +186,8 @@ static mut FS_REFS: [u8; MAX_FS_FDS] = [0; MAX_FS_FDS];
 static mut SHARED_VA: u64 = 0;
 static mut NET_REQUEST: u32 = 0;
 static mut NET_REPLY: u32 = 0;
+static mut CONSOLE_OUT: u32 = 0;
+static mut CONSOLE_IN: u32 = 0;
 static mut CWD: [u8; MAX_CWD] = [0; MAX_CWD];
 static mut CWD_LEN: usize = 1;
 static mut STAGED_PATH: [u8; MAX_APP_PATH] = [0; MAX_APP_PATH];
@@ -1512,8 +1514,17 @@ fn handle_open(reply_endpoint: u32, message: &rt::Message) {
         }
     };
     let absolute_path = &absolute[..absolute_length];
-    if absolute_path == b"/dev/null" || absolute_path == b"/dev/zero" {
-        let kind = if absolute_path == b"/dev/null" { 1 } else { 2 };
+    if absolute_path == b"/dev/null"
+        || absolute_path == b"/dev/zero"
+        || absolute_path == b"/dev/console"
+    {
+        let kind = if absolute_path == b"/dev/null" {
+            1
+        } else if absolute_path == b"/dev/zero" {
+            2
+        } else {
+            3
+        };
         match allocate_special_fd(kind) {
             Some(fd) => send_fd(reply_endpoint, Some(fd)),
             None => send_fd(reply_endpoint, None),
@@ -1544,7 +1555,11 @@ fn handle_read(reply_endpoint: u32, message: &rt::Message) {
         return;
     }
     if let Some(kind) = app_special_fd(app_fd) {
-        if kind == 1 {
+        if kind == 3 {
+            if !console_read(reply_endpoint) {
+                send_done(reply_endpoint, 1);
+            }
+        } else if kind == 1 {
             send_data(reply_endpoint, &[]);
         } else {
             let limit = if maximum > MAX_APP_READ {
@@ -1584,6 +1599,46 @@ fn handle_read(reply_endpoint: u32, message: &rt::Message) {
     }
 }
 
+fn console_write(bytes: &[u8]) -> bool {
+    let output = unsafe { CONSOLE_OUT };
+    if output == 0 {
+        return false;
+    }
+    let mut offset = 0usize;
+    while offset < bytes.len() {
+        let mut chunk = bytes.len() - offset;
+        if chunk > 52 {
+            chunk = 52;
+        }
+        let message = match rt::output_message(&bytes[offset..offset + chunk]) {
+            Some(message) => message,
+            None => return false,
+        };
+        if rt::endpoint_send_blocking(output, &message).is_err() {
+            return false;
+        }
+        offset += chunk;
+    }
+    true
+}
+
+fn console_read(reply_endpoint: u32) -> bool {
+    let input = unsafe { CONSOLE_IN };
+    if input == 0 {
+        return false;
+    }
+    match rt::endpoint_recv_blocking(input) {
+        Ok(message) => match rt::input_byte(&message) {
+            Some(byte) => {
+                send_data(reply_endpoint, &[byte]);
+                true
+            }
+            None => false,
+        },
+        Err(_) => false,
+    }
+}
+
 fn handle_write(reply_endpoint: u32, message: &rt::Message) {
     let app_fd = message.words[0];
     let length = message.words[1] as usize;
@@ -1591,8 +1646,24 @@ fn handle_write(reply_endpoint: u32, message: &rt::Message) {
         send_done(reply_endpoint, 1);
         return;
     }
-    if app_special_fd(app_fd).is_some() {
-        send_done(reply_endpoint, 0);
+    if let Some(kind) = app_special_fd(app_fd) {
+        if kind == 3 {
+            let mut buffer = [0u8; MAX_APP_WRITE];
+            if !message_bytes(message, 2, length, &mut buffer) {
+                send_done(reply_endpoint, 1);
+                return;
+            }
+            send_done(
+                reply_endpoint,
+                if console_write(&buffer[..length]) {
+                    0
+                } else {
+                    1
+                },
+            );
+        } else {
+            send_done(reply_endpoint, 0);
+        }
         return;
     }
     if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {
@@ -2875,9 +2946,13 @@ pub extern "C" fn _start() -> ! {
         CWD_LEN = 1;
     }
     let _ = rt::write(READY);
+    unsafe {
+        CONSOLE_OUT = rt::BOOTSTRAP_CAP6;
+        CONSOLE_IN = rt::BOOTSTRAP_CAP7;
+    }
     let net_request = rt::BOOTSTRAP_CAP4;
     let net_reply = rt::BOOTSTRAP_CAP5;
-    if net_request != 0 && net_reply != 0 {
+    if setup.message.words[0] != 0 && net_request != 0 && net_reply != 0 {
         let attach = rt::Message::new(rt::MSG_NET_ATTACH);
         if rt::endpoint_send_cap_blocking(net_request, &attach, setup.capability).is_ok() {
             if let Ok(reply) = rt::endpoint_recv_blocking(net_reply) {

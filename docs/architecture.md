@@ -700,3 +700,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0129: non-blocking sockets via libc fcntl/O_NONBLOCK front-end.
 - ADR-0130: socket send EPIPE/SIGPIPE and MSG_NOSIGNAL.
 - ADR-0131: base utilities wc/head/grep/touch in multicall u.
+- ADR-0132: /dev/console via console capabilities passed at spawn.

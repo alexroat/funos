@@ -1157,6 +1157,20 @@ static int run_builtin(const char *name, const char *arguments,
         command_error("execsigtest");
         return 1;
     }
+    if (strcmp(name, "consoletest") == 0) {
+        int fd = open("/dev/console", O_WRONLY);
+        if (fd < 0) {
+            command_error("consoletest");
+            return 1;
+        }
+        const char message[] = "capax-console: ok\n";
+        if (write(fd, message, sizeof(message) - 1) != (ssize_t)(sizeof(message) - 1) ||
+            close(fd) != 0) {
+            command_error("consoletest");
+            return 1;
+        }
+        return 0;
+    }
     if (strcmp(name, "devtest") == 0) {
         char buffer[4];
         int file_fd = open("/polltest.out", O_WRONLY | O_CREAT | O_TRUNC);
@@ -1325,7 +1339,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

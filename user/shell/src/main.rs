@@ -530,6 +530,9 @@ fn start_posix(
         Ok(handle) => handle,
         Err(_) => return (0, 0),
     };
+    let has_net = net_request != 0 && net_reply != 0;
+    let net_placeholder_request = if has_net { net_request } else { fs_request };
+    let net_placeholder_reply = if has_net { net_reply } else { fs_reply };
     if rt::spawn_caps(
         b"posix",
         &[
@@ -537,15 +540,18 @@ fn start_posix(
             fs_reply,
             posix_request,
             posix_reply,
-            net_request,
-            net_reply,
+            net_placeholder_request,
+            net_placeholder_reply,
+            rt::BOOTSTRAP_CAP0,
+            rt::BOOTSTRAP_CAP1,
         ],
     )
     .is_err()
     {
         return (0, 0);
     }
-    let setup = rt::Message::new(rt::MSG_POSIX_SETUP);
+    let mut setup = rt::Message::new(rt::MSG_POSIX_SETUP);
+    setup.words[0] = if has_net { 1 } else { 0 };
     if rt::endpoint_send_cap_blocking(posix_request, &setup, shared_cap).is_err() {
         return (0, 0);
     }

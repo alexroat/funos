@@ -1516,3 +1516,13 @@ Observed markers (QEMU/TCG, one vCPU):
   tests**. Full QEMU initrd 760,952 bytes; H618 base 490,120 bytes (under
   512 KiB); native image 304,568 bytes.
 - H618 margin ~34 KiB; limits: single file/stdin, simple options, no regex.
+
+## I30: /dev/console (2026-12-30)
+
+- Console out/in caps passed as POSIX cap6/cap7 at spawn; has_net setup flag;
+  special fd kind 3; consoletest output on native console.
+- CI: exit 0 in **247.32 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 760,952 bytes; H618 base 490,120 bytes (under
+  512 KiB); native image 304,568 bytes.
+- Limits: input untested, single-threaded blocking read, no tty/termios/
+  device-manager bridge, only three /dev names.
