@@ -25,6 +25,7 @@
 #include <signal.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <poll.h>
 
 struct message {
     unsigned int tag;
@@ -61,6 +62,7 @@ struct message {
 #define MSG_POSIX_BIND 94
 #define MSG_POSIX_LISTEN 115
 #define MSG_POSIX_ACCEPT 116
+#define MSG_POSIX_POLL 117
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
@@ -689,6 +691,70 @@ int bind(int fd, const struct sockaddr *address, socklen_t length) {
         return -1;
     }
     return 0;
+}
+
+int poll(struct pollfd *fds, nfds_t nfds, int timeout) {
+    if (fds == 0 || nfds == 0) {
+        if (timeout > 0) {
+            usleep((unsigned long)timeout * 1000UL);
+        }
+        return 0;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct timespec start;
+    (void)clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        int ready = 0;
+        for (nfds_t i = 0; i < nfds; i++) {
+            fds[i].revents = 0;
+            if (fds[i].fd < 0) {
+                continue;
+            }
+            struct message request;
+            request.tag = MSG_POSIX_POLL;
+            request.len = 2;
+            for (unsigned int word = 0; word < 14; word++) {
+                request.words[word] = 0;
+            }
+            request.words[0] = (unsigned int)fds[i].fd;
+            request.words[1] = (unsigned int)(unsigned short)fds[i].events;
+            fill_client_ids(&request);
+            if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+                return -1;
+            }
+            struct message reply;
+            if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+                return -1;
+            }
+            if (reply.tag == MSG_POSIX_DONE && reply.words[0] == 0) {
+                fds[i].revents = (short)(reply.words[1] & 0xffffu);
+                if (fds[i].revents != 0) {
+                    ready++;
+                }
+            } else {
+                fds[i].revents = POLLNVAL;
+                ready++;
+            }
+        }
+        if (ready > 0) {
+            return ready;
+        }
+        if (timeout == 0) {
+            return 0;
+        }
+        if (timeout > 0) {
+            struct timespec now;
+            (void)clock_gettime(CLOCK_MONOTONIC, &now);
+            long elapsed = (long)(now.tv_sec - start.tv_sec) * 1000L +
+                           (long)(now.tv_nsec - start.tv_nsec) / 1000000L;
+            if (elapsed >= (long)timeout) {
+                return 0;
+            }
+        }
+        usleep(1000);
+    }
 }
 
 int listen(int fd, int backlog) {

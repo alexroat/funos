@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <signal.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -825,8 +826,26 @@ static int run_builtin(const char *name, const char *arguments,
             command_error("tcpserver");
             return 1;
         }
+        struct pollfd idle;
+        idle.fd = listening;
+        idle.events = POLLIN;
+        idle.revents = 0;
+        if (poll(&idle, 1, 0) != 0) {
+            close(listening);
+            command_error("tcpserver");
+            return 1;
+        }
         print_text("capax-tcpserver: listening\n");
         for (int connection_index = 0; connection_index < 2; connection_index++) {
+            struct pollfd pending;
+            pending.fd = listening;
+            pending.events = POLLIN;
+            pending.revents = 0;
+            if (poll(&pending, 1, 5000) != 1 || (pending.revents & POLLIN) == 0) {
+                close(listening);
+                command_error("tcpserver");
+                return 1;
+            }
             struct sockaddr_in peer;
             socklen_t peer_length = sizeof(peer);
             int connection = accept(listening, (struct sockaddr *)&peer, &peer_length);

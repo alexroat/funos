@@ -1913,6 +1913,34 @@ fn handle_listen(reply: u32, message: &rt::Message) {
     send_done(reply, if ok { 0 } else { 1 });
 }
 
+fn send_poll_result(reply: u32, ready: u32) {
+    let mut message = rt::Message::new(rt::MSG_POSIX_DONE);
+    message.words[0] = 0;
+    message.words[1] = ready;
+    message.len = 2;
+    send(reply, &message);
+}
+
+fn handle_poll(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let mut request = rt::Message::new(rt::MSG_NET_POLL);
+    request.words[0] = net_id;
+    request.len = 1;
+    match net_call(&request) {
+        Some(answer) if answer.tag == rt::MSG_NET_REPLY && answer.words[0] == 0 => {
+            send_poll_result(reply, answer.words[1]);
+        }
+        _ => send_done(reply, 1),
+    }
+}
+
 fn handle_accept(reply: u32, message: &rt::Message) {
     let app_fd = message.words[0];
     let net_id = match app_socket_fd(app_fd) {
@@ -2543,6 +2571,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_BIND => handle_bind(reply, message),
         rt::MSG_POSIX_LISTEN => handle_listen(reply, message),
         rt::MSG_POSIX_ACCEPT => handle_accept(reply, message),
+        rt::MSG_POSIX_POLL => handle_poll(reply, message),
         rt::MSG_POSIX_SENDTO => handle_sendto(reply, message),
         rt::MSG_POSIX_RECVFROM => handle_recvfrom(reply, message),
         _ => {}

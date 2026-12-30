@@ -1348,3 +1348,13 @@ Observed markers (QEMU/TCG, one vCPU):
   432,176 bytes (under 512 KiB); native image 300,472 bytes.
 - Limits: backlog ignored, no getpeername/shutdown/non-blocking/select/poll,
   no options/IPv6/DNS/AF_UNIX; concurrent backlog untested.
+
+## I14: socket readiness and C poll (2026-12-30)
+
+- Non-blocking readiness for TCP listeners/connected TCP/UDP via net service;
+  C `poll` with timeouts for socket fds.
+- CI: exit 0 in **217.53 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 615,592 bytes; H618 base 432,176 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: sockets only, no select/epoll/edge/POLLPRI, no multi-fd atomic wait
+  in service, POLLERR/POLLHUP not synthesized, tick-limited timeout.

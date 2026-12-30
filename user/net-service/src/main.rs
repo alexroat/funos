@@ -704,6 +704,52 @@ fn handle_net_request(
         );
         return;
     }
+    if message.tag == rt::MSG_NET_POLL {
+        let identifier = message.words[0];
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        let mut listening = false;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+            listening = client.listening && client.kind == 1;
+        }
+        if !found || handle.is_none() {
+            net_reply2(reply, 1, 0, 0);
+            return;
+        }
+        let now = Instant::from_millis(rt::monotonic_millis() as i64);
+        iface.poll(now, device, sockets);
+        let handle = handle.unwrap();
+        let mut ready = 0u32;
+        if kind == 1 {
+            let socket = sockets.get_mut::<tcp::Socket>(handle);
+            if listening {
+                if socket.state() == tcp::State::Established {
+                    ready |= 1;
+                }
+            } else {
+                if socket.can_recv() || !socket.may_recv() {
+                    ready |= 1;
+                }
+                if socket.can_send() {
+                    ready |= 4;
+                }
+            }
+        } else {
+            let socket = sockets.get_mut::<udp::Socket>(handle);
+            if socket.can_recv() {
+                ready |= 1;
+            }
+            if socket.can_send() {
+                ready |= 4;
+            }
+        }
+        net_reply2(reply, 0, ready, 0);
+        return;
+    }
     if message.tag == rt::MSG_NET_SENDTO {
         let identifier = message.words[0];
         let address = ipv4_from_word(message.words[1]);
