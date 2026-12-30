@@ -1952,6 +1952,24 @@ fn handle_name(reply: u32, message: &rt::Message) {
     }
 }
 
+fn handle_shutdown(reply: u32, message: &rt::Message) {
+    let app_fd = message.words[0];
+    let how = message.words[1];
+    let net_id = match app_socket_fd(app_fd) {
+        Some(id) => id,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let mut request = rt::Message::new(rt::MSG_NET_SHUTDOWN);
+    request.words[0] = net_id;
+    request.words[1] = how;
+    request.len = 2;
+    let ok = matches!(net_call(&request), Some(answer) if answer.tag == rt::MSG_NET_REPLY && answer.words[0] == 0);
+    send_done(reply, if ok { 0 } else { 1 });
+}
+
 fn handle_poll(reply: u32, message: &rt::Message) {
     let app_fd = message.words[0];
     if let Some((pipe_id, read)) = app_pipe_fd(app_fd) {
@@ -2637,6 +2655,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_ACCEPT => handle_accept(reply, message),
         rt::MSG_POSIX_POLL => handle_poll(reply, message),
         rt::MSG_POSIX_SOCKNAME => handle_name(reply, message),
+        rt::MSG_POSIX_SHUTDOWN => handle_shutdown(reply, message),
         rt::MSG_POSIX_SENDTO => handle_sendto(reply, message),
         rt::MSG_POSIX_RECVFROM => handle_recvfrom(reply, message),
         _ => {}

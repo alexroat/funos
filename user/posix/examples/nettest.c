@@ -30,7 +30,7 @@ int main(void) {
         return 1;
     }
     ssize_t sent = send(fd, request, sizeof(request) - 1, 0);
-    if (sent != (ssize_t)(sizeof(request) - 1)) {
+    if (sent != (ssize_t)(sizeof(request) - 1) || shutdown(fd, SHUT_WR) != 0) {
         write(2, error_send, sizeof(error_send) - 1);
         close(fd);
         return 1;

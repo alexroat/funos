@@ -66,6 +66,7 @@ struct message {
 #define MSG_POSIX_ACCEPT 116
 #define MSG_POSIX_POLL 117
 #define MSG_POSIX_SOCKNAME 118
+#define MSG_POSIX_SHUTDOWN 119
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
@@ -875,6 +876,33 @@ int poll(struct pollfd *fds, nfds_t nfds, int timeout) {
         }
         usleep(1000);
     }
+}
+
+int shutdown(int fd, int how) {
+    if (fd < 3 || how < 0 || how > 2) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_SHUTDOWN;
+    request.len = 2;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)how;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    return 0;
 }
 
 int listen(int fd, int backlog) {

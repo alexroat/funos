@@ -689,3 +689,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0118: basic pthread mutex and condition variables (user-space spin/backoff).
 - ADR-0119: poll/select readiness for pipes, regular files and pseudo devices.
 - ADR-0120: generic child-exit process event and asynchronous POSIX SIGCHLD.
+- ADR-0121: TCP shutdown and half-close (SHUT_RD/WR/RDWR).

@@ -24,7 +24,10 @@ server.listen(4)
 for _ in range(4):
     connection, _address = server.accept()
     try:
-        connection.recv(128)
+        while True:
+            chunk = connection.recv(128)
+            if not chunk:
+                break
         connection.sendall(b"capax-net-ok\n")
     finally:
         connection.close()

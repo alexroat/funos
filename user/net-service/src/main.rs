@@ -182,6 +182,7 @@ struct NetSocket {
     peer: Option<IpEndpoint>,
     local_port: u16,
     listening: bool,
+    read_closed: bool,
 }
 
 const EMPTY_NET_SOCKET: NetSocket = NetSocket {
@@ -191,6 +192,7 @@ const EMPTY_NET_SOCKET: NetSocket = NetSocket {
     peer: None,
     local_port: 0,
     listening: false,
+    read_closed: false,
 };
 
 fn net_shared() -> &'static mut [u8; 4096] {
@@ -456,6 +458,7 @@ fn alloc_socket(
         peer: None,
         local_port: 49152 + index as u16,
         listening: false,
+        read_closed: false,
     };
     Some(index as u32)
 }
@@ -686,6 +689,7 @@ fn handle_net_request(
             peer: Some(remote),
             local_port: port,
             listening: false,
+            read_closed: false,
         };
         if let Some(client) = find_socket(clients, identifier) {
             client.handle = Some(new_handle);
@@ -757,6 +761,43 @@ fn handle_net_request(
             }
             _ => net_reply2(reply, 1, 0, 0),
         }
+        return;
+    }
+    if message.tag == rt::MSG_NET_SHUTDOWN {
+        let identifier = message.words[0];
+        let how = message.words[1];
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+        }
+        if !found || kind != 1 || handle.is_none() || how > 2 {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        let handle = handle.unwrap();
+        let state = sockets.get_mut::<tcp::Socket>(handle).state();
+        if state == tcp::State::Listen
+            || state == tcp::State::Closed
+            || state == tcp::State::TimeWait
+        {
+            net_reply(reply, 1, 0);
+            return;
+        }
+        if how == 1 || how == 2 {
+            sockets.get_mut::<tcp::Socket>(handle).close();
+        }
+        if how == 0 || how == 2 {
+            if let Some(client) = find_socket(clients, identifier) {
+                client.read_closed = true;
+            }
+        }
+        let now = Instant::from_millis(rt::monotonic_millis() as i64);
+        iface.poll(now, device, sockets);
+        net_reply(reply, 0, 0);
         return;
     }
     if message.tag == rt::MSG_NET_POLL {
@@ -940,6 +981,13 @@ fn handle_net_request(
             net_reply(reply, 0, length as u32);
             return;
         }
+        {
+            let socket = sockets.get_mut::<tcp::Socket>(handle);
+            if !socket.may_send() {
+                net_reply(reply, 1, 0);
+                return;
+            }
+        }
         let start = rt::monotonic_millis();
         loop {
             let sent = {
@@ -974,13 +1022,19 @@ fn handle_net_request(
         let mut found = false;
         let mut kind = 0u8;
         let mut handle = None;
+        let mut read_closed = false;
         if let Some(client) = find_socket(clients, identifier) {
             found = true;
             kind = client.kind;
             handle = client.handle;
+            read_closed = client.read_closed;
         }
         if !found || handle.is_none() || maximum == 0 {
             net_reply2(reply, 1, 0, 0);
+            return;
+        }
+        if read_closed {
+            net_reply2(reply, 0, 0, 0);
             return;
         }
         let handle = handle.unwrap();

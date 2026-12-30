@@ -1405,3 +1405,13 @@ Observed markers (QEMU/TCG, one vCPU):
 - Limits: coalescing event, no siginfo/status/pid, no thread/stop/continue
   SIGCHLD, handler/RPC reentrancy limited, process-wide masks, signal 32
   reserved.
+
+## I19: TCP shutdown and half-close (2026-12-30)
+
+- SHUT_RD/WR/RDWR: FIN via smoltcp close, local read-closed, fast send
+  failure; nettest shuts down write and host server waits for EOF.
+- CI: exit 0 in **217.92 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 631,976 bytes; H618 base 440,368 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: local SHUT_RD only, no socket SIGPIPE/SO_LINGER/non-blocking/options,
+  no IPv6/DNS/AF_UNIX, no listener shutdown/backlog.
