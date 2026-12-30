@@ -20,6 +20,8 @@ int socket(int domain, int type, int protocol);
 int connect(int fd, const struct sockaddr *address, socklen_t length);
 int listen(int fd, int backlog);
 int accept(int fd, struct sockaddr *address, socklen_t *length);
+int getpeername(int fd, struct sockaddr *address, socklen_t *length);
+int getsockname(int fd, struct sockaddr *address, socklen_t *length);
 ssize_t send(int fd, const void *buffer, size_t length, int flags);
 ssize_t recv(int fd, void *buffer, size_t length, int flags);
 int bind(int fd, const struct sockaddr *address, socklen_t length);

@@ -1358,3 +1358,15 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 300,472 bytes.
 - Limits: sockets only, no select/epoll/edge/POLLPRI, no multi-fd atomic wait
   in service, POLLERR/POLLHUP not synthesized, tick-limited timeout.
+
+## I15: socket select and names (2026-12-30)
+
+- C select over socket poll (FD_SETSIZE 64); getsockname/getpeername via
+  MSG_NET_NAME/MSG_POSIX_SOCKNAME.
+- Server test uses select for connection 1 and poll for connection 2 and
+  validates local/peer addresses.
+- CI: exit 0 in **254.87 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 619,688 bytes; H618 base 436,272 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: sockets only, no pselect/epoll/edge/POLLPRI, timeval unchanged,
+  no shutdown/options/peer credentials, non-socket select fails.

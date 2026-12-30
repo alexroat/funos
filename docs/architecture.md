@@ -685,3 +685,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0114: TCP server sockets (bind/listen/accept) over the single-threaded net service.
 - ADR-0115: TCP accept peer address and sequential listener replacement test.
 - ADR-0116: socket readiness and C poll (sockets only).
+- ADR-0117: select over socket poll and getpeername/getsockname.

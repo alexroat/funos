@@ -704,6 +704,61 @@ fn handle_net_request(
         );
         return;
     }
+    if message.tag == rt::MSG_NET_NAME {
+        let identifier = message.words[0];
+        let want_peer = message.words[1] != 0;
+        let mut local_ip = Ipv4Address::UNSPECIFIED;
+        if let Some(IpCidr::Ipv4(cidr)) = iface.ip_addrs().first().copied() {
+            local_ip = cidr.address();
+        }
+        let mut found = false;
+        let mut kind = 0u8;
+        let mut handle = None;
+        let mut local_port = 0u16;
+        let mut peer = None;
+        if let Some(client) = find_socket(clients, identifier) {
+            found = true;
+            kind = client.kind;
+            handle = client.handle;
+            local_port = client.local_port;
+            peer = client.peer;
+        }
+        if !found || handle.is_none() {
+            net_reply2(reply, 1, 0, 0);
+            return;
+        }
+        let handle = handle.unwrap();
+        let endpoint: Option<(IpAddress, u16)> = if kind == 1 {
+            let socket = sockets.get_mut::<tcp::Socket>(handle);
+            if want_peer {
+                socket
+                    .remote_endpoint()
+                    .map(|endpoint| (endpoint.addr, endpoint.port))
+            } else if let Some(endpoint) = socket.local_endpoint() {
+                Some((endpoint.addr, endpoint.port))
+            } else {
+                Some((IpAddress::Ipv4(local_ip), local_port))
+            }
+        } else if want_peer {
+            peer.map(|endpoint| (endpoint.addr, endpoint.port))
+        } else {
+            let socket = sockets.get_mut::<udp::Socket>(handle);
+            let endpoint = socket.endpoint();
+            let port = if endpoint.port != 0 {
+                endpoint.port
+            } else {
+                local_port
+            };
+            Some((endpoint.addr.unwrap_or(IpAddress::Ipv4(local_ip)), port))
+        };
+        match endpoint {
+            Some((IpAddress::Ipv4(address), port)) => {
+                net_reply3(reply, 0, ipv4_word(address), port as u32, 0);
+            }
+            _ => net_reply2(reply, 1, 0, 0),
+        }
+        return;
+    }
     if message.tag == rt::MSG_NET_POLL {
         let identifier = message.words[0];
         let mut found = false;

@@ -26,6 +26,8 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <poll.h>
+#include <sys/select.h>
+#include <sys/time.h>
 
 struct message {
     unsigned int tag;
@@ -63,6 +65,7 @@ struct message {
 #define MSG_POSIX_LISTEN 115
 #define MSG_POSIX_ACCEPT 116
 #define MSG_POSIX_POLL 117
+#define MSG_POSIX_SOCKNAME 118
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
@@ -691,6 +694,120 @@ int bind(int fd, const struct sockaddr *address, socklen_t length) {
         return -1;
     }
     return 0;
+}
+
+static int socket_name(int fd, int want_peer, struct sockaddr *address,
+                       socklen_t *length) {
+    if (fd < 3 || address == 0 || length == 0 ||
+        *length < sizeof(struct sockaddr_in)) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_SOCKNAME;
+    request.len = 2;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    request.words[1] = (unsigned int)want_peer;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    struct sockaddr_in *inet = (struct sockaddr_in *)address;
+    for (unsigned int i = 0; i < sizeof(*inet); i++) {
+        ((unsigned char *)inet)[i] = 0;
+    }
+    inet->sin_family = AF_INET;
+    inet->sin_port = htons((unsigned short)reply.words[2]);
+    inet->sin_addr.s_addr = htonl(reply.words[1]);
+    *length = sizeof(struct sockaddr_in);
+    return 0;
+}
+
+int getpeername(int fd, struct sockaddr *address, socklen_t *length) {
+    return socket_name(fd, 1, address, length);
+}
+
+int getsockname(int fd, struct sockaddr *address, socklen_t *length) {
+    return socket_name(fd, 0, address, length);
+}
+
+int select(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
+           struct timeval *timeout) {
+    if (nfds < 0 || nfds > FD_SETSIZE) {
+        return -1;
+    }
+    struct pollfd pollfds[FD_SETSIZE];
+    for (int fd = 0; fd < nfds; fd++) {
+        short events = 0;
+        if (readfds != 0 && FD_ISSET(fd, readfds)) {
+            events |= POLLIN;
+        }
+        if (writefds != 0 && FD_ISSET(fd, writefds)) {
+            events |= POLLOUT;
+        }
+        if (exceptfds != 0 && FD_ISSET(fd, exceptfds)) {
+            events |= POLLERR;
+        }
+        pollfds[fd].fd = events == 0 ? -1 : fd;
+        pollfds[fd].events = events;
+        pollfds[fd].revents = 0;
+    }
+    int timeout_ms = -1;
+    if (timeout != 0) {
+        if (timeout->tv_sec < 0 || timeout->tv_usec < 0) {
+            return -1;
+        }
+        unsigned long long total = (unsigned long long)timeout->tv_sec * 1000ULL +
+                                   ((unsigned long long)timeout->tv_usec + 999ULL) / 1000ULL;
+        timeout_ms = total > 2147483647ULL ? 2147483647 : (int)total;
+    }
+    int result = poll(pollfds, (nfds_t)nfds, timeout_ms);
+    if (result < 0) {
+        return -1;
+    }
+    if (readfds != 0) {
+        FD_ZERO(readfds);
+    }
+    if (writefds != 0) {
+        FD_ZERO(writefds);
+    }
+    if (exceptfds != 0) {
+        FD_ZERO(exceptfds);
+    }
+    int ready = 0;
+    for (int fd = 0; fd < nfds; fd++) {
+        short revents = pollfds[fd].revents;
+        if (revents & POLLNVAL) {
+            return -1;
+        }
+        int is_ready = 0;
+        if (readfds != 0 && (revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            FD_SET(fd, readfds);
+            is_ready = 1;
+        }
+        if (writefds != 0 && (revents & POLLOUT) != 0) {
+            FD_SET(fd, writefds);
+            is_ready = 1;
+        }
+        if (exceptfds != 0 && (revents & (POLLERR | POLLHUP)) != 0) {
+            FD_SET(fd, exceptfds);
+            is_ready = 1;
+        }
+        if (is_ready) {
+            ready++;
+        }
+    }
+    return ready;
 }
 
 int poll(struct pollfd *fds, nfds_t nfds, int timeout) {

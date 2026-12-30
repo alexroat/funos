@@ -6,6 +6,8 @@
 #include <sys/wait.h>
 #include <signal.h>
 #include <poll.h>
+#include <sys/select.h>
+#include <sys/time.h>
 #include <pthread.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -835,16 +837,43 @@ static int run_builtin(const char *name, const char *arguments,
             command_error("tcpserver");
             return 1;
         }
+        fd_set idle_select;
+        struct timeval idle_timeout;
+        FD_ZERO(&idle_select);
+        FD_SET(listening, &idle_select);
+        idle_timeout.tv_sec = 0;
+        idle_timeout.tv_usec = 0;
+        if (select(listening + 1, &idle_select, 0, 0, &idle_timeout) != 0) {
+            close(listening);
+            command_error("tcpserver");
+            return 1;
+        }
         print_text("capax-tcpserver: listening\n");
         for (int connection_index = 0; connection_index < 2; connection_index++) {
-            struct pollfd pending;
-            pending.fd = listening;
-            pending.events = POLLIN;
-            pending.revents = 0;
-            if (poll(&pending, 1, 5000) != 1 || (pending.revents & POLLIN) == 0) {
-                close(listening);
-                command_error("tcpserver");
-                return 1;
+            if (connection_index == 0) {
+                fd_set readable;
+                struct timeval timeout;
+                FD_ZERO(&readable);
+                FD_SET(listening, &readable);
+                timeout.tv_sec = 5;
+                timeout.tv_usec = 0;
+                if (select(listening + 1, &readable, 0, 0, &timeout) != 1 ||
+                    !FD_ISSET(listening, &readable)) {
+                    close(listening);
+                    command_error("tcpserver");
+                    return 1;
+                }
+            } else {
+                struct pollfd pending;
+                pending.fd = listening;
+                pending.events = POLLIN;
+                pending.revents = 0;
+                if (poll(&pending, 1, 5000) != 1 ||
+                    (pending.revents & POLLIN) == 0) {
+                    close(listening);
+                    command_error("tcpserver");
+                    return 1;
+                }
             }
             struct sockaddr_in peer;
             socklen_t peer_length = sizeof(peer);
@@ -855,6 +884,21 @@ static int run_builtin(const char *name, const char *arguments,
                 return 1;
             }
             if (peer.sin_family != AF_INET || peer.sin_port == 0) {
+                close(connection);
+                close(listening);
+                command_error("tcpserver");
+                return 1;
+            }
+            struct sockaddr_in local_name;
+            struct sockaddr_in peer_name;
+            socklen_t local_length = sizeof(local_name);
+            socklen_t name_length = sizeof(peer_name);
+            if (getsockname(connection, (struct sockaddr *)&local_name,
+                            &local_length) != 0 ||
+                ntohs(local_name.sin_port) != 19002 ||
+                getpeername(connection, (struct sockaddr *)&peer_name,
+                            &name_length) != 0 ||
+                peer_name.sin_port == 0) {
                 close(connection);
                 close(listening);
                 command_error("tcpserver");
