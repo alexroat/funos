@@ -21,7 +21,7 @@ bring-up bridge with listed limits; **N** not implemented.
 |---|---|---|
 | Persistent hierarchical FS | I | Standard FAT32 and ext4 through the existing VFS protocol (ADR-0094/0096/0098): mount, directories, read/write, unlink/rmdir, persistence; LFN names, POSIX paths and CWD up to 255 bytes via chunked IPC; ext4 has no journal support. CAPAXFS retired. |
 | Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per client PID. |
-| open/read/write/close | P | C wrappers over `MSG_POSIX_*`; per-PID fd tables (16 clients, 16 fds, 3..18), chunks 40/52 bytes, ref-counted shared FS descriptors; no `O_APPEND`/`O_EXCL`, mode ignored (ADRs 0080/0088). |
+| open/read/write/close | P | C wrappers over `MSG_POSIX_*`; per-PID fd tables (16 clients, 16 fds, 3..18), chunks 40/52 bytes, ref-counted shared FS descriptors; general `dup`/`dup2` for files/pipes/devices; no `O_APPEND`/`O_EXCL`, socket dup, dup3/fcntl/cloexec, mode ignored (ADRs 0080/0088/0123). |
 | chdir/getcwd | P | C wrappers; cwd 255 bytes per PID with chunked getcwd, lazily cloned from parent at first POSIX request; not inherited from native shell (ADRs 0081/0088/0096). |
 | mkdir/unlink/rmdir | P | C wrappers; empty-directory check; mode ignored; no permissions. |
 | readdir | P | C `opendir/readdir/closedir` via POSIX list; names only, d_type unknown, ≤32 names, ≤2 DIRs; no directory fd (ADR-0082). |
@@ -54,7 +54,7 @@ bring-up bridge with listed limits; **N** not implemented.
 |---|---|---|
 | C compiler wrapper | P | `tools/capax-cc` (clang + rust-lld + compact C linker script, `--strip-all`), static arm64 (ADR-0078, ADR-0083). |
 | crt0/startup | P | `_start` → `main` → `_exit`; no argv/env, no constructors, no TLS. |
-| libc I/O | P | console read/write, file open/read/write/close, stat/lstat/fstat, chdir/getcwd, mkdir/unlink/rmdir, string functions; no stdio/printf, malloc, errno, locale, dup/lseek. |
+| libc I/O | P | console read/write, file open/read/write/close, stat/lstat/fstat, dup/dup2, chdir/getcwd, mkdir/unlink/rmdir, string functions; no stdio/printf, malloc, errno, locale, lseek. |
 | Directories | P | `opendir/readdir/closedir` and stat by path/fd; no seek/tell on directories. |
 | sysroot/headers | P | Minimal own headers (`unistd.h`, `fcntl.h`, `dirent.h`, `string.h`, `sys/stat.h`, `capax.h`); not musl/POSIX-complete. |
 | Standard C library | N | No printf/scanf, malloc/free, stdio streams, environment. |
@@ -79,7 +79,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **261.07 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **219.76 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

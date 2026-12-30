@@ -70,6 +70,7 @@ struct message {
 #define MSG_POSIX_STAT 120
 #define MSG_POSIX_FSTAT 121
 #define MSG_POSIX_STAT_RESULT 122
+#define MSG_POSIX_DUP 123
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
@@ -2283,8 +2284,34 @@ int pipe(int pipefd[2]) {
     return 0;
 }
 
+int dup(int oldfd) {
+    if (oldfd < 0) {
+        return -1;
+    }
+    if (ensure_posix_client() != 0) {
+        return -1;
+    }
+    struct message request;
+    request.tag = MSG_POSIX_DUP;
+    request.len = 1;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)oldfd;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        return -1;
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
+        reply.tag != MSG_POSIX_FD || reply.words[0] != 0) {
+        return -1;
+    }
+    return (int)reply.words[1];
+}
+
 int dup2(int oldfd, int newfd) {
-    if (oldfd < 0 || newfd < 0 || newfd >= 3) {
+    if (oldfd < 0 || newfd < 0) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
@@ -2309,10 +2336,12 @@ int dup2(int oldfd, int newfd) {
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
         return -1;
     }
-    if (oldfd < 3) {
-        posix_stdio_fd[newfd] = posix_stdio_fd[oldfd];
-    } else {
-        posix_stdio_fd[newfd] = (unsigned int)oldfd;
+    if (newfd < 3) {
+        if (oldfd < 3) {
+            posix_stdio_fd[newfd] = posix_stdio_fd[oldfd];
+        } else {
+            posix_stdio_fd[newfd] = (unsigned int)oldfd;
+        }
     }
     return newfd;
 }

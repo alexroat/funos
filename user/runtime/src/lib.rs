@@ -187,6 +187,7 @@ pub const MSG_POSIX_SOCKNAME: u32 = 118;
 pub const MSG_POSIX_SHUTDOWN: u32 = 119;
 pub const MSG_POSIX_STAT: u32 = 120;
 pub const MSG_POSIX_FSTAT: u32 = 121;
+pub const MSG_POSIX_DUP: u32 = 123;
 pub const MSG_POSIX_STAT_RESULT: u32 = 122;
 pub const MSG_POSIX_GETPID: u32 = 98;
 pub const MSG_POSIX_PID: u32 = 99;

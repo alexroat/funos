@@ -884,6 +884,29 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-poll: ok\n");
         return 0;
     }
+    if (strcmp(name, "duptest") == 0) {
+        int fd = open("/dup.out", O_WRONLY | O_CREAT | O_TRUNC);
+        if (fd < 0) {
+            command_error("duptest");
+            return 1;
+        }
+        int duplicate = dup(fd);
+        if (duplicate < 0 || dup2(fd, 18) != 18 ||
+            write(fd, "ab", 2) != 2 || write(duplicate, "cd", 2) != 2 ||
+            write(18, "ef", 2) != 2) {
+            command_error("duptest");
+            return 1;
+        }
+        struct stat info;
+        if (fstat(fd, &info) != 0 || info.st_size != 6 ||
+            close(fd) != 0 || close(duplicate) != 0 || close(18) != 0 ||
+            unlink("/dup.out") != 0) {
+            command_error("duptest");
+            return 1;
+        }
+        print_text("capax-dup: ok\n");
+        return 0;
+    }
     if (strcmp(name, "sigchldtest") == 0) {
         sigchld_seen = 0;
         if (signal(SIGCHLD, sigchld_handler) == SIG_ERR) {
@@ -1129,7 +1152,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

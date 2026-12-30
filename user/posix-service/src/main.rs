@@ -717,6 +717,58 @@ fn release_fd_entry(fd: AppFd) {
     }
 }
 
+fn ref_app_fd(entry: AppFd) {
+    if entry.special != 0 {
+        return;
+    }
+    if entry.pipe != 0 {
+        pipe_clone_ref(entry.service_fd, entry.pipe == 1);
+    } else {
+        ref_service_fd(entry.service_fd);
+    }
+}
+
+fn dup_source(old_fd: u32) -> Option<AppFd> {
+    let target = if old_fd < 3 {
+        unsafe { STDIO_FD[old_fd as usize] }
+    } else {
+        old_fd
+    };
+    if target < FIRST_APP_FD || target >= FIRST_APP_FD + MAX_APP_FDS as u32 {
+        return None;
+    }
+    let index = (target - FIRST_APP_FD) as usize;
+    unsafe {
+        if !APP_FDS[index].used || APP_FDS[index].socket {
+            return None;
+        }
+        Some(APP_FDS[index])
+    }
+}
+
+fn allocate_dup(entry: AppFd) -> Option<u32> {
+    let mut index = 0usize;
+    while index < MAX_APP_FDS {
+        if !unsafe { APP_FDS[index].used } {
+            unsafe {
+                APP_FDS[index] = entry;
+            }
+            ref_app_fd(entry);
+            return Some(FIRST_APP_FD + index as u32);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn handle_dup(reply: u32, message: &rt::Message) {
+    let old_fd = message.words[0];
+    match dup_source(old_fd).and_then(allocate_dup) {
+        Some(fd) => send_fd(reply, Some(fd)),
+        None => send_fd(reply, None),
+    }
+}
+
 fn pipe_alloc() -> Option<u32> {
     let mut index = 0usize;
     while index < MAX_PIPES {
@@ -2337,7 +2389,39 @@ fn handle_dup2(reply: u32, message: &rt::Message) {
     let old_fd = message.words[0];
     let new_fd = message.words[1];
     if new_fd >= 3 {
-        send_done(reply, 1);
+        if new_fd >= FIRST_APP_FD + MAX_APP_FDS as u32 {
+            send_done(reply, 1);
+            return;
+        }
+        if old_fd == new_fd {
+            let index = (new_fd - FIRST_APP_FD) as usize;
+            if unsafe { APP_FDS[index].used } {
+                send_done(reply, 0);
+            } else {
+                send_done(reply, 1);
+            }
+            return;
+        }
+        let source = match dup_source(old_fd) {
+            Some(entry) => entry,
+            None => {
+                send_done(reply, 1);
+                return;
+            }
+        };
+        let index = (new_fd - FIRST_APP_FD) as usize;
+        if unsafe { APP_FDS[index].used } {
+            let old_entry = unsafe { APP_FDS[index] };
+            unsafe {
+                APP_FDS[index].used = false;
+            }
+            release_fd_entry(old_entry);
+        }
+        unsafe {
+            APP_FDS[index] = source;
+        }
+        ref_app_fd(source);
+        send_done(reply, 0);
         return;
     }
     let target = if old_fd < 3 {
@@ -2711,6 +2795,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_SHUTDOWN => handle_shutdown(reply, message),
         rt::MSG_POSIX_STAT => handle_stat(reply, message),
         rt::MSG_POSIX_FSTAT => handle_fstat(reply, message),
+        rt::MSG_POSIX_DUP => handle_dup(reply, message),
         rt::MSG_POSIX_SENDTO => handle_sendto(reply, message),
         rt::MSG_POSIX_RECVFROM => handle_recvfrom(reply, message),
         _ => {}

@@ -15,6 +15,7 @@ ssize_t read(int fd, void *buffer, size_t count);
 ssize_t write(int fd, const void *buffer, size_t count);
 int close(int fd);
 int pipe(int pipefd[2]);
+int dup(int oldfd);
 int dup2(int oldfd, int newfd);
 pid_t fork(void);
 pid_t getpid(void);

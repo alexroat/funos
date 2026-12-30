@@ -1425,3 +1425,13 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 300,472 bytes.
 - Limits: no symlink semantics, timestamps/owner/block/rdev, errno, fstatat,
   dup/lseek.
+
+## I21: general dup/dup2 (2026-12-30)
+
+- Lowest-free `dup`, exact-destination `dup2` for app fds 3..18, shared
+  FS/pipe refs, stdio mapping preserved; sockets/direct console rejected.
+- `duptest` writes through three aliases and checks shared size.
+- CI: exit 0 in **219.76 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 656,552 bytes; H618 base 448,560 bytes (under
+  512 KiB); native image 300,472 bytes.
+- Limits: no socket dup, direct-console dup, dup3/fcntl/cloexec, fixed fd table.
