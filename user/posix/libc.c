@@ -2931,6 +2931,9 @@ int putchar(int character) {
 #define PTHREAD_STACK_SIZE (16 * 1024)
 
 struct pthread_slot {
+    void *tcb_self;
+    void *tcb_dtv;
+    unsigned char tls_area[512];
     void *(*start)(void *);
     void *arg;
     void *result;
@@ -2938,7 +2941,7 @@ struct pthread_slot {
     int used;
     int errno_value;
     unsigned char pad[12];
-};
+} __attribute__((aligned(16)));
 
 static struct pthread_slot thread_slots[PTHREAD_MAX];
 static unsigned char thread_stacks[PTHREAD_MAX][PTHREAD_STACK_SIZE]
@@ -2958,6 +2961,26 @@ int *__errno_location(void) {
     }
     struct pthread_slot *slot = (struct pthread_slot *)value;
     return &slot->errno_value;
+}
+
+extern unsigned char __tdata_start[];
+extern unsigned char __tdata_end[];
+extern unsigned char __tbss_start[];
+extern unsigned char __tbss_end[];
+
+static void tls_initialize(struct pthread_slot *slot) {
+    slot->tcb_self = (void *)slot;
+    slot->tcb_dtv = 0;
+    for (unsigned int i = 0; i < sizeof(slot->tls_area); i++) {
+        slot->tls_area[i] = 0;
+    }
+    size_t bytes = (size_t)(__tdata_end - __tdata_start);
+    if (bytes > sizeof(slot->tls_area)) {
+        bytes = sizeof(slot->tls_area);
+    }
+    for (size_t i = 0; i < bytes; i++) {
+        slot->tls_area[i] = __tdata_start[i];
+    }
 }
 
 static void *pthread_trampoline(void *unused) {
@@ -3005,6 +3028,7 @@ int pthread_create(pthread_t *thread, const void *attr,
     slot->done = 0;
     slot->used = 1;
     slot->errno_value = 0;
+    tls_initialize(slot);
     unsigned long stack_top =
         (unsigned long)&thread_stacks[slot_index][PTHREAD_STACK_SIZE];
     if (capax_thread_create((unsigned long)pthread_trampoline, stack_top,
@@ -3137,6 +3161,7 @@ void _exit(int status) {
 int main(int argc, char **argv);
 
 __attribute__((noreturn, section(".text._start"))) void _start(unsigned long argv_handle) {
+    tls_initialize(&main_thread);
     main_thread.used = 1;
     main_thread.done = 1;
     capax_thread_tls_set((unsigned long)&main_thread);

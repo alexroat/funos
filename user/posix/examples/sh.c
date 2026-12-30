@@ -43,6 +43,8 @@ static void sigpipe_handler(int signum) {
 
 static volatile unsigned long thread_value = 0;
 static unsigned long thread_main_id = 0;
+static __thread int tls_probe = 7;
+static __thread int tls_bss_probe;
 static pthread_mutex_t thread_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t thread_cond = PTHREAD_COND_INITIALIZER;
 static volatile unsigned long thread_counter = 0;
@@ -72,9 +74,13 @@ static void *thread_cond_worker(void *argument) {
 
 static void *thread_worker(void *argument) {
     errno = 123;
-    if ((unsigned long)pthread_self() != thread_main_id) {
+    if (tls_probe != 7 || tls_bss_probe != 0) {
+        thread_value = 0;
+    } else if ((unsigned long)pthread_self() != thread_main_id) {
         thread_value = (unsigned long)argument;
     }
+    tls_probe = 22;
+    tls_bss_probe = 33;
     return (void *)0x1234;
 }
 
@@ -766,6 +772,8 @@ static int run_builtin(const char *name, const char *arguments,
         thread_main_id = (unsigned long)pthread_self();
         thread_value = 0;
         errno = 0x55;
+        tls_probe = 11;
+        tls_bss_probe = 44;
         pthread_t thread;
         void *result = 0;
         if (pthread_create(&thread, 0, thread_worker, (void *)0x5678) != 0 ||
@@ -773,7 +781,7 @@ static int run_builtin(const char *name, const char *arguments,
             command_error("threadtest");
             return 1;
         }
-        if (errno != 0x55) {
+        if (errno != 0x55 || tls_probe != 11 || tls_bss_probe != 44) {
             command_error("threadtest");
             return 1;
         }

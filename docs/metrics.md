@@ -1477,3 +1477,13 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 304,568 bytes.
 - Limits: many EIO/unchanged paths, no strerror/perror, not a Linux syscall ABI,
   native/Rust services unaffected, __thread still separate.
+
+## I26: static __thread TLS (2026-12-30)
+
+- PT_TLS/.tdata/.tbss, TP+0x10, 512-byte TLS block in pthread TCB; main/worker
+  initialization; threadtest checks .tdata initial, .tbss zero and isolation.
+- CI: exit 0 in **223.94 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 752,760 bytes; H618 base 486,024 bytes (under
+  512 KiB); native image 304,568 bytes.
+- Limits: static local-exec C TLS only, no dynamic TLS/DTV/dtors, private TCB
+  ABI, fixed threads, AArch64-specific.
