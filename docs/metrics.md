@@ -1526,3 +1526,13 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 304,568 bytes.
 - Limits: input untested, single-threaded blocking read, no tty/termios/
   device-manager bridge, only three /dev names.
+
+## I31: /dev/console input verified (2026-12-30)
+
+- consoleinputtest reads one byte from /dev/console; shell smoke sends Q after
+  the command and verifies it through the POSIX service rather than the parser.
+- CI: exit 0 in **242.89 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 765,048 bytes; H618 base 494,216 bytes (under
+  512 KiB, margin ~30 KiB); native image 304,568 bytes.
+- Limits: single-byte blocking read, single-threaded POSIX service, no
+  tty/termios/job control, shared input queue, no device-manager bridge.

@@ -1,6 +1,6 @@
 # ADR-0132: `/dev/console` through native console capabilities
 
-- Status: Implemented (output verified; input path implemented, not yet smoke-tested)
+- Status: Implemented (output and single-byte input verified)
 - Date: 2026-12-30
 - Related: ADR-0059, ADR-0085, ADR-0113, ADR-0126
 
@@ -31,11 +31,13 @@ instead of inventing another serial path in the POSIX service.
 - No kernel mechanism or POSIX service capability policy change; the POSIX
   service is a trusted system service mediating the device caps.
 - `consoletest` opens `/dev/console` O_WRONLY, writes `capax-console: ok\n` and
-  closes; the shell smoke checks the output on the console.
+  closes; `consoleinputtest` opens O_RDONLY and reads one byte. The shell smoke
+  sends `consoleinputtest\rQ`; the queued `Q` is consumed by the POSIX service,
+  printed as `capax-console-input: Q`, and is not treated as a shell command.
 
 ## Current limits
 
-- Only output is covered by the smoke test; input is implemented but untested.
+- Input is single-byte per read and blocking; the input smoke test sends one queued byte after the command line.
 - The POSIX service is single-threaded: blocking `/dev/console` read stalls
   other POSIX clients. A dedicated console-reader thread/queue is future work.
 - Console input is shared/racy with the shell, C stdio and other readers on the
@@ -56,7 +58,8 @@ instead of inventing another serial path in the POSIX service.
 
 ## Evidence
 
-- `posix-shell-smoke` prints `capax-console: ok` from `/dev/console`; all
-  /dev/null, /dev/zero, socket and desktop-POSIX targets remain green.
-- CI: 247.32 s, 159 smoke OK, 0 warnings, 105 host tests; full QEMU initrd
-  760,952 bytes; H618 base 490,120 bytes; native image 304,568 bytes.
+- `posix-shell-smoke` prints `capax-console: ok` from `/dev/console` and
+  `capax-console-input: Q` from the device input path; all /dev/null,
+  /dev/zero, socket and desktop-POSIX targets remain green.
+- CI: 242.89 s, 159 smoke OK, 0 warnings, 105 host tests; full QEMU initrd
+  765,048 bytes; H618 base 494,216 bytes; native image 304,568 bytes.
