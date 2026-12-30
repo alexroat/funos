@@ -1466,3 +1466,14 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 304,568 bytes.
 - Limits: unbuffered, no scanf/fgets/fgetc/fseek/ftell/locale/float/positional,
   1023-byte printf truncation, no stdio locking/errno.
+
+## I25: per-thread errno (2026-12-30)
+
+- errno stored in C pthread TCB, main TCB fallback, conventional constants;
+  common wrappers populate it; threadtest verifies isolation, errortest checks
+  ENOENT/EBADF/ENOMEM/EINVAL/ESPIPE.
+- CI: exit 0 in **223.17 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 747,224 bytes; H618 base 481,496 bytes (under
+  512 KiB); native image 304,568 bytes.
+- Limits: many EIO/unchanged paths, no strerror/perror, not a Linux syscall ABI,
+  native/Rust services unaffected, __thread still separate.

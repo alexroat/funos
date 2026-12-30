@@ -695,3 +695,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0124: lseek on regular files (32-bit offsets).
 - ADR-0125: static 64 KiB heap with malloc/free/calloc/realloc.
 - ADR-0126: minimal unbuffered C stdio and printf formatting.
+- ADR-0127: per-thread errno stored in the pthread TCB.

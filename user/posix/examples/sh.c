@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <errno.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -70,6 +71,7 @@ static void *thread_cond_worker(void *argument) {
 }
 
 static void *thread_worker(void *argument) {
+    errno = 123;
     if ((unsigned long)pthread_self() != thread_main_id) {
         thread_value = (unsigned long)argument;
     }
@@ -763,10 +765,15 @@ static int run_builtin(const char *name, const char *arguments,
     if (strcmp(name, "threadtest") == 0) {
         thread_main_id = (unsigned long)pthread_self();
         thread_value = 0;
+        errno = 0x55;
         pthread_t thread;
         void *result = 0;
         if (pthread_create(&thread, 0, thread_worker, (void *)0x5678) != 0 ||
             pthread_join(thread, &result) != 0) {
+            command_error("threadtest");
+            return 1;
+        }
+        if (errno != 0x55) {
             command_error("threadtest");
             return 1;
         }
@@ -884,6 +891,34 @@ static int run_builtin(const char *name, const char *arguments,
             return 1;
         }
         print_text("capax-poll: ok\n");
+        return 0;
+    }
+    if (strcmp(name, "errortest") == 0) {
+        errno = 0;
+        if (open("/definitely-missing", O_RDONLY) != -1 || errno != ENOENT ||
+            close(999) != -1 || errno != EBADF) {
+            command_error("errortest");
+            return 1;
+        }
+        errno = 0;
+        if (malloc((size_t)-1) != 0 || errno != ENOMEM ||
+            socket(123, SOCK_STREAM, 0) != -1 || errno != EINVAL) {
+            command_error("errortest");
+            return 1;
+        }
+        int fds[2];
+        if (pipe(fds) != 0) {
+            command_error("errortest");
+            return 1;
+        }
+        errno = 0;
+        if (lseek(fds[0], 0, SEEK_SET) != -1 || errno != ESPIPE) {
+            command_error("errortest");
+            return 1;
+        }
+        close(fds[0]);
+        close(fds[1]);
+        print_text("capax-errno: ok\n");
         return 0;
     }
     if (strcmp(name, "stdiotest") == 0) {
@@ -1233,7 +1268,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest errortest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

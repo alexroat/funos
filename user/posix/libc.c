@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <errno.h>
 #include <sys/select.h>
 #include <sys/time.h>
 
@@ -106,6 +107,8 @@ static int posix_registered = 0;
 static int posix_ids_known = 0;
 static pid_t posix_pid_cache = 0;
 static pid_t posix_ppid_cache = 0;
+#define FAIL_ERRNO(code) do { errno = (code); return -1; } while (0)
+
 static unsigned long posix_signal_mask = 0;
 #define CAPAX_EVENT_CHILD_EXIT (1u << 31)
 static int posix_sigchld_pending = 0;
@@ -333,7 +336,7 @@ static int ensure_posix_client(void) {
 
 static int fetch_posix_ids(void) {
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_GETPID;
@@ -343,11 +346,11 @@ static int fetch_posix_ids(void) {
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_PID) {
         return -1;
@@ -409,7 +412,7 @@ static int stage_path(const char *path, size_t length) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     size_t offset = 0;
     while (offset < length) {
@@ -445,7 +448,7 @@ static int send_path_done(unsigned int tag, const char *path) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     int staged = length > MAX_INLINE_PATH;
     if (staged && stage_path(path, length) != 0) {
@@ -467,11 +470,11 @@ static int send_path_done(unsigned int tag, const char *path) {
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
         return -1;
@@ -562,16 +565,19 @@ int rmdir(const char *path) {
 }
 
 int open(const char *path, int flags) {
+    if (path == 0) {
+        FAIL_ERRNO(EINVAL);
+    }
     size_t length = string_length(path);
     if (length == 0 || length > MAX_PATH) {
-        return -1;
+        FAIL_ERRNO(EINVAL);
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     int staged = length > MAX_INLINE_PATH;
     if (staged && stage_path(path, length) != 0) {
-        return -1;
+        FAIL_ERRNO(ENOMEM);
     }
     struct message request;
     request.tag = MSG_POSIX_OPEN;
@@ -589,14 +595,14 @@ int open(const char *path, int flags) {
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_FD || reply.words[0] != 0) {
-        return -1;
+        FAIL_ERRNO(ENOENT);
     }
     return (int)reply.words[1];
 }
@@ -650,10 +656,10 @@ in_addr_t inet_addr(const char *text) {
 
 int socket(int domain, int type, int protocol) {
     if (domain != AF_INET || (type != SOCK_STREAM && type != SOCK_DGRAM)) {
-        return -1;
+        FAIL_ERRNO(EINVAL);
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_SOCKET;
@@ -665,14 +671,14 @@ int socket(int domain, int type, int protocol) {
     request.words[1] = (unsigned int)protocol;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_FD || reply.words[0] != 0) {
-        return -1;
+        FAIL_ERRNO(EMFILE);
     }
     return (int)reply.words[1];
 }
@@ -686,7 +692,7 @@ int bind(int fd, const struct sockaddr *address, socklen_t length) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_BIND;
@@ -698,7 +704,7 @@ int bind(int fd, const struct sockaddr *address, socklen_t length) {
     request.words[1] = (unsigned int)ntohs(inet->sin_port);
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
@@ -715,7 +721,7 @@ static int socket_name(int fd, int want_peer, struct sockaddr *address,
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_SOCKNAME;
@@ -727,7 +733,7 @@ static int socket_name(int fd, int want_peer, struct sockaddr *address,
     request.words[1] = (unsigned int)want_peer;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
@@ -830,7 +836,7 @@ int poll(struct pollfd *fds, nfds_t nfds, int timeout) {
         return 0;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct timespec start;
     (void)clock_gettime(CLOCK_MONOTONIC, &start);
@@ -907,18 +913,18 @@ static int fill_stat_result(struct message *reply, struct stat *buffer) {
 
 int stat(const char *path, struct stat *buffer) {
     if (path == 0 || buffer == 0) {
-        return -1;
+        FAIL_ERRNO(EINVAL);
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     size_t length = string_length(path);
     if (length == 0 || length > MAX_PATH) {
-        return -1;
+        FAIL_ERRNO(EINVAL);
     }
     int staged = length > MAX_INLINE_PATH;
     if (staged && stage_path(path, length) != 0) {
-        return -1;
+        FAIL_ERRNO(ENOMEM);
     }
     struct message request;
     request.tag = MSG_POSIX_STAT;
@@ -934,13 +940,16 @@ int stat(const char *path, struct stat *buffer) {
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
-    return fill_stat_result(&reply, buffer);
+    if (fill_stat_result(&reply, buffer) != 0) {
+        FAIL_ERRNO(ENOENT);
+    }
+    return 0;
 }
 
 int lstat(const char *path, struct stat *buffer) {
@@ -949,10 +958,10 @@ int lstat(const char *path, struct stat *buffer) {
 
 int fstat(int fd, struct stat *buffer) {
     if (fd < 3 || buffer == 0) {
-        return -1;
+        FAIL_ERRNO(EBADF);
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_FSTAT;
@@ -964,21 +973,24 @@ int fstat(int fd, struct stat *buffer) {
     request.words[1] = (unsigned int)fd;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
-    return fill_stat_result(&reply, buffer);
+    if (fill_stat_result(&reply, buffer) != 0) {
+        FAIL_ERRNO(EBADF);
+    }
+    return 0;
 }
 
 off_t lseek(int fd, off_t offset, int whence) {
     if (fd < 3) {
-        return -1;
+        FAIL_ERRNO(EBADF);
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_LSEEK;
@@ -991,12 +1003,12 @@ off_t lseek(int fd, off_t offset, int whence) {
     request.words[2] = (unsigned int)whence;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
         reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
-        return -1;
+        FAIL_ERRNO(ESPIPE);
     }
     return (off_t)reply.words[1];
 }
@@ -1006,7 +1018,7 @@ int shutdown(int fd, int how) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_SHUTDOWN;
@@ -1018,7 +1030,7 @@ int shutdown(int fd, int how) {
     request.words[1] = (unsigned int)how;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
@@ -1033,7 +1045,7 @@ int listen(int fd, int backlog) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_LISTEN;
@@ -1045,7 +1057,7 @@ int listen(int fd, int backlog) {
     request.words[1] = (unsigned int)backlog;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
@@ -1060,7 +1072,7 @@ int accept(int fd, struct sockaddr *address, socklen_t *length) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     for (;;) {
         struct message request;
@@ -1109,7 +1121,7 @@ int connect(int fd, const struct sockaddr *address, socklen_t length) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_CONNECT;
@@ -1122,11 +1134,11 @@ int connect(int fd, const struct sockaddr *address, socklen_t length) {
     request.words[2] = (unsigned int)ntohs(inet->sin_port);
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
         return -1;
@@ -1143,7 +1155,7 @@ ssize_t send(int fd, const void *buffer, size_t length, int flags) {
         length = MAX_SOCKET_SEND;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_SEND;
@@ -1159,11 +1171,11 @@ ssize_t send(int fd, const void *buffer, size_t length, int flags) {
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
         return -1;
@@ -1186,7 +1198,7 @@ ssize_t sendto(int fd, const void *buffer, size_t length, int flags,
         length = MAX_SOCKET_SENDTO;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_SENDTO;
@@ -1204,7 +1216,7 @@ ssize_t sendto(int fd, const void *buffer, size_t length, int flags,
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
@@ -1224,7 +1236,7 @@ ssize_t recvfrom(int fd, void *buffer, size_t length, int flags,
         length = MAX_SOCKET_RECVFROM;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_RECVFROM;
@@ -1236,11 +1248,11 @@ ssize_t recvfrom(int fd, void *buffer, size_t length, int flags,
     request.words[1] = (unsigned int)length;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DATA_FROM) {
         return -1;
@@ -1279,7 +1291,7 @@ ssize_t recv(int fd, void *buffer, size_t length, int flags) {
         length = MAX_READ;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_RECV;
@@ -1291,11 +1303,11 @@ ssize_t recv(int fd, void *buffer, size_t length, int flags) {
     request.words[1] = (unsigned int)length;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DATA) {
         return -1;
@@ -1393,7 +1405,7 @@ ssize_t read(int fd, void *buffer, size_t count) {
             if (fd == STDIN_FILENO) {
                 return count == 0 ? 0 : console_read(buffer, count);
             }
-            return -1;
+            FAIL_ERRNO(EBADF);
         }
     }
     if (fd < 3) {
@@ -1401,7 +1413,7 @@ ssize_t read(int fd, void *buffer, size_t count) {
             return count == 0 ? 0 : console_read(buffer, count);
         }
         if (posix_stdio_fd[fd] == 0) {
-            return -1;
+            FAIL_ERRNO(EBADF);
         }
         fd = (int)posix_stdio_fd[fd];
     }
@@ -1412,7 +1424,7 @@ ssize_t read(int fd, void *buffer, size_t count) {
         count = MAX_READ;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_READ;
@@ -1424,11 +1436,11 @@ ssize_t read(int fd, void *buffer, size_t count) {
     request.words[1] = (unsigned int)count;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DATA) {
         return -1;
@@ -1450,7 +1462,7 @@ ssize_t write(int fd, const void *buffer, size_t count) {
             if (fd == STDOUT_FILENO || fd == STDERR_FILENO) {
                 return console_write(buffer, count);
             }
-            return -1;
+            FAIL_ERRNO(EBADF);
         }
     }
     if (fd < 3) {
@@ -1459,7 +1471,7 @@ ssize_t write(int fd, const void *buffer, size_t count) {
             return console_write(buffer, count);
         }
         if (posix_stdio_fd[fd] == 0) {
-            return -1;
+            FAIL_ERRNO(EBADF);
         }
         fd = (int)posix_stdio_fd[fd];
     }
@@ -1467,7 +1479,7 @@ ssize_t write(int fd, const void *buffer, size_t count) {
         count = MAX_WRITE;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_WRITE;
@@ -1483,11 +1495,11 @@ ssize_t write(int fd, const void *buffer, size_t count) {
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
         return -1;
@@ -1500,7 +1512,7 @@ int close(int fd) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_CLOSE;
@@ -1511,14 +1523,14 @@ int close(int fd) {
     request.words[0] = (unsigned int)fd;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
-        return -1;
+        FAIL_ERRNO(EBADF);
     }
     return 0;
 }
@@ -1620,9 +1632,13 @@ long capax_shared_map(long handle) {
 
 pid_t fork(void) {
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     long result = capax_fork();
+    if (result < 0) {
+        errno = EAGAIN;
+        return -1;
+    }
     if (result == 0) {
         posix_registered = 0;
         posix_reply_handle = CAP_POSIX_REPLY;
@@ -1631,9 +1647,6 @@ pid_t fork(void) {
         posix_ppid_cache = 0;
         posix_stdio_known = 0;
         return 0;
-    }
-    if (result < 0) {
-        return -1;
     }
     struct message request;
     request.tag = MSG_POSIX_FORK_CHILD;
@@ -1674,7 +1687,7 @@ pid_t getppid(void) {
 
 pid_t waitpid(pid_t pid, int *status, int options) {
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_WAIT;
@@ -1686,17 +1699,17 @@ pid_t waitpid(pid_t pid, int *status, int options) {
     request.words[1] = (unsigned int)options;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag == MSG_POSIX_DONE) {
-        return -1;
+        FAIL_ERRNO(ECHILD);
     }
     if (reply.tag != MSG_POSIX_WAIT_RESULT) {
-        return -1;
+        FAIL_ERRNO(ECHILD);
     }
     pid_t result = (pid_t)reply.words[0];
     if (result == 0) {
@@ -2001,14 +2014,14 @@ static void posix_exec_reset(void) {
 
 int execv(const char *path, char *const argv[]) {
     if (path == 0 || argv == 0) {
-        return -1;
+        FAIL_ERRNO(EINVAL);
     }
     char stream[384];
     size_t length = 0;
     for (int i = 0; argv[i] != 0; i++) {
         size_t item = string_length(argv[i]);
         if (length + item + 1 > sizeof(stream)) {
-            return -1;
+            FAIL_ERRNO(E2BIG);
         }
         for (size_t j = 0; j < item; j++) {
             stream[length + j] = argv[i][j];
@@ -2019,18 +2032,22 @@ int execv(const char *path, char *const argv[]) {
     }
     long endpoint = capax_setup_argv(stream, (unsigned long)length);
     if (endpoint < 0) {
-        return -1;
+        FAIL_ERRNO(ENOMEM);
     }
     size_t path_length = string_length(path);
     if (path_length == 0 || path_length > 16) {
         capax_release(endpoint);
-        return -1;
+        FAIL_ERRNO(ENOENT);
     }
     posix_exec_reset();
     long result = syscall3(0x18, (unsigned long)path, (unsigned long)path_length,
                            (unsigned long)endpoint);
     capax_release(endpoint);
-    return result < 0 ? -1 : 0;
+    if (result < 0) {
+        errno = ENOENT;
+        return -1;
+    }
+    return 0;
 }
 
 
@@ -2132,7 +2149,7 @@ static void capax_signal_dispatch(unsigned int bits) {
 static int send_signal_request(unsigned int tag, struct message *request,
                                struct message *reply) {
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     fill_client_ids(request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, request) < 0) {
@@ -2291,10 +2308,10 @@ int sigismember(const sigset_t *set, int signum) {
 
 int pipe(int pipefd[2]) {
     if (pipefd == 0) {
-        return -1;
+        FAIL_ERRNO(EINVAL);
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_PIPE;
@@ -2304,12 +2321,12 @@ int pipe(int pipefd[2]) {
     }
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
         reply.tag != MSG_POSIX_PIPE_RESULT || reply.words[0] != 0) {
-        return -1;
+        FAIL_ERRNO(EMFILE);
     }
     pipefd[0] = (int)reply.words[1];
     pipefd[1] = (int)reply.words[2];
@@ -2321,7 +2338,7 @@ int dup(int oldfd) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_DUP;
@@ -2332,7 +2349,7 @@ int dup(int oldfd) {
     request.words[0] = (unsigned int)oldfd;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
@@ -2347,7 +2364,7 @@ int dup2(int oldfd, int newfd) {
         return -1;
     }
     if (ensure_posix_client() != 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message request;
     request.tag = MSG_POSIX_DUP2;
@@ -2359,11 +2376,11 @@ int dup2(int oldfd, int newfd) {
     request.words[1] = (unsigned int)newfd;
     fill_client_ids(&request);
     if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
-        return -1;
+        FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
         return -1;
@@ -2413,6 +2430,7 @@ void *malloc(size_t size) {
         size = 1;
     }
     if (size > sizeof(malloc_heap)) {
+        errno = ENOMEM;
         return 0;
     }
     size = (size + 15UL) & ~15UL;
@@ -2437,6 +2455,7 @@ void *malloc(size_t size) {
         block = block->next;
     }
     malloc_lock_release();
+    errno = ENOMEM;
     return 0;
 }
 
@@ -2462,6 +2481,7 @@ void free(void *pointer) {
 
 void *calloc(size_t count, size_t size) {
     if (count != 0 && size > (size_t)-1 / count) {
+        errno = ENOMEM;
         return 0;
     }
     size_t total = count * size;
@@ -2795,6 +2815,7 @@ FILE *stderr = &stdio_stderr;
 
 FILE *fopen(const char *path, const char *mode) {
     if (path == 0 || mode == 0 || mode[0] == 0) {
+        errno = EINVAL;
         return 0;
     }
     int flags;
@@ -2818,6 +2839,7 @@ FILE *fopen(const char *path, const char *mode) {
     FILE *file = (FILE *)malloc(sizeof(FILE));
     if (file == 0) {
         close(fd);
+        errno = ENOMEM;
         return 0;
     }
     file->fd = fd;
@@ -2848,6 +2870,7 @@ size_t fread(void *pointer, size_t size, size_t count, FILE *stream) {
         ssize_t received = read(stream->fd, bytes + done, total - done);
         if (received < 0) {
             stream->error = 1;
+            errno = EIO;
             break;
         }
         if (received == 0) {
@@ -2867,6 +2890,7 @@ size_t fwrite(const void *pointer, size_t size, size_t count, FILE *stream) {
     size_t written = stdio_write_all(stream->fd, pointer, total);
     if (written != total) {
         stream->error = 1;
+        errno = EIO;
     }
     return written / size;
 }
@@ -2912,7 +2936,8 @@ struct pthread_slot {
     void *result;
     volatile int done;
     int used;
-    unsigned char pad[16];
+    int errno_value;
+    unsigned char pad[12];
 };
 
 static struct pthread_slot thread_slots[PTHREAD_MAX];
@@ -2924,6 +2949,15 @@ static unsigned long pthread_read_tpidr(void) {
     unsigned long value;
     __asm__ volatile("mrs %0, tpidr_el0" : "=r"(value));
     return value;
+}
+
+int *__errno_location(void) {
+    unsigned long value = pthread_read_tpidr();
+    if (value == 0) {
+        return &main_thread.errno_value;
+    }
+    struct pthread_slot *slot = (struct pthread_slot *)value;
+    return &slot->errno_value;
 }
 
 static void *pthread_trampoline(void *unused) {
@@ -2970,6 +3004,7 @@ int pthread_create(pthread_t *thread, const void *attr,
     slot->result = 0;
     slot->done = 0;
     slot->used = 1;
+    slot->errno_value = 0;
     unsigned long stack_top =
         (unsigned long)&thread_stacks[slot_index][PTHREAD_STACK_SIZE];
     if (capax_thread_create((unsigned long)pthread_trampoline, stack_top,
