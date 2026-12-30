@@ -254,6 +254,127 @@ void *memset(void *destination, int value, size_t count) {
     return destination;
 }
 
+int memcmp(const void *left, const void *right, size_t count) {
+    const unsigned char *a = (const unsigned char *)left;
+    const unsigned char *b = (const unsigned char *)right;
+    for (size_t i = 0; i < count; i++) {
+        if (a[i] != b[i]) {
+            return (int)a[i] - (int)b[i];
+        }
+    }
+    return 0;
+}
+
+void *memmove(void *destination, const void *source, size_t count) {
+    unsigned char *to = (unsigned char *)destination;
+    const unsigned char *from = (const unsigned char *)source;
+    if ((unsigned long)to < (unsigned long)from) {
+        for (size_t i = 0; i < count; i++) {
+            to[i] = from[i];
+        }
+    } else if ((unsigned long)to > (unsigned long)from) {
+        for (size_t i = count; i > 0; i--) {
+            to[i - 1] = from[i - 1];
+        }
+    }
+    return destination;
+}
+
+void *memchr(const void *memory, int value, size_t count) {
+    const unsigned char *bytes = (const unsigned char *)memory;
+    for (size_t i = 0; i < count; i++) {
+        if (bytes[i] == (unsigned char)value) {
+            return (void *)(bytes + i);
+        }
+    }
+    return 0;
+}
+
+char *strcpy(char *destination, const char *source) {
+    char *result = destination;
+    while ((*destination++ = *source++) != 0) {
+    }
+    return result;
+}
+
+char *strncpy(char *destination, const char *source, size_t count) {
+    size_t index = 0;
+    while (index < count && source[index] != 0) {
+        destination[index] = source[index];
+        index++;
+    }
+    while (index < count) {
+        destination[index] = 0;
+        index++;
+    }
+    return destination;
+}
+
+char *strcat(char *destination, const char *source) {
+    size_t length = string_length(destination);
+    (void)strcpy(destination + length, source);
+    return destination;
+}
+
+char *strncat(char *destination, const char *source, size_t count) {
+    size_t length = string_length(destination);
+    size_t index = 0;
+    while (index < count && source[index] != 0) {
+        destination[length + index] = source[index];
+        index++;
+    }
+    destination[length + index] = 0;
+    return destination;
+}
+
+char *strchr(const char *text, int character) {
+    for (;;) {
+        if (*text == (char)character) {
+            return (char *)text;
+        }
+        if (*text == 0) {
+            return 0;
+        }
+        text++;
+    }
+}
+
+char *strrchr(const char *text, int character) {
+    const char *last = 0;
+    for (;;) {
+        if (*text == (char)character) {
+            last = text;
+        }
+        if (*text == 0) {
+            return (char *)last;
+        }
+        text++;
+    }
+}
+
+char *strstr(const char *text, const char *pattern) {
+    size_t length = string_length(pattern);
+    if (length == 0) {
+        return (char *)text;
+    }
+    for (; *text != 0; text++) {
+        if (strncmp(text, pattern, length) == 0) {
+            return (char *)text;
+        }
+    }
+    return 0;
+}
+
+char *strdup(const char *text) {
+    size_t length = string_length(text);
+    char *copy = (char *)malloc(length + 1);
+    if (copy == 0) {
+        return 0;
+    }
+    (void)memcpy(copy, text, length + 1);
+    return copy;
+}
+
 static long endpoint_send_blocking(unsigned long handle, struct message *msg) {
     long result;
     do {

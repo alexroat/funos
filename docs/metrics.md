@@ -1564,3 +1564,13 @@ Observed markers (QEMU/TCG, one vCPU):
   native 304,568.
 - Limits: unbuffered, no scanf/fgetpos/fseeko/wide stdio, one-char ungetc,
   no binary getline NUL, no stdio locking.
+
+## I35: common string/memory helpers (2026-12-30)
+
+- memcmp/memmove/memchr, strcpy/strncpy/strcat/strncat, strchr/strrchr/
+  strstr, strdup; stringtest covers them.
+- CI: exit 0 in **245.97 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full initrd 539,256 bytes; H618 440,848 bytes (~83 KiB margin);
+  native 304,568.
+- Limits: no tokenization/spans, case-insensitive or locale functions, strnlen/
+  stpcpy/mempcpy, wide strings, optimized copies.

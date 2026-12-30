@@ -982,6 +982,54 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-errno: ok\n");
         return 0;
     }
+    if (strcmp(name, "stringtest") == 0) {
+        char buffer[32];
+        strcpy(buffer, "hello");
+        if (strcmp(buffer, "hello") != 0 || strlen(buffer) != 5 ||
+            strcat(buffer, " world") != buffer ||
+            strcmp(buffer, "hello world") != 0 ||
+            strncat(buffer, "!!", 1) != buffer ||
+            strcmp(buffer, "hello world!") != 0) {
+            command_error("stringtest");
+            return 1;
+        }
+        char *found = strchr(buffer, 'w');
+        char *last = strrchr(buffer, 'o');
+        if (found == 0 || strcmp(found, "world!") != 0 ||
+            last == 0 || strcmp(last, "orld!") != 0 ||
+            strstr(buffer, "lo wo") != buffer + 3 ||
+            strstr(buffer, "missing") != 0) {
+            command_error("stringtest");
+            return 1;
+        }
+        char copied[8];
+        for (unsigned int i = 0; i < sizeof(copied); i++) {
+            copied[i] = 'x';
+        }
+        strncpy(copied, "ab", sizeof(copied));
+        if (copied[0] != 'a' || copied[1] != 'b' || copied[2] != 0 ||
+            copied[7] != 0) {
+            command_error("stringtest");
+            return 1;
+        }
+        char overlap[8];
+        strcpy(overlap, "abcdef");
+        memmove(overlap + 1, overlap, 5);
+        if (strcmp(overlap, "aabcde") != 0 ||
+            memcmp("abc", "abd", 3) >= 0 || memcmp("abc", "abc", 3) != 0 ||
+            memchr("abc", 'b', 3) == 0) {
+            command_error("stringtest");
+            return 1;
+        }
+        char *duplicate = strdup("duplicate");
+        if (duplicate == 0 || strcmp(duplicate, "duplicate") != 0) {
+            command_error("stringtest");
+            return 1;
+        }
+        free(duplicate);
+        print_text("capax-string: ok\n");
+        return 0;
+    }
     if (strcmp(name, "stdio2test") == 0) {
         FILE *file = fopen("/stdio2.out", "w+");
         if (file == 0 || fputs("alpha\nbeta\n", file) < 0 ||
@@ -1411,7 +1459,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {
