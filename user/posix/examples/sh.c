@@ -951,6 +951,10 @@ static int run_builtin(const char *name, const char *arguments,
         return 0;
     }
     if (strcmp(name, "errortest") == 0) {
+        if (strcmp(strerror(ENOENT), "No such file or directory") != 0) {
+            command_error("errortest");
+            return 1;
+        }
         errno = 0;
         if (open("/definitely-missing", O_RDONLY) != -1 || errno != ENOENT ||
             close(999) != -1 || errno != EBADF) {
@@ -976,6 +980,46 @@ static int run_builtin(const char *name, const char *arguments,
         close(fds[0]);
         close(fds[1]);
         print_text("capax-errno: ok\n");
+        return 0;
+    }
+    if (strcmp(name, "stdio2test") == 0) {
+        FILE *file = fopen("/stdio2.out", "w+");
+        if (file == 0 || fputs("alpha\nbeta\n", file) < 0 ||
+            fseek(file, 0, SEEK_SET) != 0) {
+            command_error("stdio2test");
+            return 1;
+        }
+        char line[16];
+        if (fgets(line, sizeof(line), file) == 0 ||
+            strcmp(line, "alpha\n") != 0 || ftell(file) != 6 ||
+            fseek(file, 0, SEEK_END) != 0 || ftell(file) != 11 ||
+            fseek(file, 0, SEEK_SET) != 0 || fgetc(file) != 'a' ||
+            ungetc('a', file) != 'a' || fgetc(file) != 'a') {
+            command_error("stdio2test");
+            return 1;
+        }
+        fseek(file, 0, SEEK_END);
+        if (fgetc(file) != EOF || !feof(file) || ferror(file)) {
+            command_error("stdio2test");
+            return 1;
+        }
+        char *dynamic_line = 0;
+        size_t dynamic_size = 0;
+        rewind(file);
+        if (getline(&dynamic_line, &dynamic_size, file) < 0 ||
+            dynamic_line == 0 || strcmp(dynamic_line, "alpha\n") != 0) {
+            if (dynamic_line != 0) {
+                free(dynamic_line);
+            }
+            command_error("stdio2test");
+            return 1;
+        }
+        free(dynamic_line);
+        if (fclose(file) != 0 || unlink("/stdio2.out") != 0) {
+            command_error("stdio2test");
+            return 1;
+        }
+        print_text("capax-stdio2: ok\n");
         return 0;
     }
     if (strcmp(name, "stdiotest") == 0) {
@@ -1367,7 +1411,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

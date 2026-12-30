@@ -4,10 +4,13 @@
 #include <stddef.h>
 #include <stdarg.h>
 
+#define EOF (-1)
+
 typedef struct capax_file {
     int fd;
     int error;
     int eof;
+    int ungetc;
 } FILE;
 
 extern FILE *stdin;
@@ -27,5 +30,16 @@ int fputs(const char *text, FILE *stream);
 int fputc(int character, FILE *stream);
 int puts(const char *text);
 int putchar(int character);
+int fgetc(FILE *stream);
+char *fgets(char *buffer, int size, FILE *stream);
+int ungetc(int character, FILE *stream);
+int fseek(FILE *stream, long offset, int whence);
+long ftell(FILE *stream);
+void rewind(FILE *stream);
+int feof(FILE *stream);
+int ferror(FILE *stream);
+void clearerr(FILE *stream);
+void perror(const char *prefix);
+ssize_t getline(char **lineptr, size_t *size, FILE *stream);
 
 #endif

@@ -2891,9 +2891,9 @@ int fprintf(FILE *stream, const char *format, ...) {
     return length;
 }
 
-static FILE stdio_stdin = {0, 0, 0};
-static FILE stdio_stdout = {1, 0, 0};
-static FILE stdio_stderr = {2, 0, 0};
+static FILE stdio_stdin = {0, 0, 0, -1};
+static FILE stdio_stdout = {1, 0, 0, -1};
+static FILE stdio_stderr = {2, 0, 0, -1};
 FILE *stdin = &stdio_stdin;
 FILE *stdout = &stdio_stdout;
 FILE *stderr = &stdio_stderr;
@@ -2930,6 +2930,7 @@ FILE *fopen(const char *path, const char *mode) {
     file->fd = fd;
     file->error = 0;
     file->eof = 0;
+    file->ungetc = -1;
     return file;
 }
 
@@ -3010,6 +3011,186 @@ int puts(const char *text) {
 
 int putchar(int character) {
     return fputc(character, stdout);
+}
+
+int fgetc(FILE *stream) {
+    if (stream == 0) {
+        return EOF;
+    }
+    if (stream->ungetc != -1) {
+        int character = stream->ungetc;
+        stream->ungetc = -1;
+        return character;
+    }
+    unsigned char character = 0;
+    if (fread(&character, 1, 1, stream) != 1) {
+        return EOF;
+    }
+    return (int)character;
+}
+
+int ungetc(int character, FILE *stream) {
+    if (stream == 0 || character == EOF || stream->ungetc != -1) {
+        return EOF;
+    }
+    stream->ungetc = (unsigned char)character;
+    stream->eof = 0;
+    return character;
+}
+
+char *fgets(char *buffer, int size, FILE *stream) {
+    if (buffer == 0 || size <= 0 || stream == 0) {
+        return 0;
+    }
+    int length = 0;
+    while (length + 1 < size) {
+        int character = fgetc(stream);
+        if (character == EOF) {
+            break;
+        }
+        buffer[length++] = (char)character;
+        if (character == '\n') {
+            break;
+        }
+    }
+    if (length == 0 && size > 1) {
+        return 0;
+    }
+    buffer[length] = 0;
+    return buffer;
+}
+
+int fseek(FILE *stream, long offset, int whence) {
+    if (stream == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    stream->ungetc = -1;
+    stream->eof = 0;
+    if (lseek(stream->fd, (off_t)offset, whence) < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+long ftell(FILE *stream) {
+    if (stream == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    off_t position = lseek(stream->fd, 0, SEEK_CUR);
+    if (position < 0) {
+        return -1;
+    }
+    if (stream->ungetc != -1) {
+        position--;
+    }
+    return (long)position;
+}
+
+void rewind(FILE *stream) {
+    if (stream == 0) {
+        return;
+    }
+    (void)fseek(stream, 0, SEEK_SET);
+    stream->error = 0;
+}
+
+int feof(FILE *stream) {
+    return stream == 0 ? 0 : stream->eof != 0;
+}
+
+int ferror(FILE *stream) {
+    return stream == 0 ? 0 : stream->error != 0;
+}
+
+void clearerr(FILE *stream) {
+    if (stream == 0) {
+        return;
+    }
+    stream->error = 0;
+    stream->eof = 0;
+}
+
+ssize_t getline(char **lineptr, size_t *size, FILE *stream) {
+    if (lineptr == 0 || size == 0 || stream == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (*lineptr == 0 || *size == 0) {
+        *size = 128;
+        *lineptr = (char *)malloc(*size);
+        if (*lineptr == 0) {
+            errno = ENOMEM;
+            return -1;
+        }
+    }
+    size_t length = 0;
+    for (;;) {
+        int character = fgetc(stream);
+        if (character == EOF) {
+            if (length == 0) {
+                return -1;
+            }
+            break;
+        }
+        if (length + 2 > *size) {
+            size_t new_size = *size * 2;
+            char *grown = (char *)realloc(*lineptr, new_size);
+            if (grown == 0) {
+                errno = ENOMEM;
+                return -1;
+            }
+            *lineptr = grown;
+            *size = new_size;
+        }
+        (*lineptr)[length++] = (char)character;
+        if (character == '\n') {
+            break;
+        }
+    }
+    (*lineptr)[length] = 0;
+    return (ssize_t)length;
+}
+
+char *strerror(int errnum) {
+    switch (errnum) {
+        case 0: return "Success";
+        case EPERM: return "Operation not permitted";
+        case ENOENT: return "No such file or directory";
+        case ESRCH: return "No such process";
+        case EINTR: return "Interrupted system call";
+        case EIO: return "Input/output error";
+        case EBADF: return "Bad file descriptor";
+        case ECHILD: return "No child processes";
+        case EAGAIN: return "Resource temporarily unavailable";
+        case ENOMEM: return "Cannot allocate memory";
+        case EACCES: return "Permission denied";
+        case EFAULT: return "Bad address";
+        case EBUSY: return "Device or resource busy";
+        case EEXIST: return "File exists";
+        case ENOTDIR: return "Not a directory";
+        case EISDIR: return "Is a directory";
+        case EINVAL: return "Invalid argument";
+        case EMFILE: return "Too many open files";
+        case ENOSPC: return "No space left on device";
+        case ESPIPE: return "Illegal seek";
+        case EPIPE: return "Broken pipe";
+        case ERANGE: return "Numerical result out of range";
+        case ENOSYS: return "Function not implemented";
+        case ECONNRESET: return "Connection reset by peer";
+        case ETIMEDOUT: return "Connection timed out";
+        case ECONNREFUSED: return "Connection refused";
+        default: return "Unknown error";
+    }
+}
+
+void perror(const char *prefix) {
+    if (prefix != 0 && prefix[0] != 0) {
+        fprintf(stderr, "%s: %s\n", prefix, strerror(errno));
+    } else {
+        fprintf(stderr, "%s\n", strerror(errno));
+    }
 }
 
 #define PTHREAD_MAX 4

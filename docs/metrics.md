@@ -1554,3 +1554,13 @@ Observed markers (QEMU/TCG, one vCPU):
   tests**. Full initrd 535,136 bytes; H618 436,728 bytes; native 304,568.
 - Limits: three names only, synthetic non-filesystem namespace, no device
   manager bridge, no permissions/cwd-relative /dev.
+
+## I34: extended stdio (2026-12-30)
+
+- fgetc/fgets/ungetc/fseek/ftell/rewind/feof/ferror/clearerr/getline and
+  strerror/perror; stdio2test + errortest.
+- CI: exit 0 in **245.18 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full initrd 539,256 bytes; H618 440,848 bytes (~83 KiB margin);
+  native 304,568.
+- Limits: unbuffered, no scanf/fgetpos/fseeko/wide stdio, one-char ungetc,
+  no binary getline NUL, no stdio locking.

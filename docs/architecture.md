@@ -703,3 +703,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0132: /dev/console via console capabilities passed at spawn.
 - ADR-0133: C image function/data section GC (`--gc-sections`).
 - ADR-0134: synthetic /dev directory listing and stat.
+- ADR-0135: extended stdio (line/seek/getline/strerror/perror).
