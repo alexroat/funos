@@ -10,6 +10,7 @@
 #include <sys/time.h>
 #include <pthread.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -885,6 +886,27 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-poll: ok\n");
         return 0;
     }
+    if (strcmp(name, "stdiotest") == 0) {
+        printf("capax-stdio: %d %s %x\n", 42, "ok", 42);
+        FILE *file = fopen("/stdio.out", "w");
+        if (file == 0 || fprintf(file, "%d", 123) != 3 || fclose(file) != 0) {
+            command_error("stdiotest");
+            return 1;
+        }
+        file = fopen("/stdio.out", "r");
+        char buffer[16];
+        for (unsigned int i = 0; i < sizeof(buffer); i++) {
+            buffer[i] = 0;
+        }
+        if (file == 0 || fread(buffer, 1, 15, file) != 3 ||
+            strncmp(buffer, "123", 3) != 0 || fclose(file) != 0 ||
+            unlink("/stdio.out") != 0) {
+            command_error("stdiotest");
+            return 1;
+        }
+        print_text("capax-stdio: ok\n");
+        return 0;
+    }
     if (strcmp(name, "duptest") == 0) {
         int fd = open("/dup.out", O_WRONLY | O_CREAT | O_TRUNC);
         if (fd < 0) {
@@ -1211,7 +1233,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest malloctest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest exit; utilities: echo pwd ls cat mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

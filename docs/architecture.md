@@ -694,3 +694,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0123: general dup/dup2 for application fds (files/pipes/devices).
 - ADR-0124: lseek on regular files (32-bit offsets).
 - ADR-0125: static 64 KiB heap with malloc/free/calloc/realloc.
+- ADR-0126: minimal unbuffered C stdio and printf formatting.

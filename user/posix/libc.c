@@ -27,6 +27,8 @@
 #include <unistd.h>
 #include <poll.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include <stdarg.h>
 #include <sys/select.h>
 #include <sys/time.h>
 
@@ -2493,6 +2495,412 @@ void *realloc(void *pointer, size_t size) {
     }
     free(pointer);
     return memory;
+}
+
+struct stdio_output {
+    char *buffer;
+    size_t capacity;
+    size_t length;
+};
+
+static void stdio_emit(struct stdio_output *out, char character) {
+    if (out->length < out->capacity) {
+        out->buffer[out->length] = character;
+    }
+    out->length++;
+}
+
+static void stdio_emit_text(struct stdio_output *out, const char *text) {
+    while (*text != 0) {
+        stdio_emit(out, *text);
+        text++;
+    }
+}
+
+static void stdio_emit_padded(struct stdio_output *out, const char *text,
+                              int width, int left, char padding) {
+    int length = 0;
+    while (text[length] != 0) {
+        length++;
+    }
+    if (!left) {
+        for (int i = length; i < width; i++) {
+            stdio_emit(out, padding);
+        }
+    }
+    stdio_emit_text(out, text);
+    if (left) {
+        for (int i = length; i < width; i++) {
+            stdio_emit(out, ' ');
+        }
+    }
+}
+
+static void stdio_emit_unsigned(struct stdio_output *out, unsigned long long value,
+                                int base, int upper, int negative, int width,
+                                int left, int zero_pad, int prefix) {
+    char digits[64];
+    const char *alphabet = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    int count = 0;
+    char sign = negative ? '-' : 0;
+    if (value == 0) {
+        digits[count++] = '0';
+    } else {
+        while (value != 0) {
+            digits[count++] = alphabet[value % (unsigned long long)base];
+            value /= (unsigned long long)base;
+        }
+    }
+    char body[80];
+    int position = 0;
+    if (sign != 0) {
+        body[position++] = sign;
+    }
+    if (prefix) {
+        body[position++] = '0';
+        body[position++] = 'x';
+    }
+    for (int i = count - 1; i >= 0; i--) {
+        body[position++] = digits[i];
+    }
+    body[position] = 0;
+    if (zero_pad && !left) {
+        if (sign != 0) {
+            stdio_emit(out, sign);
+            for (int i = position; i < width; i++) {
+                stdio_emit(out, '0');
+            }
+            for (int i = 1; i < position; i++) {
+                stdio_emit(out, body[i]);
+            }
+        } else {
+            int prefix_length = prefix ? 2 : 0;
+            for (int i = 0; i < prefix_length; i++) {
+                stdio_emit(out, body[i]);
+            }
+            for (int i = position; i < width; i++) {
+                stdio_emit(out, '0');
+            }
+            for (int i = prefix_length; i < position; i++) {
+                stdio_emit(out, body[i]);
+            }
+        }
+    } else {
+        stdio_emit_padded(out, body, width, left, ' ');
+    }
+}
+
+static int stdio_format(struct stdio_output *out, const char *format, va_list arguments) {
+    while (*format != 0) {
+        if (*format != '%') {
+            stdio_emit(out, *format++);
+            continue;
+        }
+        format++;
+        if (*format == '%') {
+            stdio_emit(out, '%');
+            format++;
+            continue;
+        }
+        int left = 0;
+        int zero_pad = 0;
+        int alternate = 0;
+        while (*format == '-' || *format == '0' || *format == '#' || *format == '+' || *format == ' ') {
+            if (*format == '-') {
+                left = 1;
+            } else if (*format == '0') {
+                zero_pad = 1;
+            } else if (*format == '#') {
+                alternate = 1;
+            }
+            format++;
+        }
+        int width = 0;
+        while (*format >= '0' && *format <= '9') {
+            width = width * 10 + (*format - '0');
+            format++;
+        }
+        int precision = -1;
+        if (*format == '.') {
+            format++;
+            precision = 0;
+            while (*format >= '0' && *format <= '9') {
+                precision = precision * 10 + (*format - '0');
+                format++;
+            }
+        }
+        int long_count = 0;
+        int size_z = 0;
+        while (*format == 'l' || *format == 'z') {
+            if (*format == 'z') {
+                size_z = 1;
+            } else {
+                long_count++;
+            }
+            format++;
+        }
+        if (*format == 's') {
+            const char *text = va_arg(arguments, const char *);
+            if (text == 0) {
+                text = "(null)";
+            }
+            int length = 0;
+            while (text[length] != 0) {
+                length++;
+            }
+            if (precision >= 0 && precision < length) {
+                length = precision;
+            }
+            if (!left) {
+                for (int i = length; i < width; i++) {
+                    stdio_emit(out, ' ');
+                }
+            }
+            for (int i = 0; i < length; i++) {
+                stdio_emit(out, text[i]);
+            }
+            if (left) {
+                for (int i = length; i < width; i++) {
+                    stdio_emit(out, ' ');
+                }
+            }
+            format++;
+        } else if (*format == 'c') {
+            char character = (char)va_arg(arguments, int);
+            char buffer[2];
+            buffer[0] = character;
+            buffer[1] = 0;
+            stdio_emit_padded(out, buffer, width, left, ' ');
+            format++;
+        } else if (*format == 'd' || *format == 'i' || *format == 'u' ||
+                   *format == 'x' || *format == 'X' || *format == 'p') {
+            int is_signed = *format == 'd' || *format == 'i';
+            int base = (*format == 'x' || *format == 'X' || *format == 'p') ? 16 : 10;
+            int upper = *format == 'X' || *format == 'p';
+            int prefix = *format == 'p' || (alternate && base == 16);
+            unsigned long long magnitude = 0;
+            int negative = 0;
+            if (*format == 'p') {
+                magnitude = (unsigned long long)(unsigned long)va_arg(arguments, void *);
+            } else if (is_signed) {
+                long long signed_value;
+                if (long_count >= 2) {
+                    signed_value = va_arg(arguments, long long);
+                } else if (long_count == 1 || size_z) {
+                    signed_value = va_arg(arguments, long);
+                } else {
+                    signed_value = va_arg(arguments, int);
+                }
+                if (signed_value < 0) {
+                    negative = 1;
+                    magnitude = (unsigned long long)(-(signed_value + 1)) + 1ULL;
+                } else {
+                    magnitude = (unsigned long long)signed_value;
+                }
+            } else {
+                if (long_count >= 2) {
+                    magnitude = va_arg(arguments, unsigned long long);
+                } else if (long_count == 1 || size_z) {
+                    magnitude = va_arg(arguments, unsigned long);
+                } else {
+                    magnitude = va_arg(arguments, unsigned int);
+                }
+            }
+            stdio_emit_unsigned(out, magnitude, base, upper, negative, width, left,
+                                zero_pad, prefix);
+            format++;
+        } else {
+            stdio_emit(out, '%');
+            if (*format != 0) {
+                stdio_emit(out, *format++);
+            }
+        }
+    }
+    if (out->capacity > 0) {
+        size_t index = out->length < out->capacity ? out->length : out->capacity - 1;
+        out->buffer[index] = 0;
+    }
+    return (int)out->length;
+}
+
+int vsnprintf(char *buffer, size_t size, const char *format, va_list arguments) {
+    struct stdio_output out;
+    out.buffer = buffer;
+    out.capacity = size;
+    out.length = 0;
+    return stdio_format(&out, format, arguments);
+}
+
+int snprintf(char *buffer, size_t size, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    int result = vsnprintf(buffer, size, format, arguments);
+    va_end(arguments);
+    return result;
+}
+
+static size_t stdio_write_all(int fd, const void *pointer, size_t count) {
+    const unsigned char *bytes = (const unsigned char *)pointer;
+    size_t total = 0;
+    while (total < count) {
+        ssize_t written = write(fd, bytes + total, count - total);
+        if (written <= 0) {
+            return total;
+        }
+        total += (size_t)written;
+    }
+    return total;
+}
+
+int printf(const char *format, ...) {
+    char buffer[1024];
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf(buffer, sizeof(buffer), format, arguments);
+    va_end(arguments);
+    if (length < 0) {
+        return -1;
+    }
+    size_t available = (size_t)length < sizeof(buffer) ? (size_t)length : sizeof(buffer) - 1;
+    (void)stdio_write_all(1, buffer, available);
+    return length;
+}
+
+int fprintf(FILE *stream, const char *format, ...) {
+    if (stream == 0) {
+        return -1;
+    }
+    char buffer[1024];
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf(buffer, sizeof(buffer), format, arguments);
+    va_end(arguments);
+    if (length < 0) {
+        return -1;
+    }
+    size_t available = (size_t)length < sizeof(buffer) ? (size_t)length : sizeof(buffer) - 1;
+    size_t written = stdio_write_all(stream->fd, buffer, available);
+    if (written != available) {
+        stream->error = 1;
+    }
+    return length;
+}
+
+static FILE stdio_stdin = {0, 0, 0};
+static FILE stdio_stdout = {1, 0, 0};
+static FILE stdio_stderr = {2, 0, 0};
+FILE *stdin = &stdio_stdin;
+FILE *stdout = &stdio_stdout;
+FILE *stderr = &stdio_stderr;
+
+FILE *fopen(const char *path, const char *mode) {
+    if (path == 0 || mode == 0 || mode[0] == 0) {
+        return 0;
+    }
+    int flags;
+    int plus = mode[1] == '+' || (mode[0] == '+' && mode[1] != 0);
+    if (mode[0] == 'r') {
+        flags = plus ? O_RDWR : O_RDONLY;
+    } else if (mode[0] == 'w') {
+        flags = (plus ? O_RDWR : O_WRONLY) | O_CREAT | O_TRUNC;
+    } else if (mode[0] == 'a') {
+        flags = plus ? O_RDWR | O_CREAT : O_WRONLY | O_CREAT;
+    } else {
+        return 0;
+    }
+    int fd = open(path, flags);
+    if (fd < 0) {
+        return 0;
+    }
+    if (mode[0] == 'a') {
+        (void)lseek(fd, 0, SEEK_END);
+    }
+    FILE *file = (FILE *)malloc(sizeof(FILE));
+    if (file == 0) {
+        close(fd);
+        return 0;
+    }
+    file->fd = fd;
+    file->error = 0;
+    file->eof = 0;
+    return file;
+}
+
+int fclose(FILE *stream) {
+    if (stream == 0) {
+        return -1;
+    }
+    int result = close(stream->fd);
+    if (stream != &stdio_stdin && stream != &stdio_stdout && stream != &stdio_stderr) {
+        free(stream);
+    }
+    return result;
+}
+
+size_t fread(void *pointer, size_t size, size_t count, FILE *stream) {
+    if (pointer == 0 || stream == 0 || size == 0 || count == 0) {
+        return 0;
+    }
+    size_t total = size * count;
+    unsigned char *bytes = (unsigned char *)pointer;
+    size_t done = 0;
+    while (done < total) {
+        ssize_t received = read(stream->fd, bytes + done, total - done);
+        if (received < 0) {
+            stream->error = 1;
+            break;
+        }
+        if (received == 0) {
+            stream->eof = 1;
+            break;
+        }
+        done += (size_t)received;
+    }
+    return done / size;
+}
+
+size_t fwrite(const void *pointer, size_t size, size_t count, FILE *stream) {
+    if (pointer == 0 || stream == 0 || size == 0 || count == 0) {
+        return 0;
+    }
+    size_t total = size * count;
+    size_t written = stdio_write_all(stream->fd, pointer, total);
+    if (written != total) {
+        stream->error = 1;
+    }
+    return written / size;
+}
+
+int fflush(FILE *stream) {
+    (void)stream;
+    return 0;
+}
+
+int fputs(const char *text, FILE *stream) {
+    if (text == 0 || stream == 0) {
+        return -1;
+    }
+    size_t length = 0;
+    while (text[length] != 0) {
+        length++;
+    }
+    return fwrite(text, 1, length, stream) == length ? 0 : -1;
+}
+
+int fputc(int character, FILE *stream) {
+    unsigned char byte = (unsigned char)character;
+    return fwrite(&byte, 1, 1, stream) == 1 ? character : -1;
+}
+
+int puts(const char *text) {
+    if (fputs(text, stdout) < 0) {
+        return -1;
+    }
+    return fputc('\n', stdout);
+}
+
+int putchar(int character) {
+    return fputc(character, stdout);
 }
 
 #define PTHREAD_MAX 4

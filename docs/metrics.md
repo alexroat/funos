@@ -1455,3 +1455,14 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 304,568 bytes.
 - Limits: fixed heap, no mmap/brk, no thread caches, invalid frees unchecked,
   no stdio/errno/atexit integration.
+
+## I24: minimal C stdio/printf (2026-12-30)
+
+- FILE wrapper, fopen/fclose/fread/fwrite/fputs/fputc/puts/putchar, unbuffered;
+  vsnprintf/snprintf/printf/fprintf subset using static heap.
+- stdiotest covers printf/format and file roundtrip.
+- CI: exit 0 in **218.11 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 710,360 bytes; H618 base 469,208 bytes (under
+  512 KiB); native image 304,568 bytes.
+- Limits: unbuffered, no scanf/fgets/fgetc/fseek/ftell/locale/float/positional,
+  1023-byte printf truncation, no stdio locking/errno.
