@@ -65,7 +65,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | POSIX shell | P | C shell `run sh`: builtins help/cd/run/forktest/exit; non-builtins are external `u` commands with argv; no pipes, redirection, scripts, environment, options, job control (ADRs 0082/0083/0085). |
-| Base utilities | P | Multicall `u` image: echo/pwd/ls/cat/mkdir/rmdir/rm/echoargs/true/false; no options, PATH, pipes or general utilities. |
+| Base utilities | P | Multicall `u`: echo/pwd/ls/cat/wc/head/grep/touch/mkdir/rmdir/rm/echoargs/true/false; stdin and shell pipelines; `head -n` and plain substring grep only. No PATH, general options, multiple files, regex or `wc -l/-w/-c` (ADRs 0085/0131). |
 | Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
 | Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. POSIX `/dev/null` and `/dev/zero` are software pseudo-devices in the process server, not device-manager handlers (ADR-0113). |
 | Source-level compatibility | P | Applications must be compiled with `capax-cc` and adapted; no Linux binary/syscall ABI. |
@@ -79,7 +79,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **239.07 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **242.67 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

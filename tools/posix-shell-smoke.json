@@ -35,6 +35,12 @@
   {"expect": "capax-sh> ", "send": "cat < /redir4.out\r"},
   {"expect": "redir-input", "send": "rm /redir4.out\r"},
   {"expect": "capax-sh> ", "send": "echo three-stage | cat | cat\r"},
-  {"expect": "three-stage", "send": "devtest\r"},
+  {"expect": "three-stage", "send": "echo one two > /text.txt\r"},
+  {"expect": "capax-sh> ", "send": "wc /text.txt\r"},
+  {"expect": "1 2 8", "send": "head -n 1 /text.txt\r"},
+  {"expect": "one two", "send": "grep two /text.txt\r"},
+  {"expect": "one two", "send": "echo one two | wc\r"},
+  {"expect": "1 2 8", "send": "rm /text.txt\r"},
+  {"expect": "capax-sh> ", "send": "devtest\r"},
   {"expect": "capax-dev: ok\ncapax-sh> ", "send": "exit\r"}
 ]

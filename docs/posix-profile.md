@@ -61,7 +61,7 @@ open/read/write/close descriptor table (ADR-0077), a first C toolchain
 goes through the POSIX personality/VFS service (ADR-0080), C `read(0)` is
 available, and cwd/chdir plus mkdir/unlink/rmdir are available for the active
 C child (ADR-0081). A minimal C shell with `cd`/`run`/`forktest`/`help`/`exit` builtins and a
-multicall utility image `u` (`echo`, `pwd`, `ls`, `cat`, `mkdir`, `rmdir`, `rm`,
+multicall utility image `u` (`echo`, `pwd`, `ls`, `cat`, `wc`, `head`, `grep`, `touch`, `mkdir`, `rmdir`, `rm`,
 `echoargs`, `true`, `false`) is available; non-builtin commands are executed
 as external processes with argv. A fifth
 bootstrap capability now carries argv for C images launched by the C shell

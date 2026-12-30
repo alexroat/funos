@@ -1507,3 +1507,12 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 304,568 bytes.
 - Limits: all send errors map to EPIPE, no ECONNRESET/ENOTCONN, only send,
   no SA_RESTART/thread signals/SO_NOSIGPIPE.
+
+## I29: base utilities wc/head/grep/touch (2026-12-30)
+
+- Multicall u adds wc/head/grep/touch; shell smoke checks wc file, head/grep
+  and stdin pipeline; no new kernel/POSIX-service mechanism.
+- CI: exit 0 in **242.67 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 760,952 bytes; H618 base 490,120 bytes (under
+  512 KiB); native image 304,568 bytes.
+- H618 margin ~34 KiB; limits: single file/stdin, simple options, no regex.
