@@ -30,5 +30,6 @@ char *getcwd(char *buffer, size_t size);
 int unlink(const char *path);
 int rmdir(const char *path);
 void _exit(int status) __attribute__((noreturn));
+int usleep(unsigned long microseconds);
 
 #endif

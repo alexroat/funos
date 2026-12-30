@@ -3,6 +3,16 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <string.h>
+#include <signal.h>
+#include <errno.h>
+
+static volatile int sigpipe_seen = 0;
+
+static void sigpipe_handler(int signum) {
+    if (signum == SIGPIPE) {
+        sigpipe_seen = 1;
+    }
+}
 
 int main(void) {
     const char request[] = "ping\n";
@@ -35,6 +45,33 @@ int main(void) {
         close(fd);
         return 1;
     }
+    if (signal(SIGPIPE, sigpipe_handler) == SIG_ERR) {
+        close(fd);
+        return 1;
+    }
+    errno = 0;
+    if (send(fd, "x", 1, 0) != -1 || errno != EPIPE) {
+        write(2, "capax-nettest: sigpipe send failed\n", 33);
+        close(fd);
+        return 1;
+    }
+    while (sigpipe_seen == 0) {
+        usleep(1000);
+    }
+    write(1, "capax-nettest: sigpipe\n", 23);
+    sigpipe_seen = 0;
+    errno = 0;
+    if (send(fd, "x", 1, MSG_NOSIGNAL) != -1 || errno != EPIPE) {
+        close(fd);
+        return 1;
+    }
+    usleep(10000);
+    if (sigpipe_seen != 0) {
+        close(fd);
+        return 1;
+    }
+    const char nosignal[] = "capax-nettest: nosignal\n";
+    write(1, nosignal, sizeof(nosignal) - 1);
     char buffer[64];
     ssize_t received = recv(fd, buffer, sizeof(buffer) - 1, 0);
     if (received < 0) {

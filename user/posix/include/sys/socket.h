@@ -26,6 +26,7 @@ int shutdown(int fd, int how);
 #define SHUT_RD 0
 #define SHUT_WR 1
 #define SHUT_RDWR 2
+#define MSG_NOSIGNAL 0x4000
 ssize_t send(int fd, const void *buffer, size_t length, int flags);
 ssize_t recv(int fd, void *buffer, size_t length, int flags);
 int bind(int fd, const struct sockaddr *address, socklen_t length);

@@ -85,7 +85,7 @@ retired and the filesystem service uses standard FAT32 and ext4 with LFN names a
 paths up to 255 bytes via chunked IPC (ADR-0094/0096/0098); POSIX CWD/getcwd
  are also 255 bytes via chunked data; ext4 currently has no journal support. Standalone utilities beyond that,
 scripts/job control, full per-process stdio and credential ownership, an
-advanced signal semantics (async SIGCHLD/SIGPIPE, stop/continue, siginfo, exec-time handler reset), process groups/credentials, stat/fstat, dup/dup2, lseek, static malloc/free, basic stdio/printf, per-thread errno, static __thread TLS, nonblocking fcntl, permissions, the wider libc
+advanced signal semantics (async SIGCHLD/SIGPIPE, stop/continue, siginfo, exec-time handler reset), process groups/credentials, stat/fstat, dup/dup2, lseek, static malloc/free, basic stdio/printf, per-thread errno, static __thread TLS, nonblocking fcntl, socket SIGPIPE/EPIPE, permissions, the wider libc
 and the declared conformance subset remain to be built. The working status matrix is
 [docs/posix-conformance.md](posix-conformance.md); no POSIX conformance is
 claimed.

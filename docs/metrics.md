@@ -1497,3 +1497,13 @@ Observed markers (QEMU/TCG, one vCPU):
   512 KiB); native image 304,568 bytes.
 - Limits: local flag table, readiness race, server remains blocking, no
   read/write/connect nonblock, no other fcntl, no SIGPIPE/ECONNRESET.
+
+## I28: socket SIGPIPE/EPIPE and MSG_NOSIGNAL (2026-12-30)
+
+- send failure sets EPIPE and raises SIGPIPE unless MSG_NOSIGNAL; nettest
+  verifies handler, nosignal path and continued host reply/UDP.
+- CI: exit 0 in **239.07 s**, **159 smoke OK**, **0 warnings**, **105 host
+  tests**. Full QEMU initrd 756,856 bytes; H618 base 486,024 bytes (under
+  512 KiB); native image 304,568 bytes.
+- Limits: all send errors map to EPIPE, no ECONNRESET/ENOTCONN, only send,
+  no SA_RESTART/thread signals/SO_NOSIGPIPE.

@@ -698,3 +698,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0127: per-thread errno stored in the pthread TCB.
 - ADR-0128: static `__thread` TLS (AArch64 variant I, 512-byte block).
 - ADR-0129: non-blocking sockets via libc fcntl/O_NONBLOCK front-end.
+- ADR-0130: socket send EPIPE/SIGPIPE and MSG_NOSIGNAL.

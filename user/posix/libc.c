@@ -1205,7 +1205,6 @@ int connect(int fd, const struct sockaddr *address, socklen_t length) {
 }
 
 ssize_t send(int fd, const void *buffer, size_t length, int flags) {
-    (void)flags;
     if (fd < 3 || buffer == 0) {
         return -1;
     }
@@ -1242,6 +1241,10 @@ ssize_t send(int fd, const void *buffer, size_t length, int flags) {
         FAIL_ERRNO(EIO);
     }
     if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        errno = EPIPE;
+        if ((flags & MSG_NOSIGNAL) == 0) {
+            (void)raise(SIGPIPE);
+        }
         return -1;
     }
     return (ssize_t)length;
