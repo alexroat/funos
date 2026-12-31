@@ -1756,3 +1756,12 @@ Observed markers (QEMU/TCG, one vCPU):
   remove-then-rename; directory/link semantics still unsupported.
 - CI (TCG): **195.75 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
   unchanged (full 593,728, H618 474,144, native 312,760, fs.elf 128,704).
+
+## I54: O_APPEND/O_EXCL and shell >> (2026-12-31)
+
+- O_APPEND and O_EXCL in FAT32/ext4; fopen "a"; shell `>>` append redirection.
+- Tests: C append/O_EXCL on both filesystems; shell append then cat.
+- CI (TCG): **198.36 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  597,824, H618 base 474,144 (~49 KiB margin), native 312,760.
+- Remaining: no O_SYNC/directory/cloexec flags; append relies on serialized FS
+  size, no atomic append protocol.

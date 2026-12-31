@@ -23,6 +23,7 @@ static volatile unsigned long fork_memory_probe = 0;
 static volatile unsigned upcall_bits = 0;
 static int shell_last_status;
 static int shell_exit_requested;
+static int shell_redirect_append;
 
 static void upcall_handler(unsigned bits) {
     upcall_bits = bits;
@@ -464,7 +465,9 @@ static long spawn_redirected(const char *image, char *stream, size_t length,
         }
     }
     if (output != 0) {
-        output_file = open(output, O_WRONLY | O_CREAT | O_TRUNC);
+        int output_flags = O_WRONLY | O_CREAT |
+                           (shell_redirect_append ? O_APPEND : O_TRUNC);
+        output_file = open(output, output_flags);
         if (output_file < 0) {
             if (input_file >= 0) {
                 close(input_file);
@@ -2041,9 +2044,10 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname printenv echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname printenv echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
 
 static int execute_line(char *line) {
+    shell_redirect_append = 0;
     if (shell_find_unescaped(line, '|') != 0) {
         int result = run_pipeline(line);
         shell_last_status = result == 0 ? 0 : 1;
@@ -2054,8 +2058,13 @@ static int execute_line(char *line) {
     char *input = 0;
     char *redirection = shell_find_unescaped(line, '>');
     if (redirection != 0) {
+        int append = redirection[1] == '>';
         *redirection = 0;
-        redirect = shell_skip_separators(redirection + 1);
+        if (append) {
+            redirection[1] = 0;
+        }
+        shell_redirect_append = append;
+        redirect = shell_skip_separators(redirection + (append ? 2 : 1));
         shell_trim_trailing_separators(redirect);
         if (*redirect == 0) {
             command_error("redirection");

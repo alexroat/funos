@@ -3464,7 +3464,7 @@ FILE *fopen(const char *path, const char *mode) {
     } else if (mode[0] == 'w') {
         flags = (plus ? O_RDWR : O_WRONLY) | O_CREAT | O_TRUNC;
     } else if (mode[0] == 'a') {
-        flags = plus ? O_RDWR | O_CREAT : O_WRONLY | O_CREAT;
+        flags = (plus ? O_RDWR | O_CREAT : O_WRONLY | O_CREAT) | O_APPEND;
     } else {
         return 0;
     }

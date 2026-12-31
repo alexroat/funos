@@ -723,3 +723,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0152: non-interactive `sh FILE` / `sh -c` modes.
 - ADR-0153: base utilities and shell `#` comments.
 - ADR-0154: file replacement in `rename`/`mv`.
+- ADR-0155: `O_APPEND`, `O_EXCL` and shell `>>`.

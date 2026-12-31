@@ -103,5 +103,39 @@ int main(void) {
     }
     const char replace_ok[] = "capax-rename-replace: ok\n";
     write(1, replace_ok, sizeof(replace_ok) - 1);
+
+    const char append_path[] = "/append-test";
+    fd = open(append_path, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd < 0 || write(fd, "a", 1) != 1) {
+        return 15;
+    }
+    close(fd);
+    fd = open(append_path, O_WRONLY | O_APPEND);
+    if (fd < 0 || write(fd, "b", 1) != 1) {
+        return 16;
+    }
+    close(fd);
+    fd = open(append_path, O_RDONLY);
+    if (fd < 0) {
+        return 17;
+    }
+    length = read(fd, buffer, sizeof(buffer) - 1);
+    close(fd);
+    if (length != 2 || strncmp(buffer, "ab", 2) != 0) {
+        return 18;
+    }
+    fd = open(append_path, O_WRONLY | O_CREAT | O_EXCL);
+    if (fd >= 0) {
+        close(fd);
+        return 19;
+    }
+    const char exclusive_path[] = "/exclusive-test";
+    fd = open(exclusive_path, O_WRONLY | O_CREAT | O_EXCL);
+    if (fd < 0) {
+        return 20;
+    }
+    close(fd);
+    const char append_ok[] = "capax-append: ok\n";
+    write(1, append_ok, sizeof(append_ok) - 1);
     return 0;
 }

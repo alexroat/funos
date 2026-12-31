@@ -151,7 +151,9 @@ const O_RDONLY: u32 = 0;
 const O_WRONLY: u32 = 1;
 const O_ACCMODE: u32 = 3;
 const O_CREAT: u32 = 0x40;
+const O_EXCL: u32 = 0x80;
 const O_TRUNC: u32 = 0x200;
+const O_APPEND: u32 = 0x400;
 const MODE_FILE: u32 = 0o100644;
 const MODE_DIR: u32 = 0o040755;
 
@@ -605,6 +607,9 @@ fn ext4_open_path(absolute: &[u8], flags: u32) -> Option<u32> {
     }
     let existing = ext4_resolve(relative);
     if let Some(inode) = existing {
+        if (flags & O_CREAT) != 0 && (flags & O_EXCL) != 0 {
+            return None;
+        }
         let fs = ext4fs()?;
         let attr = fs.fuse_getattr(inode as u64).ok()?;
         if attr.kind == InodeFileType::S_IFDIR {
@@ -651,7 +656,7 @@ fn ext4_fd_read(fs_reply: u32, index: u32, relative: &str, offset: u32, maximum:
     true
 }
 
-fn ext4_fd_write(index: u32, relative: &str, offset: u32, length: usize) -> bool {
+fn ext4_fd_write(index: u32, relative: &str, offset: u32, length: usize, flags: u32) -> bool {
     let fs = match ext4fs() {
         Some(fs) => fs,
         None => return false,
@@ -660,11 +665,19 @@ fn ext4_fd_write(index: u32, relative: &str, offset: u32, length: usize) -> bool
         Some(value) => value,
         None => return false,
     };
+    let write_offset = if (flags & O_APPEND) != 0 {
+        match ext4_attr(relative) {
+            Some(attr) => attr.size as u32,
+            None => return false,
+        }
+    } else {
+        offset
+    };
     if fs
         .fuse_write(
             inode as u64,
             0,
-            offset as i64,
+            write_offset as i64,
             &data_buf()[..length],
             0,
             0,
@@ -675,7 +688,7 @@ fn ext4_fd_write(index: u32, relative: &str, offset: u32, length: usize) -> bool
         return false;
     }
     unsafe {
-        FDS[index as usize].offset = offset + length as u32;
+        FDS[index as usize].offset = write_offset + length as u32;
     }
     true
 }
@@ -1292,6 +1305,9 @@ fn open_path(absolute: &[u8], flags: u32) -> Option<u32> {
     if existing.is_none() && (flags & O_CREAT) == 0 {
         return None;
     }
+    if existing.is_some() && (flags & O_CREAT) != 0 && (flags & O_EXCL) != 0 {
+        return None;
+    }
     if existing.is_some() && (flags & O_TRUNC) != 0 && (flags & O_ACCMODE) == O_RDONLY {
         return None;
     }
@@ -1413,7 +1429,7 @@ fn fd_write(index: u32, length: usize) -> bool {
             Ok(value) => value,
             Err(_) => return false,
         };
-        return ext4_fd_write(index, relative, offset, length);
+        return ext4_fd_write(index, relative, offset, length, flags);
     }
     let fs = match filesystem() {
         Some(fs) => fs,
@@ -1428,14 +1444,22 @@ fn fd_write(index: u32, length: usize) -> bool {
         Ok(file) => file,
         Err(_) => return false,
     };
-    if file.seek(SeekFrom::Start(offset as u64)).is_err() {
-        return false;
-    }
+    let write_offset = if (flags & O_APPEND) != 0 {
+        match file.seek(SeekFrom::End(0)) {
+            Ok(position) if position <= u32::MAX as u64 => position as u32,
+            _ => return false,
+        }
+    } else {
+        if file.seek(SeekFrom::Start(offset as u64)).is_err() {
+            return false;
+        }
+        offset
+    };
     if file.write_all(&data_buf()[..length]).is_err() {
         return false;
     }
     unsafe {
-        FDS[index as usize].offset = offset + length as u32;
+        FDS[index as usize].offset = write_offset + length as u32;
     }
     true
 }
