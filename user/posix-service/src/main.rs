@@ -1812,6 +1812,7 @@ fn synthetic_dev_stats(path: &[u8]) -> Option<(u32, u32)> {
     match path {
         b"/dev" => Some((0o040755, 0)),
         b"/dev/null" | b"/dev/zero" | b"/dev/console" => Some((0o020666, 0)),
+        b"/dev/block0" => Some((0o060444, 0)),
         _ => None,
     }
 }
@@ -1828,6 +1829,7 @@ fn handle_list(reply_endpoint: u32, message: &rt::Message) {
         send_name(reply_endpoint, b"null");
         send_name(reply_endpoint, b"zero");
         send_name(reply_endpoint, b"console");
+        send_name(reply_endpoint, b"block0");
         send_done(reply_endpoint, 0);
         return;
     }

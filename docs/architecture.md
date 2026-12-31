@@ -726,3 +726,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0155: `O_APPEND`, `O_EXCL` and shell `>>`.
 - ADR-0156: `putenv`/`clearenv` and utility option polish.
 - ADR-0157: pthread detach, TLS keys and timed wait.
+- ADR-0158: read-only `/dev/block0` POSIX device bridge.

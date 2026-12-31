@@ -14,6 +14,7 @@ typedef unsigned int gid_t;
 #define S_IFCHR 0020000
 #define S_IFIFO 0010000
 #define S_IFDIR 0040000
+#define S_IFBLK 0060000
 
 struct stat {
     dev_t st_dev;

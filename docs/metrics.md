@@ -1781,3 +1781,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - pthreadtest added to shell smoke.
 - CI (TCG): **199.97 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
   unchanged (full 601,936, H618 478,256, native 312,760, sh.elf 66,264).
+
+## I57: /dev/block0 read-only bridge (2026-12-31)
+
+- FS-service special block fd backed by the block handler; POSIX /dev listing,
+  block stat, read, SEEK_SET/SEEK_CUR; writes rejected.
+- devtest + ls /dev coverage.
+- CI (TCG): **201.13 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
+  unchanged (full 601,936, H618 478,256, native 312,760, fs.elf 128,704).

@@ -164,6 +164,7 @@ struct Fd {
     offset: u32,
     flags: u32,
     used: bool,
+    block_device: bool,
 }
 
 static mut FDS: [Fd; MAX_FDS] = [Fd {
@@ -172,6 +173,7 @@ static mut FDS: [Fd; MAX_FDS] = [Fd {
     offset: 0,
     flags: 0,
     used: false,
+    block_device: false,
 }; MAX_FDS];
 static mut CWD: [u8; MAX_PATH + 1] = [0; MAX_PATH + 1];
 static mut CWD_LEN: usize = 1;
@@ -531,6 +533,7 @@ fn ext4_allocate_fd(relative: &str, flags: u32) -> Option<u32> {
                     offset: 0,
                     flags,
                     used: true,
+                    block_device: false,
                 };
             }
             return Some(slot as u32);
@@ -598,6 +601,38 @@ fn ext4_stat_path(fs_reply: u32, absolute: &[u8]) -> bool {
             false
         }
     }
+}
+
+fn open_block_device(flags: u32) -> Option<u32> {
+    if (flags & O_ACCMODE) != O_RDONLY
+        || (flags & (O_CREAT | O_EXCL | O_TRUNC | O_APPEND)) != 0
+    {
+        return None;
+    }
+    let relative = b"dev/block0";
+    let mut path = [0u8; MAX_FD_PATH];
+    if relative.len() > MAX_FD_PATH {
+        return None;
+    }
+    path[..relative.len()].copy_from_slice(relative);
+    let mut slot = 0usize;
+    while slot < MAX_FDS {
+        if !unsafe { FDS[slot].used } {
+            unsafe {
+                FDS[slot] = Fd {
+                    path,
+                    path_len: relative.len(),
+                    offset: 0,
+                    flags,
+                    used: true,
+                    block_device: true,
+                };
+            }
+            return Some(slot as u32);
+        }
+        slot += 1;
+    }
+    None
 }
 
 fn ext4_open_path(absolute: &[u8], flags: u32) -> Option<u32> {
@@ -1269,6 +1304,10 @@ fn lookup_entry(relative: &str) -> Option<(bool, u32)> {
 }
 
 fn stat_path(fs_reply: u32, absolute: &[u8]) -> bool {
+    if absolute == b"/dev/block0" {
+        send_stat(fs_reply, 0, 0o060444, 0);
+        return true;
+    }
     if is_ext4() {
         return ext4_stat_path(fs_reply, absolute);
     }
@@ -1289,6 +1328,9 @@ fn stat_path(fs_reply: u32, absolute: &[u8]) -> bool {
 }
 
 fn open_path(absolute: &[u8], flags: u32) -> Option<u32> {
+    if absolute == b"/dev/block0" {
+        return open_block_device(flags);
+    }
     if is_ext4() {
         return ext4_open_path(absolute, flags);
     }
@@ -1341,6 +1383,7 @@ fn open_path(absolute: &[u8], flags: u32) -> Option<u32> {
                     offset: 0,
                     flags,
                     used: true,
+                    block_device: false,
                 };
             }
             return Some(slot as u32);
@@ -1360,19 +1403,40 @@ fn fd_close(index: u32) -> bool {
     true
 }
 
+fn fd_read_block(fs_reply: u32, index: u32, offset: u32, maximum: usize) -> bool {
+    let sector = offset / SECTOR as u32;
+    let within = (offset % SECTOR as u32) as usize;
+    let amount = core::cmp::min(maximum, SECTOR - within);
+    let mut sector_data = [0u8; SECTOR];
+    if !read_sector(sector, &mut sector_data) {
+        return false;
+    }
+    data_buf()[..amount].copy_from_slice(&sector_data[within..within + amount]);
+    copy_data_to_shared(amount);
+    send_data(fs_reply, amount);
+    send_done(fs_reply, 0);
+    unsafe {
+        FDS[index as usize].offset = offset + amount as u32;
+    }
+    true
+}
+
 fn fd_read(fs_reply: u32, index: u32, maximum: usize) -> bool {
     if index as usize >= MAX_FDS || maximum > SECTOR {
         return false;
     }
-    let (path, path_len, offset, flags) = unsafe {
+    let (path, path_len, offset, flags, block_device) = unsafe {
         let fd = FDS[index as usize];
         if !fd.used {
             return false;
         }
-        (fd.path, fd.path_len, fd.offset, fd.flags)
+        (fd.path, fd.path_len, fd.offset, fd.flags, fd.block_device)
     };
     if (flags & O_ACCMODE) == O_WRONLY {
         return false;
+    }
+    if block_device {
+        return fd_read_block(fs_reply, index, offset, maximum);
     }
     if is_ext4() {
         let relative = match core::str::from_utf8(&path[..path_len]) {
@@ -1414,14 +1478,14 @@ fn fd_write(index: u32, length: usize) -> bool {
     if index as usize >= MAX_FDS || length > SECTOR || !copy_data_from_shared(length) {
         return false;
     }
-    let (path, path_len, offset, flags) = unsafe {
+    let (path, path_len, offset, flags, block_device) = unsafe {
         let fd = FDS[index as usize];
         if !fd.used {
             return false;
         }
-        (fd.path, fd.path_len, fd.offset, fd.flags)
+        (fd.path, fd.path_len, fd.offset, fd.flags, fd.block_device)
     };
-    if (flags & O_ACCMODE) == O_RDONLY {
+    if block_device || (flags & O_ACCMODE) == O_RDONLY {
         return false;
     }
     if is_ext4() {
@@ -1995,6 +2059,26 @@ pub extern "C" fn _start() -> ! {
             }
             let offset = message.words[1] as i32;
             let whence = message.words[2];
+            if unsafe { FDS[fd].block_device } {
+                let base = match whence {
+                    0 => 0i64,
+                    1 => unsafe { FDS[fd].offset as i64 },
+                    _ => {
+                        send_done_value(fs_reply, 1, 0);
+                        continue;
+                    }
+                };
+                let target = base + offset as i64;
+                if target < 0 || target > u32::MAX as i64 {
+                    send_done_value(fs_reply, 1, 0);
+                    continue;
+                }
+                unsafe {
+                    FDS[fd].offset = target as u32;
+                }
+                send_done_value(fs_reply, 0, target as u32);
+                continue;
+            }
             let length = unsafe { FDS[fd].path_len };
             if length > MAX_FD_PATH {
                 send_done_value(fs_reply, 1, 0);

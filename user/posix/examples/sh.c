@@ -1825,8 +1825,10 @@ static int run_builtin(const char *name, char *arguments,
     }
     if (strcmp(name, "devtest") == 0) {
         char buffer[4];
+        char block_buffer[8];
         struct stat dev_info;
         struct stat console_info;
+        struct stat block_info;
         if (stat("/dev", &dev_info) != 0 ||
             (dev_info.st_mode & S_IFMT) != S_IFDIR ||
             stat("/dev/console", &console_info) != 0 ||
@@ -1865,6 +1867,24 @@ static int run_builtin(const char *name, char *arguments,
         if (zero_fd < 0 || read(zero_fd, buffer, 4) != 4 ||
             buffer[0] != 0 || buffer[1] != 0 || buffer[2] != 0 ||
             buffer[3] != 0 || close(zero_fd) != 0) {
+            command_error("devtest");
+            return 1;
+        }
+        if (stat("/dev/block0", &block_info) != 0 ||
+            (block_info.st_mode & S_IFMT) != S_IFBLK) {
+            command_error("devtest");
+            return 1;
+        }
+        int block_fd = open("/dev/block0", O_RDONLY);
+        if (block_fd < 0 || read(block_fd, block_buffer, 8) != 8 ||
+            lseek(block_fd, 0, SEEK_SET) != 0 ||
+            read(block_fd, block_buffer, 8) != 8 || close(block_fd) != 0) {
+            command_error("devtest");
+            return 1;
+        }
+        int block_write = open("/dev/block0", O_RDWR);
+        if (block_write >= 0) {
+            close(block_write);
             command_error("devtest");
             return 1;
         }
