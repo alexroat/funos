@@ -27,9 +27,9 @@ use capax_abi::{
 };
 #[cfg(feature = "task-smoke")]
 use capax_abi::{
-    user_shared_page_64, USER_DEVICE_BASE_64, USER_DEVICE_PAGES_MAX, USER_DEVICE_STRIDE_PAGES,
-    USER_DMA_BASE_64, USER_DMA_PAGES_MAX, USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX,
-    USER_SURFACE_BASE_64, USER_SURFACE_PAGES_MAX,
+    user_shared_page_64, USER_ANON_BASE_64, USER_ANON_PAGES_MAX, USER_DEVICE_BASE_64,
+    USER_DEVICE_PAGES_MAX, USER_DEVICE_STRIDE_PAGES, USER_DMA_BASE_64, USER_DMA_PAGES_MAX,
+    USER_SHARED_BASE_64, USER_SHARED_PAGES_MAX, USER_SURFACE_BASE_64, USER_SURFACE_PAGES_MAX,
 };
 
 const PAGE_SIZE_U64: u64 = 4096;
@@ -855,6 +855,40 @@ pub(crate) fn map_user_shared_pages_current(frames: &[u64], writable: bool) -> b
     }
     // SAFETY: a mapping was added to the active user address space; flush the
     // local TLB so the new translation is visible immediately.
+    unsafe {
+        asm!(
+            "dsb ish",
+            "tlbi vmalle1",
+            "dsb sy",
+            "isb",
+            options(nostack, preserves_flags),
+        );
+    }
+    true
+}
+#[cfg(feature = "task-smoke")]
+pub(crate) fn map_user_anon_pages_current(frames: &[u64], base: u64, writable: bool) -> bool {
+    if frames.is_empty() || frames.len() > USER_ANON_PAGES_MAX as usize {
+        return false;
+    }
+    if base < USER_ANON_BASE_64
+        || base % USER_PAGE_SIZE != 0
+        || base + (frames.len() as u64) * USER_PAGE_SIZE
+            > USER_ANON_BASE_64 + USER_ANON_PAGES_MAX * USER_PAGE_SIZE
+    {
+        return false;
+    }
+    let root = current_root();
+    let mut index = 0usize;
+    while index < frames.len() {
+        let vaddr = base + (index as u64) * USER_PAGE_SIZE;
+        if !map_page_in_root(root, vaddr, frames[index], writable, false) {
+            return false;
+        }
+        index += 1;
+    }
+    // SAFETY: the current user address space gained translations; flush the
+    // local TLB so the mapping is visible to the caller immediately.
     unsafe {
         asm!(
             "dsb ish",

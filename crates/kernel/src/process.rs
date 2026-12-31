@@ -49,6 +49,7 @@ const MAX_NOTIFICATIONS: usize = 16;
 const NOTIFICATION_WAITERS: usize = 8;
 const MAX_SHARED_MEMORY: usize = 8;
 const MAX_SHARED_PAGES: usize = capax_abi::USER_SHARED_PAGES_MAX as usize;
+const MAX_ANON_PAGES: usize = capax_abi::USER_ANON_PAGES_MAX as usize;
 const MAX_DMA_BUFFERS: usize = 8;
 const MAX_PROCESS_WAITERS: usize = MAX_PROCESSES;
 
@@ -204,6 +205,7 @@ struct ProcessMeta {
     exit_code: u32,
     process_object: Option<ObjectId>,
     shared: Option<usize>,
+    anon_pages: usize,
     dma: Option<usize>,
     surface: Option<usize>,
     waiters: WaitQueue<MAX_PROCESS_WAITERS>,
@@ -219,6 +221,7 @@ impl ProcessMeta {
             exit_code: 0,
             process_object: None,
             shared: None,
+            anon_pages: 0,
             dma: None,
             surface: None,
             waiters: WaitQueue::new(),
@@ -489,6 +492,7 @@ pub fn create_process() -> Option<usize> {
             meta.exit_code = 0;
             meta.process_object = None;
             meta.shared = None;
+            meta.anon_pages = 0;
             meta.dma = None;
             meta.surface = None;
             meta.waiters = WaitQueue::new();
@@ -1622,6 +1626,105 @@ pub fn create_shared_memory(process: usize, pages: usize) -> SysResult<Handle> {
     result
 }
 
+pub fn map_anonymous_pages(process: usize, pages: usize) -> SysResult<u64> {
+    if pages == 0 || pages > MAX_ANON_PAGES {
+        return Err(Error::InvalidArgument);
+    }
+    let mut frames = [0u64; MAX_ANON_PAGES];
+    let mut allocated = 0usize;
+    while allocated < pages {
+        match crate::memory::alloc_zeroed_page() {
+            Some(frame) => frames[allocated] = frame,
+            None => {
+                let mut index = 0usize;
+                while index < allocated {
+                    crate::memory::free_zeroed_pages(frames[index], 1);
+                    index += 1;
+                }
+                return Err(Error::OutOfMemory);
+            }
+        }
+        allocated += 1;
+    }
+    let mut processes = PROCESSES.lock();
+    let table = match processes.as_mut() {
+        Some(table) => table,
+        None => {
+            let mut index = 0usize;
+            while index < allocated {
+                crate::memory::free_zeroed_pages(frames[index], 1);
+                index += 1;
+            }
+            return Err(Error::Internal);
+        }
+    };
+    let meta = match table.slots.get_mut(process) {
+        Some(meta) => meta,
+        None => {
+            let mut index = 0usize;
+            while index < allocated {
+                crate::memory::free_zeroed_pages(frames[index], 1);
+                index += 1;
+            }
+            return Err(Error::NotFound);
+        }
+    };
+    if !meta.active {
+        let mut index = 0usize;
+        while index < allocated {
+            crate::memory::free_zeroed_pages(frames[index], 1);
+            index += 1;
+        }
+        return Err(Error::NotFound);
+    }
+    let first_page = meta.anon_pages;
+    if first_page + pages > MAX_ANON_PAGES {
+        let mut index = 0usize;
+        while index < allocated {
+            crate::memory::free_zeroed_pages(frames[index], 1);
+            index += 1;
+        }
+        return Err(Error::OutOfMemory);
+    }
+    let base = capax_abi::USER_ANON_BASE_64 + (first_page as u64) * capax_abi::USER_PAGE_SIZE;
+    if !crate::arch::map_user_anon_pages_current(&frames[..pages], base, true) {
+        let mut index = 0usize;
+        while index < allocated {
+            crate::memory::free_zeroed_pages(frames[index], 1);
+            index += 1;
+        }
+        return Err(Error::OutOfMemory);
+    }
+    meta.anon_pages = first_page + pages;
+    Ok(base)
+}
+
+pub fn inherit_anonymous_pages(parent: usize, child: usize) {
+    let mut processes = PROCESSES.lock();
+    if let Some(table) = processes.as_mut() {
+        let parent_pages = match table.slots.get(parent) {
+            Some(meta) if meta.active => meta.anon_pages,
+            _ => usize::MAX,
+        };
+        if parent_pages != usize::MAX {
+            if let Some(child_meta) = table.slots.get_mut(child) {
+                if child_meta.active {
+                    child_meta.anon_pages = parent_pages;
+                }
+            }
+        }
+    }
+}
+
+pub fn reset_anonymous_pages(process: usize) {
+    let mut processes = PROCESSES.lock();
+    if let Some(table) = processes.as_mut() {
+        if let Some(meta) = table.slots.get_mut(process) {
+            meta.anon_pages = 0;
+        }
+    }
+}
+
 pub fn map_shared_memory(process: usize, handle: Handle) -> SysResult<u64> {
     let mut processes = PROCESSES.lock();
     let table = processes.as_mut().ok_or(Error::Internal)?;
@@ -1822,6 +1925,7 @@ fn clone_fork_capabilities(parent: usize, child: usize) -> SysResult<()> {
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub fn fork_child(parent: usize, address_space: usize, frame: usize) -> SysResult<Handle> {
     let child = create_process().ok_or(Error::OutOfMemory)?;
+    inherit_anonymous_pages(parent, child);
     if let Some(parent_pid) = process_id(parent) {
         set_process_ppid(child, parent_pid);
     }

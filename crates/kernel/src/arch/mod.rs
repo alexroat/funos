@@ -104,6 +104,8 @@ pub fn upcall_restore(_context: usize, _saved: &[u8]) -> bool {
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::map_user_anon_pages_current;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::map_user_buffer_pages_current;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::map_user_device_pages_current;
@@ -261,6 +263,8 @@ pub use x86_64::load_user_image;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::destroy_user_address_space;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::map_user_anon_pages_current;
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::map_user_buffer_pages_current;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::map_user_device_pages_current;
@@ -350,6 +354,14 @@ pub fn load_user_image(_bytes: &[u8]) -> Option<(usize, u64)> {
     not(any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 pub(crate) fn map_user_shared_pages_current(_frames: &[u64], _writable: bool) -> bool {
+    false
+}
+
+#[cfg(all(
+    feature = "task-smoke",
+    not(any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
+pub(crate) fn map_user_anon_pages_current(_frames: &[u64], _base: u64, _writable: bool) -> bool {
     false
 }
 

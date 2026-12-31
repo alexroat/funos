@@ -55,6 +55,8 @@ pub const SYSCALL_THREAD_EXIT: u32 = 0x37;
 pub const SYSCALL_THREAD_TLS_SET: u32 = 0x38;
 /// Return the calling thread's TLS/thread pointer.
 pub const SYSCALL_THREAD_TLS_GET: u32 = 0x39;
+/// Map append-only zeroed anonymous pages into the current user address space.
+pub const SYSCALL_ANON_MAP: u32 = 0x3a;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;

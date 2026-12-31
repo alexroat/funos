@@ -508,6 +508,11 @@ fn reload_user_tlb() {
 }
 
 #[cfg(feature = "task-smoke")]
+pub(crate) fn map_user_anon_pages_current(_frames: &[u64], _base: u64, _writable: bool) -> bool {
+    false
+}
+
+#[cfg(feature = "task-smoke")]
 pub(crate) fn map_user_shared_pages_current(frames: &[u64], writable: bool) -> bool {
     if frames.is_empty() || frames.len() > USER_SHARED_PAGES_MAX as usize {
         return false;

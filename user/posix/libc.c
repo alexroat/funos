@@ -31,6 +31,7 @@
 #include <stdarg.h>
 #include <errno.h>
 #include <sys/select.h>
+#include <sys/mman.h>
 #include <sys/time.h>
 
 struct message {
@@ -1157,6 +1158,48 @@ int fstat(int fd, struct stat *buffer) {
     }
     if (fill_stat_result(&reply, buffer) != 0) {
         FAIL_ERRNO(EBADF);
+    }
+    return 0;
+}
+
+void *mmap(void *address, size_t length, int protection, int flags,
+           int fd, off_t offset) {
+    if (length == 0) {
+        errno = EINVAL;
+        return MAP_FAILED;
+    }
+    if (address != 0 || fd != -1 || offset != 0 ||
+        (flags & MAP_PRIVATE) == 0 || (flags & MAP_ANONYMOUS) == 0 ||
+        (protection & ~(PROT_READ | PROT_WRITE)) != 0) {
+        errno = ENOSYS;
+        return MAP_FAILED;
+    }
+    size_t pages = (length + 4095UL) / 4096UL;
+    if (pages == 0 || pages > 256) {
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    long result = syscall3(0x3a, (unsigned long)pages, 0, 0);
+    if (result < 0) {
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    return (void *)result;
+}
+
+int munmap(void *address, size_t length) {
+    if (address == 0 || length == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    return 0;
+}
+
+int mprotect(void *address, size_t length, int protection) {
+    if (address == 0 || length == 0 ||
+        (protection & ~(PROT_READ | PROT_WRITE | PROT_EXEC)) != 0) {
+        errno = EINVAL;
+        return -1;
     }
     return 0;
 }

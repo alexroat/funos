@@ -26,7 +26,8 @@ bring-up bridge with listed limits; **N** not implemented.
 | mkdir/unlink/rmdir | P | C wrappers; empty-directory check; mode ignored; no permissions. |
 | readdir | P | C `opendir/readdir/closedir` via POSIX list; names only, d_type unknown, ≤32 names, ≤2 DIRs; no directory fd (ADR-0082). |
 | stat/fstat | P | FS stat-by-fd plus path stat; C `struct stat` (compact), `stat`/`lstat`/`fstat`, file type/size; fstat synthesizes pipe/socket/char modes. Limits: no symlink semantics (`lstat` alias), timestamps/owner/block/rdev not populated, compact private stat ABI, no errno/`fstatat` (ADR-0122). |
-| lseek/dup/dup2/fcntl | N | No protocol or C wrappers. |
+| lseek/dup/dup2/fcntl | P | C lseek (32-bit, files), dup/dup2 (files/pipes/specials), fcntl F_GETFL/F_SETFL O_NONBLOCK socket subset. Limits: no O_APPEND/O_EXCL, no 64-bit offsets, no socket dup, direct-console dup, dup3/cloexec or other fcntl (ADRs 0123/0124/0129). |
+| mmap/munmap/mprotect/brk | P | Real anonymous-private `mmap` via SYSCALL_ANON_MAP: fixed 384 MiB window, append-only, 256 pages per process, arm64; fork/exec handling. Limits: `munmap`/`mprotect` are no-op stubs, no `brk`/`sbrk`, file/shared mappings, PROT_EXEC, reuse, ASLR or malloc integration (ADR-0137). |
 | permissions/ownership/umask | N | Mode bits stored by FS but not enforced; POSIX process credentials absent. |
 | rename/link/symlink | N | FS has no such operations. |
 | /dev front-end | P | POSIX VFS special devices: `/dev/null` (EOF read, discarded write), `/dev/zero` (zero read, discarded write) and `/dev/console` (char device backed by native console out/in capabilities passed at spawn; output and one-byte input smoke-tested). Limits: only these three names; `/dev` listing via synthetic names and dir/char stat, no random/full/permissions, no device-manager bridge, no termios/line discipline/controlling tty; blocking console read is single-threaded (ADRs 0113/0132). |
@@ -45,7 +46,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | signals/sigaction/sigprocmask | P | arm64 foundation: generic kernel upcall (ADR-0105) + self process handle; process server owns dispositions/masks/default actions; C `signal`, `sigaction` (handler-only), `sigprocmask`, `kill`, `raise`, SIG_DFL/SIG_IGN, terminate/ignore defaults; signals 1..31; pipe-write SIGPIPE, exec-time caught-disposition reset (ADR-0111) and asynchronous SIGCHLD via generic process child-exit event (ADR-0120). Limits: no socket SIGPIPE, no SIGSTOP/SIGCONT, no SA_SIGINFO/siginfo/alternate stack, handler not blocked while active, no restart/EINTR policy, handler reentrancy while a POSIX RPC is pending remains limited, no permission/process-group checks, reset committed before exec result, signal 32 reserved, arm64 event delivery (ADRs 0105/0106/0111/0120). |
 | pthreads/TLS | P | Kernel same-process user thread create/exit, per-thread TLS pointer (TPIDR_EL0 on arm64), static C `__thread` TLS (`.tdata`/`.tbss`, 512-byte block) and minimal C pthreads (`pthread_create`/`join`/`self`/`exit`) plus mutex and condition variables are implemented. Limits: user-space polling join, mutex spin/backoff and condition wake-all (no futex), no thread handles/detach/keys/cancel, no dynamic/ELF TLS beyond static local-exec `__thread`, no thread-directed signals, process-exit-with-live-workers and main `pthread_exit` address-space ownership are incomplete, POSIX calls from one process are not serialized across threads, static four-thread pool/stacks, arm64 hardware TLS only (ADRs 0110/0118). |
 | timers/clock APIs | P | Kernel sleep-until mechanism and C `clock_gettime`/`nanosleep`/`sleep`/`usleep` are implemented at 10 ms tick resolution; monotonic only; basic signals exist separately, but no POSIX timer signals/objects, interval timers, wall clock/RTC or `clock_nanosleep` (ADR-0100). |
-| sockets (TCP/UDP/Unix) | P | TCP client (`socket`, `connect`, `send`, `recv`, `close`), TCP server (`bind`, `listen`, `accept`, peer `sockaddr_in`, two sequential host connections, poll/select, local/peer names, TCP `shutdown` half-close) and IPv4 UDP (`bind`, `sendto`, `recvfrom`, plus connected `send`/`recv`) through the POSIX service and smoltcp/DHCP. Limits: accept backlog ignored, no socket SIGPIPE, no non-blocking/options/IPv6/AF_UNIX/DNS, inline UDP limits 32-byte sendto/44-byte recvfrom, no UDP truncation reporting, no broadcast/multicast; sockets are not inherited by fork; console stdio is not pollable (ADRs 0099/0109/0114/0115/0116/0117/0119/0121). |
+| sockets (TCP/UDP/Unix) | P | TCP client (`socket`, `connect`, `send`, `recv`, `close`), TCP server (`bind`, `listen`, `accept`, peer `sockaddr_in`, two sequential host connections, poll/select, local/peer names, TCP `shutdown` half-close) and IPv4 UDP (`bind`, `sendto`, `recvfrom`, plus connected `send`/`recv`) through the POSIX service and smoltcp/DHCP. Limits: accept backlog ignored, socket SIGPIPE/EPIPE with MSG_NOSIGNAL and non-blocking accept/recv/send via libc fcntl; no socket options/IPv6/AF_UNIX/DNS, inline UDP limits 32-byte sendto/44-byte recvfrom, no UDP truncation reporting, no broadcast/multicast; sockets are not inherited by fork; console stdio is not pollable (ADRs 0099/0109/0114/0115/0116/0117/0119/0121). |
 | pipes/FIFOs | P | User-space process-server pipes: `pipe()`, blocking read/write, EOF when writers close, reader-close failure for pending writes, fork/exec inheritance, `dup2` composition, shell pipelines up to four external utilities and `<` stdin file redirection for external/run. Limits: one pending read/write per pipe, 512-byte ring, SIGPIPE for pipe writes only, no select/poll/non-blocking, no FIFOs/named pipes, no pipeline of builtins or combined pipeline+redirection, no quoting (ADRs 0108/0111/0112). |
 
 ## C toolchain and library
@@ -53,11 +54,11 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | C compiler wrapper | P | `tools/capax-cc` (clang + rust-lld + compact C linker script, `--strip-all`, `-ffunction-sections -fdata-sections` + `--gc-sections`), static arm64 (ADRs 0078/0083/0133). |
-| crt0/startup | P | `_start` → `main` → `_exit`; no argv/env, no constructors, no TLS. |
+| crt0/startup | P | `_start` → `main` → `_exit`; argv via capability, static `__thread` TLS; no env, constructors, atexit or dynamic loader. |
 | libc I/O | P | console read/write, file open/read/write/close, stat/lstat/fstat, dup/dup2, lseek (32-bit, files), chdir/getcwd, mkdir/unlink/rmdir, string/memory helpers, static-heap malloc/free/calloc/realloc, unbuffered stdio/printf + fgets/fseek/getline, fcntl O_NONBLOCK, per-thread errno (common wrappers); no locale or scanf. |
 | Directories | P | `opendir/readdir/closedir` and stat by path/fd; no seek/tell on directories. |
 | sysroot/headers | P | Minimal own headers (`unistd.h`, `fcntl.h`, `dirent.h`, `string.h`, `sys/stat.h`, `capax.h`); not musl/POSIX-complete. |
-| Standard C library | N | No printf/scanf, malloc/free, stdio streams, environment. |
+| Standard C library | P | Minimal own libc: static heap malloc/free, stdio/printf plus fgets/fseek/getline, per-thread errno, string helpers, TLS, sockets; no scanf, locale, environment, dynamic libc or full POSIX. |
 | dynamic linking | N | Static ELF only. |
 
 ## Shell, utilities, tests and devices
@@ -67,7 +68,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | POSIX shell | P | C shell `run sh`: builtins help/cd/run/forktest/exit; non-builtins are external `u` commands with argv; no pipes, redirection, scripts, environment, options, job control (ADRs 0082/0083/0085). |
 | Base utilities | P | Multicall `u`: echo/pwd/ls/cat/wc/head/grep/touch/mkdir/rmdir/rm/echoargs/true/false; stdin and shell pipelines; `head -n` and plain substring grep only. No PATH, general options, multiple files, regex or `wc -l/-w/-c` (ADRs 0085/0131). |
 | Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
-| Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. POSIX `/dev/null` and `/dev/zero` are software pseudo-devices in the process server, not device-manager handlers (ADR-0113). |
+| Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. POSIX `/dev/null`, `/dev/zero` and `/dev/console` are VFS special devices (console backed by native console caps), not device-manager handlers (ADRs 0113/0132). |
 | Source-level compatibility | P | Applications must be compiled with `capax-cc` and adapted; no Linux binary/syscall ABI. |
 
 ## Test evidence in the current tree
@@ -79,7 +80,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **245.97 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **370.41 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

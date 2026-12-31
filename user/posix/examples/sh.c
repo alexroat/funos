@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <poll.h>
 #include <sys/select.h>
+#include <sys/mman.h>
 #include <sys/time.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -982,6 +983,45 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-errno: ok\n");
         return 0;
     }
+    if (strcmp(name, "mmaptest") == 0) {
+        unsigned char *first = (unsigned char *)mmap(
+            0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (first == MAP_FAILED || ((unsigned long)first & 4095UL) != 0 ||
+            first[0] != 0 || first[8191] != 0) {
+            command_error("mmaptest");
+            return 1;
+        }
+        first[0] = 0x5a;
+        first[8191] = 0xa5;
+        unsigned char *second = (unsigned char *)mmap(
+            0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (second == MAP_FAILED || second == first || second[0] != 0 ||
+            first[0] != 0x5a || first[8191] != 0xa5 ||
+            munmap(first, 8192) != 0 || mprotect(second, 4096, PROT_READ) != 0) {
+            command_error("mmaptest");
+            return 1;
+        }
+        pid_t child = fork();
+        if (child == 0) {
+            if (first[0] != 0x5a || first[8191] != 0xa5 || second[0] != 0) {
+                _exit(2);
+            }
+            unsigned char *third = (unsigned char *)mmap(
+                0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (third == MAP_FAILED || third == first || third == second) {
+                _exit(3);
+            }
+            _exit(0);
+        }
+        int status = 0;
+        if (child < 0 || waitpid(child, &status, 0) != child ||
+            !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            command_error("mmaptest");
+            return 1;
+        }
+        print_text("capax-mmap: ok\n");
+        return 0;
+    }
     if (strcmp(name, "stringtest") == 0) {
         char buffer[32];
         strcpy(buffer, "hello");
@@ -1459,7 +1499,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

@@ -42,6 +42,17 @@ pub const USER_SHARED_BASE_32: u64 = USER_SPACE_BASE_32 + USER_SHARED_OFFSET;
 /// Maximum pages in one M3 shared-memory object.
 pub const USER_SHARED_PAGES_MAX: u64 = 4;
 
+/// Fixed user virtual offset of the anonymous-mapping window (384 MiB above
+/// the process window base). Anonymous mappings are append-only and disjoint
+/// from the DMA, surface, shared and device windows.
+pub const USER_ANON_OFFSET: u64 = 3 << 27;
+/// Anonymous-mapping window base on 64-bit targets.
+pub const USER_ANON_BASE_64: u64 = USER_SPACE_BASE_64 + USER_ANON_OFFSET;
+/// Anonymous-mapping window base on 32-bit targets.
+pub const USER_ANON_BASE_32: u64 = USER_SPACE_BASE_32 + USER_ANON_OFFSET;
+/// Maximum total anonymous pages per process (1 MiB).
+pub const USER_ANON_PAGES_MAX: u64 = 256;
+
 /// Fixed user virtual offset of the M4a DMA-window mapping area (128 MiB above
 /// the process window base). One DMA buffer may be mapped here per process.
 pub const USER_DMA_OFFSET: u64 = 1 << 27;
@@ -99,6 +110,18 @@ pub const fn user_shared_page_32(address: u64) -> bool {
     let page = address & !(USER_PAGE_SIZE - 1);
     page >= USER_SHARED_BASE_32
         && page < USER_SHARED_BASE_32 + USER_SHARED_PAGES_MAX * USER_PAGE_SIZE
+}
+
+/// Whether a 64-bit address is in the anonymous-mapping window.
+pub const fn user_anon_page_64(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page >= USER_ANON_BASE_64 && page < USER_ANON_BASE_64 + USER_ANON_PAGES_MAX * USER_PAGE_SIZE
+}
+
+/// Whether a 32-bit address is in the anonymous-mapping window.
+pub const fn user_anon_page_32(address: u64) -> bool {
+    let page = address & !(USER_PAGE_SIZE - 1);
+    page >= USER_ANON_BASE_32 && page < USER_ANON_BASE_32 + USER_ANON_PAGES_MAX * USER_PAGE_SIZE
 }
 
 /// Whether a 64-bit address is in the fixed DMA-window mapping area.
@@ -280,6 +303,48 @@ mod tests {
                 surface + USER_SURFACE_PAGES_MAX * USER_PAGE_SIZE
             ));
         }
+    }
+
+    #[test]
+    fn anon_window_is_disjoint_from_other_windows() {
+        for (base, end, anon, shared, device) in [
+            (
+                USER_SPACE_BASE_64,
+                USER_SPACE_END_64,
+                USER_ANON_BASE_64,
+                USER_SHARED_BASE_64,
+                USER_DEVICE_BASE_64,
+            ),
+            (
+                USER_SPACE_BASE_32,
+                USER_SPACE_END_32,
+                USER_ANON_BASE_32,
+                USER_SHARED_BASE_32,
+                USER_DEVICE_BASE_32,
+            ),
+        ] {
+            assert!(base < anon && anon < shared && shared < device && device < end);
+        }
+    }
+
+    #[test]
+    fn anon_window_helpers_match_each_architecture_base() {
+        assert!(user_anon_page_64(USER_ANON_BASE_64));
+        assert!(user_anon_page_64(
+            USER_ANON_BASE_64 + (USER_ANON_PAGES_MAX - 1) * USER_PAGE_SIZE + 123
+        ));
+        assert!(!user_anon_page_64(USER_ANON_BASE_64 - USER_PAGE_SIZE));
+        assert!(!user_anon_page_64(
+            USER_ANON_BASE_64 + USER_ANON_PAGES_MAX * USER_PAGE_SIZE
+        ));
+        assert!(user_anon_page_32(USER_ANON_BASE_32));
+        assert!(user_anon_page_32(
+            USER_ANON_BASE_32 + (USER_ANON_PAGES_MAX - 1) * USER_PAGE_SIZE + 123
+        ));
+        assert!(!user_anon_page_32(USER_ANON_BASE_32 - USER_PAGE_SIZE));
+        assert!(!user_anon_page_32(
+            USER_ANON_BASE_32 + USER_ANON_PAGES_MAX * USER_PAGE_SIZE
+        ));
     }
 
     #[test]

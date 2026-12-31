@@ -31,6 +31,7 @@ pub const SYSCALL_THREAD_CREATE: u64 = 0x36;
 pub const SYSCALL_THREAD_EXIT: u64 = 0x37;
 pub const SYSCALL_THREAD_TLS_SET: u64 = 0x38;
 pub const SYSCALL_THREAD_TLS_GET: u64 = 0x39;
+pub const SYSCALL_ANON_MAP: u64 = 0x3a;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
@@ -922,6 +923,13 @@ pub fn shared_create(pages: u32) -> SysResult<u32> {
 
 pub fn shared_map(handle: u32) -> SysResult<u64> {
     let value = unsafe { syscall3(SYSCALL_SHARED_MAP, handle as u64, 0, 0) };
+    decode(value).map(|value| value)
+}
+
+/// Map zeroed anonymous pages into the current user window. Returns the base
+/// address; mappings are append-only until process teardown.
+pub fn anon_map(pages: u64) -> SysResult<u64> {
+    let value = unsafe { syscall3(SYSCALL_ANON_MAP, pages, 0, 0) };
     decode(value).map(|value| value)
 }
 

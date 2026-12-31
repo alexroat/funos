@@ -1574,3 +1574,13 @@ Observed markers (QEMU/TCG, one vCPU):
   native 304,568.
 - Limits: no tokenization/spans, case-insensitive or locale functions, strnlen/
   stpcpy/mempcpy, wide strings, optimized copies.
+
+## I36: real anonymous mmap (2026-12-31)
+
+- Kernel SYSCALL_ANON_MAP, 384 MiB anon window, 256 pages per process;
+  anon_pages fork/exec/teardown handling; C mmap and mmaptest with fork.
+- CI: exit 0 in **370.41 s**, **159 smoke OK**, **0 warnings**, **107 host
+  tests**. Full initrd 539,256 bytes; H618 440,848 bytes (~83 KiB margin);
+  native 304,568.
+- Limits: munmap/mprotect stubs, no brk, file/shared mappings, PROT_EXEC, reuse,
+  ASLR, malloc integration; arm64-only mapping.
