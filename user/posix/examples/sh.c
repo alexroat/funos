@@ -1644,21 +1644,95 @@ static int shell_exit(const char *name) {
     return strcmp(name, "exit") == 0;
 }
 
+static int environment_name_start(char character) {
+    return character == '_' || (character >= 'A' && character <= 'Z') ||
+           (character >= 'a' && character <= 'z');
+}
+
+static int environment_name_character(char character) {
+    return environment_name_start(character) || (character >= '0' && character <= '9');
+}
+
+static int expand_environment(const char *input, char *output, size_t capacity) {
+    size_t input_position = 0;
+    size_t output_length = 0;
+    while (input[input_position] != 0) {
+        if (input[input_position] != '$') {
+            if (output_length + 1 >= capacity) {
+                return 0;
+            }
+            output[output_length++] = input[input_position++];
+            continue;
+        }
+        size_t next = input_position + 1;
+        char name[96];
+        size_t name_length = 0;
+        if (input[next] == '{') {
+            next++;
+            while (input[next] != 0 && input[next] != '}') {
+                if (name_length + 1 >= sizeof(name) ||
+                    !environment_name_character(input[next])) {
+                    return 0;
+                }
+                name[name_length++] = input[next++];
+            }
+            if (input[next] != '}' || name_length == 0) {
+                return 0;
+            }
+            next++;
+        } else if (environment_name_start(input[next])) {
+            while (environment_name_character(input[next])) {
+                if (name_length + 1 >= sizeof(name)) {
+                    return 0;
+                }
+                name[name_length++] = input[next++];
+            }
+        } else {
+            if (output_length + 1 >= capacity) {
+                return 0;
+            }
+            output[output_length++] = input[input_position++];
+            continue;
+        }
+        name[name_length] = 0;
+        const char *value = getenv(name);
+        if (value != 0) {
+            for (size_t index = 0; value[index] != 0; index++) {
+                if (output_length + 1 >= capacity) {
+                    return 0;
+                }
+                output[output_length++] = value[index];
+            }
+        }
+        input_position = next;
+    }
+    if (output_length >= capacity) {
+        return 0;
+    }
+    output[output_length] = 0;
+    return 1;
+}
+
 int main(void) {
     const char help[] =
         "capax-sh builtins: help cd export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm mv printenv echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
-    char line[128];
+    char input[128];
     for (;;) {
         print_text("capax-sh> ");
-        ssize_t length = read(0, line, sizeof(line) - 1);
+        ssize_t length = read(0, input, sizeof(input) - 1);
         if (length <= 0) {
             return 1;
         }
-        while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r')) {
+        while (length > 0 && (input[length - 1] == '\n' || input[length - 1] == '\r')) {
             length--;
         }
-        line[length] = 0;
+        input[length] = 0;
+        char line[512];
+        if (!expand_environment(input, line, sizeof(line))) {
+            command_error("expansion");
+            continue;
+        }
         char *pipeline = line;
         while (*pipeline != 0 && *pipeline != '|') {
             pipeline++;

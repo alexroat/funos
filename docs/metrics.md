@@ -1691,3 +1691,11 @@ Observed markers (QEMU/TCG, one vCPU):
   585,536, H618 base 465,952, native 312,760; sh.elf 58,056, u.elf 21,064.
 - Remaining: no shell variable expansion/quoting/scripts, no putenv/clearenv,
   no default PATH/HOME/TERM.
+
+## I47: shell environment expansion (2026-12-31)
+
+- `$NAME`/`${NAME}` expansion before shell parsing; unset -> empty; one pass.
+- Tests cover set, overwrite, braced/unbraced expansion and unset.
+- CI (TCG): **177.41 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
+  unchanged (full initrd 585,536, H618 465,952, native 312,760, sh.elf 58,056).
+- Remaining: quoting/escaping, parameter operators, scripts, job control.

@@ -63,11 +63,14 @@
   {"expect": "capax-sh> ", "send": "printenv CAPAX_ENV\r"},
   {"expect": "hello-env", "send": "export CAPAX_ENV=second-env\r"},
   {"expect": "capax-sh> ", "send": "printenv CAPAX_ENV\r"},
+  {"expect": "second-env", "send": "echo $CAPAX_ENV\r"},
+  {"expect": "second-env", "send": "echo ${CAPAX_ENV}\r"},
   {"expect": "second-env", "send": "printenv CAPAX_ENV > /env.out\r"},
   {"expect": "capax-sh> ", "send": "cat /env.out\r"},
   {"expect": "second-env", "send": "printenv CAPAX_ENV | cat\r"},
   {"expect": "second-env", "send": "rm /env.out\r"},
   {"expect": "capax-sh> ", "send": "unset CAPAX_ENV\r"},
   {"expect": "capax-sh> ", "send": "printenv CAPAX_ENV\r"},
-  {"expect": "capax-sh> ", "send": "exit\r"}
+  {"expect": "capax-sh> ", "send": "echo empty-$CAPAX_ENV\r"},
+  {"expect": "empty-", "send": "exit\r"}
 ]
