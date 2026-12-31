@@ -1710,3 +1710,12 @@ Observed markers (QEMU/TCG, one vCPU):
 - HVF spot-check: two runs 0.75 s and 0.82 s (same kernel as I44's 0.61 s);
   recorded as host variance, not a regression verdict.
 - Remaining: no globbing/IFS, `$?`, parameter operators, scripts, job control.
+
+## I49: shell status and source scripts (2026-12-31)
+
+- `$?`/`${?}`, `source`/`.` script execution, execution split from input loop.
+- Tests: failed/successful `printenv` status, source script via `save`.
+- CI (TCG): **186.19 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
+  unchanged (full 589,632, H618 470,048, native 312,760, sh.elf 62,152).
+- Remaining: no shebang/argv script execution, control flow, functions,
+  comments, line continuation or positional parameters.

@@ -718,3 +718,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0147: environment APIs and startup env propagation.
 - ADR-0148: shell `$NAME`/`${NAME}` environment expansion.
 - ADR-0149: shell quoting and backslash escaping.
+- ADR-0150: shell `$?` and `source` scripts.

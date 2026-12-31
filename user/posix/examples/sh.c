@@ -21,6 +21,8 @@
 
 static volatile unsigned long fork_memory_probe = 0;
 static volatile unsigned upcall_bits = 0;
+static int shell_last_status;
+static int shell_exit_requested;
 
 static void upcall_handler(unsigned bits) {
     upcall_bits = bits;
@@ -283,11 +285,44 @@ static int shell_append_value(const char *value, char *output, size_t *length,
     return 1;
 }
 
+static int shell_append_decimal(int value, char *output, size_t *length,
+                                size_t capacity, int protect_all) {
+    char digits[16];
+    int used = 0;
+    unsigned int number = value < 0 ? 0u : (unsigned int)value;
+    do {
+        digits[used++] = (char)('0' + (number % 10));
+        number /= 10;
+    } while (number != 0);
+    while (used > 0) {
+        used--;
+        if (!shell_append_protected(output, length, capacity, (unsigned char)digits[used],
+                                    protect_all)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int shell_expand_variable(const char *input, size_t *position, char *output,
                                  size_t *length, size_t capacity, int protect_all) {
     size_t next = *position + 1;
     char name[96];
     size_t name_length = 0;
+    if (input[next] == '?') {
+        if (!shell_append_decimal(shell_last_status, output, length, capacity, protect_all)) {
+            return 0;
+        }
+        *position = next + 1;
+        return 1;
+    }
+    if (input[next] == '{' && input[next + 1] == '?' && input[next + 2] == '}') {
+        if (!shell_append_decimal(shell_last_status, output, length, capacity, protect_all)) {
+            return 0;
+        }
+        *position = next + 3;
+        return 1;
+    }
     if (input[next] == '{') {
         next++;
         while (input[next] != 0 && input[next] != '}') {
@@ -611,8 +646,8 @@ static int run_pipeline(char *line) {
     return ok ? 0 : -1;
 }
 
-static void run_external(const char *command, char *arguments,
-                         const char *redirect, const char *input) {
+static int run_external(const char *command, char *arguments,
+                        const char *redirect, const char *input) {
     char argv_stream[256];
     size_t argv_length = 0;
     int ok = append_argument(argv_stream, &argv_length, sizeof(argv_stream), "u", 1);
@@ -625,15 +660,19 @@ static void run_external(const char *command, char *arguments,
     }
     if (!ok) {
         command_error(command);
-        return;
+        return 1;
     }
     long status = (redirect == 0 && input == 0)
                       ? spawn_with_argv("u", argv_stream, argv_length)
                       : spawn_redirected("u", argv_stream, argv_length, redirect, input);
     if (status < 0) {
         command_error(command);
+        return 1;
     }
+    return (int)(status & 0xff);
 }
+
+static int execute_text(const char *text);
 
 static int run_builtin(const char *name, char *arguments,
                        const char *redirect, const char *input) {
@@ -694,6 +733,39 @@ static int run_builtin(const char *name, char *arguments,
             return 1;
         }
         return 0;
+    }
+    if (strcmp(name, "source") == 0 || strcmp(name, ".") == 0) {
+        arguments = shell_skip_separators(arguments);
+        shell_trim_trailing_separators(arguments);
+        shell_decode_in_place(arguments);
+        if (*arguments == 0) {
+            command_error(name);
+            return 1;
+        }
+        FILE *file = fopen(arguments, "r");
+        if (file == 0) {
+            command_error(name);
+            return 1;
+        }
+        char line[512];
+        int status = 0;
+        while (fgets(line, sizeof(line), file) != 0) {
+            size_t length = strlen(line);
+            while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r')) {
+                length--;
+            }
+            line[length] = 0;
+            if (line[0] == 0) {
+                continue;
+            }
+            status = execute_text(line);
+            shell_last_status = status;
+            if (shell_exit_requested) {
+                break;
+            }
+        }
+        fclose(file);
+        return status;
     }
     if (strcmp(name, "cd") == 0) {
         arguments = shell_skip_separators(arguments);
@@ -1973,9 +2045,84 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
     return 1;
 }
 
+static const char shell_help[] =
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm mv printenv echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+
+static int execute_line(char *line) {
+    if (shell_find_unescaped(line, '|') != 0) {
+        int result = run_pipeline(line);
+        shell_last_status = result == 0 ? 0 : 1;
+        return shell_last_status;
+    }
+    char *command = line;
+    char *redirect = 0;
+    char *input = 0;
+    char *redirection = shell_find_unescaped(line, '>');
+    if (redirection != 0) {
+        *redirection = 0;
+        redirect = shell_skip_separators(redirection + 1);
+        shell_trim_trailing_separators(redirect);
+        if (*redirect == 0) {
+            command_error("redirection");
+            shell_last_status = 1;
+            return 1;
+        }
+        shell_decode_in_place(redirect);
+    }
+    char *input_marker = shell_find_unescaped(command, '<');
+    if (input_marker != 0) {
+        *input_marker = 0;
+        input = shell_skip_separators(input_marker + 1);
+        shell_trim_trailing_separators(input);
+        if (*input == 0) {
+            command_error("redirection");
+            shell_last_status = 1;
+            return 1;
+        }
+        shell_decode_in_place(input);
+    }
+    command = shell_skip_separators(command);
+    if (*command == 0) {
+        return shell_last_status;
+    }
+    char *arguments = shell_find_separator(command);
+    if (*arguments != 0) {
+        *arguments = 0;
+        arguments = shell_skip_separators(arguments + 1);
+    }
+    shell_decode_in_place(command);
+    if (*command == 0) {
+        return shell_last_status;
+    }
+    if (strcmp(command, "help") == 0) {
+        print_text(shell_help);
+        shell_last_status = 0;
+        return 0;
+    }
+    if (shell_exit(command)) {
+        shell_exit_requested = 1;
+        shell_last_status = 0;
+        return 0;
+    }
+    int result = run_builtin(command, arguments, redirect, input);
+    if (result == -1) {
+        result = run_external(command, arguments, redirect, input);
+    }
+    shell_last_status = result & 0xff;
+    return shell_last_status;
+}
+
+static int execute_text(const char *text) {
+    char line[512];
+    if (!expand_environment(text, line, sizeof(line))) {
+        command_error("expansion");
+        shell_last_status = 1;
+        return 1;
+    }
+    return execute_line(line);
+}
+
 int main(void) {
-    const char help[] =
-        "capax-sh builtins: help cd export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm mv printenv echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char input[128];
     for (;;) {
@@ -1988,63 +2135,9 @@ int main(void) {
             length--;
         }
         input[length] = 0;
-        char line[512];
-        if (!expand_environment(input, line, sizeof(line))) {
-            command_error("expansion");
-            continue;
-        }
-        if (shell_find_unescaped(line, '|') != 0) {
-            run_pipeline(line);
-            continue;
-        }
-        char *command = line;
-        char *redirect = 0;
-        char *input = 0;
-        char *redirection = shell_find_unescaped(line, '>');
-        if (redirection != 0) {
-            *redirection = 0;
-            redirect = shell_skip_separators(redirection + 1);
-            shell_trim_trailing_separators(redirect);
-            if (*redirect == 0) {
-                command_error("redirection");
-                continue;
-            }
-            shell_decode_in_place(redirect);
-        }
-        char *input_marker = shell_find_unescaped(command, '<');
-        if (input_marker != 0) {
-            *input_marker = 0;
-            input = shell_skip_separators(input_marker + 1);
-            shell_trim_trailing_separators(input);
-            if (*input == 0) {
-                command_error("redirection");
-                continue;
-            }
-            shell_decode_in_place(input);
-        }
-        command = shell_skip_separators(command);
-        if (*command == 0) {
-            continue;
-        }
-        char *arguments = shell_find_separator(command);
-        if (*arguments != 0) {
-            *arguments = 0;
-            arguments = shell_skip_separators(arguments + 1);
-        }
-        shell_decode_in_place(command);
-        if (*command == 0) {
-            continue;
-        }
-        if (strcmp(command, "help") == 0) {
-            print_text(help);
-            continue;
-        }
-        if (shell_exit(command)) {
+        execute_text(input);
+        if (shell_exit_requested) {
             return 0;
-        }
-        int result = run_builtin(command, arguments, redirect, input);
-        if (result == -1) {
-            run_external(command, arguments, redirect, input);
         }
     }
 }
