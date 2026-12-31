@@ -2165,7 +2165,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [else CMD;] fi, while CMD; do CMD; done (single line)\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;
@@ -2280,6 +2280,9 @@ static int shell_control_kind(const char *segment) {
     if (shell_segment_keyword(segment, "done", &rest) && rest[0] == 0) {
         return 4;
     }
+    if (shell_segment_keyword(segment, "for", &rest)) {
+        return 5;
+    }
     return 0;
 }
 
@@ -2299,11 +2302,11 @@ static int shell_scan_if(char **segments, int count, int index,
     int depth = 0;
     for (int cursor = index + 2; cursor < count; cursor++) {
         int kind = shell_control_kind(segments[cursor]);
-        if (kind == 1 || kind == 2) {
+        if (kind == 1 || kind == 2 || kind == 5) {
             if (depth >= MAX_COMMAND_SEGMENTS) {
                 return 0;
             }
-            stack[depth++] = kind == 1 ? 'i' : 'w';
+            stack[depth++] = kind == 1 ? 'i' : (kind == 2 ? 'w' : 'f');
             continue;
         }
         if (kind == 3) {
@@ -2318,7 +2321,7 @@ static int shell_scan_if(char **segments, int count, int index,
             continue;
         }
         if (kind == 4) {
-            if (depth == 0 || stack[depth - 1] != 'w') {
+            if (depth == 0 || (stack[depth - 1] != 'w' && stack[depth - 1] != 'f')) {
                 return 0;
             }
             depth--;
@@ -2333,6 +2336,153 @@ static int shell_scan_if(char **segments, int count, int index,
     }
     return 0;
 }
+
+static char *shell_next_word(char **cursor) {
+    char *cursor_value = *cursor;
+    while (*cursor_value == ' ' || *cursor_value == '\t' || *cursor_value == '\r') {
+        cursor_value++;
+    }
+    if (*cursor_value == 0) {
+        *cursor = cursor_value;
+        return 0;
+    }
+    char *start = cursor_value;
+    int quote = 0;
+    while (*cursor_value != 0) {
+        char character = *cursor_value;
+        if (quote == 1) {
+            if (character == '\'') {
+                quote = 0;
+            }
+            cursor_value++;
+            continue;
+        }
+        if (quote == 2) {
+            if (character == '\\' && cursor_value[1] != 0) {
+                cursor_value += 2;
+                continue;
+            }
+            if (character == '"') {
+                quote = 0;
+            }
+            cursor_value++;
+            continue;
+        }
+        if (character == '\'') {
+            quote = 1;
+            cursor_value++;
+            continue;
+        }
+        if (character == '"') {
+            quote = 2;
+            cursor_value++;
+            continue;
+        }
+        if (character == '\\') {
+            cursor_value += cursor_value[1] != 0 ? 2 : 1;
+            continue;
+        }
+        if (character == ' ' || character == '\t' || character == '\r' ||
+            character == '\n') {
+            break;
+        }
+        cursor_value++;
+    }
+    if (*cursor_value != 0) {
+        *cursor_value = 0;
+        cursor_value++;
+    }
+    *cursor = cursor_value;
+    return start;
+}
+
+static int shell_parse_for_header(const char *segment, char *name,
+                                  size_t name_capacity, char *words,
+                                  size_t words_capacity) {
+    const char *rest = 0;
+    if (!shell_segment_keyword(segment, "for", &rest) || rest[0] == 0) {
+        return 0;
+    }
+    char header[1024];
+    size_t length = strlen(rest);
+    if (length >= sizeof(header)) {
+        return 0;
+    }
+    memcpy(header, rest, length);
+    header[length] = 0;
+    char *cursor = header;
+    char *name_token = shell_next_word(&cursor);
+    if (name_token == 0 || name_token[0] == 0 || strlen(name_token) >= name_capacity) {
+        return 0;
+    }
+    memcpy(name, name_token, strlen(name_token) + 1);
+    char *in_token = shell_next_word(&cursor);
+    if (in_token == 0) {
+        words[0] = 0;
+        return 1;
+    }
+    if (strcmp(in_token, "in") != 0) {
+        return 0;
+    }
+    cursor = shell_skip_separators(cursor);
+    size_t words_length = strlen(cursor);
+    if (words_length >= words_capacity) {
+        return 0;
+    }
+    memcpy(words, cursor, words_length + 1);
+    return 1;
+}
+
+static int shell_scan_for(char **segments, int count, int index,
+                          int *do_index, int *done_index) {
+    *done_index = -1;
+    if (index + 1 >= count) {
+        return 0;
+    }
+    const char *rest = 0;
+    if (!shell_segment_keyword(segments[index + 1], "do", &rest)) {
+        return 0;
+    }
+    *do_index = index + 1;
+    char stack[MAX_COMMAND_SEGMENTS];
+    int depth = 0;
+    for (int cursor = index + 2; cursor < count; cursor++) {
+        int kind = shell_control_kind(segments[cursor]);
+        if (kind == 1 || kind == 2 || kind == 5) {
+            if (depth >= MAX_COMMAND_SEGMENTS) {
+                return 0;
+            }
+            stack[depth++] = kind == 1 ? 'i' : (kind == 2 ? 'w' : 'f');
+            continue;
+        }
+        if (kind == 3) {
+            if (depth == 0 || stack[depth - 1] != 'i') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (kind == 4) {
+            if (depth == 0) {
+                *done_index = cursor;
+                return 1;
+            }
+            if (stack[depth - 1] != 'w' && stack[depth - 1] != 'f') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+    }
+    return 0;
+}
+
+static int shell_execute_if(char **segments, unsigned char *operators, int count,
+                            int index, int *next);
+static int shell_execute_while(char **segments, unsigned char *operators, int count,
+                               int index, int *next);
+static int shell_execute_for(char **segments, unsigned char *operators, int count,
+                             int index, int *next);
 
 static int shell_scan_while(char **segments, int count, int index,
                             int *do_index, int *done_index) {
@@ -2349,11 +2499,11 @@ static int shell_scan_while(char **segments, int count, int index,
     int depth = 0;
     for (int cursor = index + 2; cursor < count; cursor++) {
         int kind = shell_control_kind(segments[cursor]);
-        if (kind == 1 || kind == 2) {
+        if (kind == 1 || kind == 2 || kind == 5) {
             if (depth >= MAX_COMMAND_SEGMENTS) {
                 return 0;
             }
-            stack[depth++] = kind == 1 ? 'i' : 'w';
+            stack[depth++] = kind == 1 ? 'i' : (kind == 2 ? 'w' : 'f');
             continue;
         }
         if (kind == 3) {
@@ -2368,7 +2518,7 @@ static int shell_scan_while(char **segments, int count, int index,
                 *done_index = cursor;
                 return 1;
             }
-            if (stack[depth - 1] != 'w') {
+            if (stack[depth - 1] != 'w' && stack[depth - 1] != 'f') {
                 return 0;
             }
             depth--;
@@ -2377,11 +2527,6 @@ static int shell_scan_while(char **segments, int count, int index,
     }
     return 0;
 }
-
-static int shell_execute_if(char **segments, unsigned char *operators, int count,
-                            int index, int *next);
-static int shell_execute_while(char **segments, unsigned char *operators, int count,
-                               int index, int *next);
 
 static int shell_execute_range(char **segments, unsigned char *operators,
                                int start, int end, int *status) {
@@ -2395,25 +2540,35 @@ static int shell_execute_range(char **segments, unsigned char *operators,
         const char *rest = 0;
         int is_if = shell_segment_keyword(segments[index], "if", &rest);
         int is_while = !is_if && shell_segment_keyword(segments[index], "while", &rest);
+        int is_for = !is_if && !is_while &&
+                     shell_segment_keyword(segments[index], "for", &rest);
         int next = index + 1;
-        if (is_if || is_while) {
+        if (is_if || is_while || is_for) {
             if (should_run) {
-                current = is_if
-                              ? shell_execute_if(segments, operators, end, index, &next)
-                              : shell_execute_while(segments, operators, end, index, &next);
+                if (is_if) {
+                    current = shell_execute_if(segments, operators, end, index, &next);
+                } else if (is_while) {
+                    current = shell_execute_while(segments, operators, end, index, &next);
+                } else {
+                    current = shell_execute_for(segments, operators, end, index, &next);
+                }
             } else {
                 int then_index = 0;
                 int else_index = 0;
                 int fi_index = 0;
                 int do_index = 0;
                 int done_index = 0;
-                int ok = is_if
-                             ? shell_scan_if(segments, end, index, &then_index,
-                                             &else_index, &fi_index)
-                             : shell_scan_while(segments, end, index, &do_index,
-                                                &done_index);
+                int ok = 0;
+                if (is_if) {
+                    ok = shell_scan_if(segments, end, index, &then_index,
+                                       &else_index, &fi_index);
+                } else if (is_while) {
+                    ok = shell_scan_while(segments, end, index, &do_index, &done_index);
+                } else {
+                    ok = shell_scan_for(segments, end, index, &do_index, &done_index);
+                }
                 if (!ok) {
-                    command_error(is_if ? "if" : "while");
+                    command_error(is_if ? "if" : (is_while ? "while" : "for"));
                     next = end;
                 } else {
                     next = (is_if ? fi_index : done_index) + 1;
@@ -2513,6 +2668,60 @@ static int shell_execute_while(char **segments, unsigned char *operators, int co
     return status;
 }
 
+static int shell_execute_for(char **segments, unsigned char *operators, int count,
+                             int index, int *next) {
+    char name[96];
+    char words[1024];
+    if (!shell_parse_for_header(segments[index], name, sizeof(name), words,
+                                sizeof(words))) {
+        command_error("for");
+        *next = count;
+        return 1;
+    }
+    int do_index = 0;
+    int done_index = 0;
+    if (!shell_scan_for(segments, count, index, &do_index, &done_index)) {
+        command_error("for");
+        *next = count;
+        return 1;
+    }
+    const char *do_rest = 0;
+    shell_segment_keyword(segments[do_index], "do", &do_rest);
+    char *cursor = words;
+    int status = 0;
+    for (;;) {
+        char *token = shell_next_word(&cursor);
+        if (token == 0) {
+            break;
+        }
+        char expanded[512];
+        char value[512];
+        if (!expand_environment(token, expanded, sizeof(expanded)) ||
+            !shell_decode_word(expanded, value, sizeof(value))) {
+            command_error("for");
+            *next = done_index + 1;
+            return 1;
+        }
+        if (setenv(name, value, 1) != 0) {
+            command_error("for");
+            *next = done_index + 1;
+            return 1;
+        }
+        int iteration_status = 0;
+        if (do_rest[0] != 0) {
+            iteration_status = shell_execute_simple(do_rest);
+        }
+        shell_execute_range(segments, operators, do_index + 1, done_index,
+                            &iteration_status);
+        status = iteration_status;
+        if (shell_exit_requested) {
+            break;
+        }
+    }
+    *next = done_index + 1;
+    return status;
+}
+
 static int shell_skip_control(char **segments, int count, int index,
                               unsigned char *operators, int *next) {
     const char *rest = 0;
@@ -2534,6 +2743,16 @@ static int shell_skip_control(char **segments, int count, int index,
     if (shell_segment_keyword(segments[index], "while", &rest)) {
         if (!shell_scan_while(segments, count, index, &do_index, &done_index)) {
             command_error("while");
+            *next = count;
+            return 1;
+        }
+        *next = done_index + 1;
+        (void)operators;
+        return 0;
+    }
+    if (shell_segment_keyword(segments[index], "for", &rest)) {
+        if (!shell_scan_for(segments, count, index, &do_index, &done_index)) {
+            command_error("for");
             *next = count;
             return 1;
         }
@@ -2814,6 +3033,8 @@ static int shell_control_depth(const char *text) {
             if (delimiter && length == 2 && strncmp(start, "if", 2) == 0) {
                 depth++;
             } else if (delimiter && length == 5 && strncmp(start, "while", 5) == 0) {
+                depth++;
+            } else if (delimiter && length == 3 && strncmp(start, "for", 3) == 0) {
                 depth++;
             } else if (delimiter && length == 2 && strncmp(start, "fi", 2) == 0) {
                 depth--;

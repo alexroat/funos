@@ -60,3 +60,7 @@ The earlier flat single-line and multi-line tests remain green.
 ## Later change
 
 ADR-0164 removes the block-start expansion limitation: each command and loop condition is expanded at execution time.
+
+## Later change
+
+ADR-0165 adds `for` loops to the nested control scanner.

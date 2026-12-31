@@ -59,3 +59,7 @@ timing checks) passes; `capax-shell: ok` paths are unchanged.
 - 32 segments, 4096-byte raw/expanded text and 2048-byte single-command
   expansion caps; 4096-byte file block cap.
 - No positional parameters, arithmetic or job control.
+
+## Later change
+
+ADR-0165 adds `for`/`in` loops on top of per-command expansion.

@@ -1841,3 +1841,11 @@ Observed markers (QEMU/TCG, one vCPU):
   shell-smoke timeouts.
 - CI (TCG): **250.86 s, 159 smoke OK, 0 warnings, 107 host tests**; image sizes
   unchanged (full 614,224, H618 490,544, native 312,760, sh.elf 74,456).
+
+## I64: shell for loops (2026-12-31)
+
+- for/in/do/done with quote-aware word tokenization, setenv loop variable,
+  per-iteration body expansion, nested for/if/while, depth accumulation.
+- Tests via files + wc/grep: simple, nested, quoted-space values.
+- CI (TCG): **260.21 s, 159 smoke OK, 0 warnings, 107 host tests**; image sizes
+  unchanged (full 614,224, H618 490,544, native 312,760, sh.elf 74,456).
