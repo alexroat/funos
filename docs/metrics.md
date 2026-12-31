@@ -1871,3 +1871,12 @@ Observed markers (QEMU/TCG, one vCPU):
 - Script and -c tests via files + head/grep/tail.
 - CI (TCG): **278.84 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
   618,416, H618 494,736 (~29 KiB margin), native 312,760; sh.elf 78,648.
+
+## I68: shell functions and fork COW/barrier (2026-12-31)
+
+- Functions `name() { ...; }`, argument positional sets, `return [N]`; inline
+  and multi-line function tests.
+- arm64 COW-aware syscall writes and notification fork-registration barrier.
+- Shell smoke ~94 s under TCG (timeout 300 s).
+- CI (TCG): **395.84 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  622,512, H618 498,832 (~25 KiB margin), native 312,760; sh.elf 82,744.

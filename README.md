@@ -5,7 +5,12 @@ written in Rust for four targets: **x86_32, x86_64, arm32, and arm64**. The
 kernel supplies mechanisms only; drivers, filesystems, networking, display,
 audio, and the optional POSIX personality are user-space services.
 
-**Project renamed to Capax** (formerly funos). The userland/UI direction is
+**Project renamed to Capax** (formerly funos).
+
+Recent POSIX increments add shell functions with `return` (ADR-0169) and
+COW-aware syscall user writes plus a fork registration barrier (ADR-0170).
+
+The userland/UI direction is
 POSIX-first: the kernel remains minimal, system services stay in user space,
 and user-facing tools/UI are to run above the POSIX personality. The existing
 CAPAXFS is retired; the filesystem service now uses standard **FAT32** and **ext4** images with LFN

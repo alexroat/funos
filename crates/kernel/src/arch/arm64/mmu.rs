@@ -1318,6 +1318,21 @@ fn user_page_writable(root: u64, vaddr: u64) -> bool {
     leaf & DESC_PAGE == DESC_PAGE && leaf & AF != 0 && leaf & AP_MASK == AP_USER_RW
 }
 
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+fn user_page_make_writable(root: u64, vaddr: u64) -> bool {
+    if user_page_writable(root, vaddr) {
+        return true;
+    }
+    if !user_page_present(root, vaddr) || root != current_root() {
+        return false;
+    }
+    // A private page shared copy-on-write is mapped read-only. Syscall copies
+    // write through the kernel direct map, so they must break COW themselves
+    // before storing; otherwise validation would reject a logically writable
+    // page or the copy would modify the shared physical frame.
+    handle_cow_write_fault(vaddr)
+}
+
 #[cfg(feature = "user-smoke")]
 pub fn copy_from_user_current(src: u64, dst: &mut [u8]) -> bool {
     if dst.is_empty() {
@@ -1372,13 +1387,13 @@ pub fn copy_to_user_current(dst: u64, src: &[u8]) -> bool {
     let mut page = dst & !(USER_PAGE_SIZE - 1);
     let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
     while page < last {
-        if !user_page_writable(root, page) {
+        if !user_page_make_writable(root, page) {
             return false;
         }
         page += USER_PAGE_SIZE;
     }
-    // SAFETY: every page was verified present, user-accessible, writable, and
-    // inside the user window; the current address space maps it.
+    // SAFETY: every page is present, user-accessible and privately writable
+    // (COW pages were broken above), and inside the user window.
     unsafe {
         core::ptr::copy_nonoverlapping(src.as_ptr(), dst as *mut u8, src.len());
     }
@@ -1404,7 +1419,7 @@ pub fn validate_user_write_current(dst: u64, len: usize) -> bool {
     let mut page = dst & !(USER_PAGE_SIZE - 1);
     let last = (end + USER_PAGE_SIZE - 1) & !(USER_PAGE_SIZE - 1);
     while page < last {
-        if !user_page_writable(root, page) {
+        if !user_page_make_writable(root, page) {
             return false;
         }
         page += USER_PAGE_SIZE;

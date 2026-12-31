@@ -161,6 +161,10 @@ static void capax_signal_dispatch(unsigned int bits);
 #define MAX_SOCKET_RECVFROM 44
 #define SYSCALL_CLOCK 0x2e
 #define SYSCALL_SLEEP_UNTIL 0x2f
+#define SYSCALL_EXIT 0x02
+#define SYSCALL_NOTIFICATION_CREATE 0x20
+#define SYSCALL_NOTIFICATION_SIGNAL 0x21
+#define SYSCALL_NOTIFICATION_WAIT 0x22
 
 static inline long syscall3(unsigned long number, unsigned long arg0,
                             unsigned long arg1, unsigned long arg2) {
@@ -2044,12 +2048,43 @@ long capax_shared_map(long handle) {
     return syscall3(0x1a, (unsigned long)handle, 0, 0);
 }
 
+/* Fork must not return in the child before the parent has registered the
+ * child with the POSIX service, because that registration clones the parent's
+ * fd table. Capability handles are preserved across fork, so a one-shot native
+ * notification created before capax_fork acts as a barrier: bit 1 means the
+ * parent registered the child, bit 2 means registration failed. */
+static long fork_barrier_create(void) {
+    return syscall3(SYSCALL_NOTIFICATION_CREATE, 0, 0, 0);
+}
+
+static void fork_barrier_signal(long barrier, unsigned int bits) {
+    syscall3(SYSCALL_NOTIFICATION_SIGNAL, (unsigned long)barrier,
+             (unsigned long)bits, 0);
+}
+
+static int fork_barrier_wait(long barrier) {
+    unsigned int bits = 0;
+    long result;
+    do {
+        bits = 0;
+        result = syscall4(SYSCALL_NOTIFICATION_WAIT, (unsigned long)barrier, 3,
+                          (unsigned long)&bits, 1);
+    } while (result == -8);
+    return result >= 0 && (bits & 1u) != 0;
+}
+
 pid_t fork(void) {
     if (ensure_posix_client() != 0) {
         FAIL_ERRNO(EIO);
     }
+    long barrier = fork_barrier_create();
+    if (barrier < 0) {
+        errno = EAGAIN;
+        return -1;
+    }
     long result = capax_fork();
     if (result < 0) {
+        capax_release(barrier);
         errno = EAGAIN;
         return -1;
     }
@@ -2060,6 +2095,13 @@ pid_t fork(void) {
         posix_pid_cache = 0;
         posix_ppid_cache = 0;
         posix_stdio_known = 0;
+        int barrier_ok = fork_barrier_wait(barrier);
+        capax_release(barrier);
+        if (!barrier_ok) {
+            syscall3(SYSCALL_EXIT, 125, 0, 0);
+            for (;;) {
+            }
+        }
         return 0;
     }
     struct message request;
@@ -2071,17 +2113,23 @@ pid_t fork(void) {
     fill_client_ids(&request);
     if (endpoint_send_cap_blocking(CAP_POSIX_REQUEST, &request,
                                    (unsigned long)result) < 0) {
+        fork_barrier_signal(barrier, 2);
+        capax_release(barrier);
         capax_release(result);
         return -1;
     }
     struct message reply;
     if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0 ||
         reply.tag != MSG_POSIX_PID) {
+        fork_barrier_signal(barrier, 2);
+        capax_release(barrier);
         return -1;
     }
     posix_pid_cache = (pid_t)reply.words[1];
     posix_ppid_cache = (pid_t)reply.words[2];
     posix_ids_known = 1;
+    fork_barrier_signal(barrier, 1);
+    capax_release(barrier);
     return (pid_t)reply.words[0];
 }
 
