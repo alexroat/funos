@@ -1699,3 +1699,14 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **177.41 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
   unchanged (full initrd 585,536, H618 465,952, native 312,760, sh.elf 58,056).
 - Remaining: quoting/escaping, parameter operators, scripts, job control.
+
+## I48: shell quoting and escaping (2026-12-31)
+
+- Quote-aware expansion with internal escape/empty markers; unquoted variable
+  operators protected; quoted paths/arguments and empty quotes supported.
+- CI (TCG): **179.62 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  589,632, H618 base 470,048 (~53 KiB margin), native 312,760; sh.elf 62,152,
+  u.elf 21,064.
+- HVF spot-check: two runs 0.75 s and 0.82 s (same kernel as I44's 0.61 s);
+  recorded as host variance, not a regression verdict.
+- Remaining: no globbing/IFS, `$?`, parameter operators, scripts, job control.

@@ -51,3 +51,8 @@ Existing environment propagation tests (direct `printenv`, redirected
   cannot be passed literally.
 - No assignment-prefix syntax (`NAME=value command`), `export NAME` without
   `=`, scripts, functions or subshells.
+
+## Later change
+
+ADR-0149 adds quote-aware tokenization and backslash escaping, so quoting protects
+metacharacters and unquoted expansion values are no longer reparsed as syntax.

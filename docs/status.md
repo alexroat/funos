@@ -96,6 +96,29 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   claimed from QEMU TCG.
 
 
+## I48: shell quoting and backslash escaping (2026-12-31)
+
+- Combined quoting, escaping and environment expansion into one pass with
+  internal markers for literal characters and empty quoted words.
+- Single quotes suppress expansion; double quotes allow `$NAME`/`${NAME}` and
+  escapes for `"`, `\`, `$`; unquoted backslash escapes the next character.
+- Pipeline/redirection/argument scanners skip markers; argv construction and
+  argument-interpreting builtins decode them. Unquoted expansion protects
+  operator characters but keeps field splitting; quoted expansion protects all.
+- Tests: quoted arguments with spaces, single-quote suppression, double-quote
+  expansion, quoted `|`/`>`, quoted paths (mkdir/cd/pwd/rmdir), backslash space,
+  empty quotes, metacharacters in an unquoted variable value, and a quoted
+  redirection path.
+- CI (TCG): **179.62 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  589,632 bytes, H618 base 470,048 bytes (~53 KiB margin), native image 312,760
+  bytes; sh.elf 62,152 bytes, u.elf 21,064 bytes.
+- HVF spot-check on the same kernel: 0.75-0.82 s full `perftest` across two
+  runs versus 0.61 s in I44; shell changes are user-space and do not touch the
+  kernel/perftest service paths. Treat as host variance; no HVF gate exists yet.
+- Limits: no globbing/IFS rules, `$?`/positional parameters, parameter
+  expansion operators, command substitution, arithmetic, scripts, functions,
+  subshells or job control.
+
 ## I47: shell environment expansion (2026-12-31)
 
 - The C shell expands `$NAME` and `${NAME}` from the environment before
@@ -2418,7 +2441,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 177.41 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept with peer address, two sequential connections, socket poll/select, names, TCP shutdown half-close, non-blocking accept/recv/send, socket SIGPIPE/EPIPE with MSG_NOSIGNAL and UDP bind/sendto/recvfrom), pipe/file/device poll, pthread mutex/cond, async SIGCHLD, stat/fstat, dup/dup2, lseek, malloc/free/stdio/errno, POSIX rename/mv on FAT32/ext4 files and directories, environment APIs and startup/exec env propagation, shell `$NAME` expansion, static __thread TLS, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero`/`/dev/console` POSIX devices (console via native capability), user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 107 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept, poll/select readiness, names, peer address and two sequential real host clients through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + async SIGCHLD + stdio/redirection + N-stage pipeline/stdin + thread/TLS/mutex/cond + poll + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 179.62 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept with peer address, two sequential connections, socket poll/select, names, TCP shutdown half-close, non-blocking accept/recv/send, socket SIGPIPE/EPIPE with MSG_NOSIGNAL and UDP bind/sendto/recvfrom), pipe/file/device poll, pthread mutex/cond, async SIGCHLD, stat/fstat, dup/dup2, lseek, malloc/free/stdio/errno, POSIX rename/mv on FAT32/ext4 files and directories, environment APIs and startup/exec env propagation, shell `$NAME` expansion, quoting/backslash escaping, static __thread TLS, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero`/`/dev/console` POSIX devices (console via native capability), user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 107 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept, poll/select readiness, names, peer address and two sequential real host clients through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + async SIGCHLD + stdio/redirection + N-stage pipeline/stdin + thread/TLS/mutex/cond + poll + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -2754,6 +2777,7 @@ boundary
 - 2026-12-31: I41 POSIX C shell as arm64 terminal default via poshell + posix-shell feature with native fallback (ADR-0142); tests/scripts updated; CI 235.08 s, 159 smokes, 0 warnings, 107 host tests; full initrd 556,336, desktop 513,352, H618 444,944, native 304,568.
 - 2026-12-31: I42 HVF arm64 boot fix (early Normal identity map, CNTV/PPI27, per-root ASIDs) + first full perf baseline (105 s; syscalls <100 ns, service ops tick-dominated); ADR-0143; CI 265.27 s, 159 smokes, 0 warnings, 107 host tests; full initrd 556,336, H618 444,944, native 304,568.
 - 2026-12-31: I43 removed idle busy-polling in net/console services; HVF baseline 104.93 s -> 20.79 s (open/read/close/waitpid 5.6-25.5 us, fork 0.56 ms, socket 13.9 ms, write 168.8 ms); CI 209.21 s, 159 smokes, 0 warnings, 107 host tests.
+- 2026-12-31: I48 shell quoting/escaping; CI 179.62 s, 159 smokes, 0 warnings, 107 host tests; full initrd 589,632, H618 470,048, native 312,760; HVF spot-check 0.75-0.82 s (variance).
 - 2026-12-31: I47 shell `$NAME`/`${NAME}` environment expansion; CI 177.41 s, 159 smokes, 0 warnings, 107 host tests; image sizes unchanged.
 - 2026-12-31: I46 environment APIs, extended startup payload, shell export/unset and printenv; CI 176.82 s, 159 smokes, 0 warnings, 107 host tests; full initrd 585,536, H618 465,952, native 312,760.
 - 2026-12-31: I45 POSIX rename/mv on FAT32 and ext4 (files/dirs, cross-parent, cwd tracking), stdio.h/MAX_INLINE_PATH fixes; CI 165.42 s, 159 smokes, 0 warnings, 107 host tests; full initrd 577,328, H618 461,840, native 312,760.

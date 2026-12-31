@@ -121,15 +121,227 @@ static void command_error(const char *command) {
     print_text(": failed\n");
 }
 
+
+#define SHELL_ESCAPE 0x01
+#define SHELL_EMPTY 0x02
+
+static int shell_name_start(char character) {
+    return character == '_' || (character >= 'A' && character <= 'Z') ||
+           (character >= 'a' && character <= 'z');
+}
+
+static int shell_name_character(char character) {
+    return shell_name_start(character) || (character >= '0' && character <= '9');
+}
+
+static int shell_syntax_character(unsigned char character) {
+    return character == SHELL_ESCAPE || character == SHELL_EMPTY || character == '|' ||
+           character == '>' || character == '<';
+}
+
+static int shell_special_character(unsigned char character) {
+    return shell_syntax_character(character) || character == ' ' || character == '\t';
+}
+
+static char *shell_skip_separators(char *text) {
+    while (*text == ' ' || *text == '\t') {
+        text++;
+    }
+    return text;
+}
+
+static char *shell_find_unescaped(char *text, char needle) {
+    while (*text != 0) {
+        if (*text == SHELL_ESCAPE && text[1] != 0) {
+            text += 2;
+            continue;
+        }
+        if (*text == SHELL_EMPTY) {
+            text++;
+            continue;
+        }
+        if (*text == needle) {
+            return text;
+        }
+        text++;
+    }
+    return 0;
+}
+
+static char *shell_find_separator(char *text) {
+    while (*text != 0) {
+        if (*text == SHELL_ESCAPE && text[1] != 0) {
+            text += 2;
+            continue;
+        }
+        if (*text == SHELL_EMPTY) {
+            text++;
+            continue;
+        }
+        if (*text == ' ' || *text == '\t') {
+            return text;
+        }
+        text++;
+    }
+    return text;
+}
+
+static void shell_trim_trailing_separators(char *text) {
+    char *read = text;
+    char *last = text;
+    while (*read != 0) {
+        if (*read == SHELL_ESCAPE && read[1] != 0) {
+            read += 2;
+            last = read;
+        } else if (*read == SHELL_EMPTY) {
+            read++;
+            last = read;
+        } else if (*read == ' ' || *read == '\t') {
+            read++;
+        } else {
+            read++;
+            last = read;
+        }
+    }
+    *last = 0;
+}
+
+static void shell_decode_in_place(char *text) {
+    char *read = text;
+    char *write = text;
+    while (*read != 0) {
+        if (*read == SHELL_ESCAPE) {
+            read++;
+            if (*read != 0) {
+                *write++ = *read++;
+            }
+        } else if (*read == SHELL_EMPTY) {
+            read++;
+        } else {
+            *write++ = *read++;
+        }
+    }
+    *write = 0;
+}
+
+static int shell_decode_word(const char *text, char *output, size_t capacity) {
+    size_t length = 0;
+    const char *read = text;
+    while (*read != 0) {
+        if (*read == SHELL_ESCAPE) {
+            read++;
+            if (*read == 0) {
+                break;
+            }
+            if (length + 1 >= capacity) {
+                return 0;
+            }
+            output[length++] = *read++;
+        } else if (*read == SHELL_EMPTY) {
+            read++;
+        } else {
+            if (length + 1 >= capacity) {
+                return 0;
+            }
+            output[length++] = *read++;
+        }
+    }
+    if (length >= capacity) {
+        return 0;
+    }
+    output[length] = 0;
+    return 1;
+}
+
+static int shell_append_byte(char *output, size_t *length, size_t capacity,
+                             unsigned char byte) {
+    if (*length + 1 >= capacity) {
+        return 0;
+    }
+    output[(*length)++] = (char)byte;
+    return 1;
+}
+
+static int shell_append_protected(char *output, size_t *length, size_t capacity,
+                                  unsigned char byte, int protect_all) {
+    int protect = protect_all ? shell_special_character(byte)
+                              : shell_syntax_character(byte);
+    if (protect && !shell_append_byte(output, length, capacity, SHELL_ESCAPE)) {
+        return 0;
+    }
+    return shell_append_byte(output, length, capacity, byte);
+}
+
+static int shell_append_value(const char *value, char *output, size_t *length,
+                              size_t capacity, int protect_all) {
+    for (size_t index = 0; value[index] != 0; index++) {
+        if (!shell_append_protected(output, length, capacity,
+                                    (unsigned char)value[index], protect_all)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int shell_expand_variable(const char *input, size_t *position, char *output,
+                                 size_t *length, size_t capacity, int protect_all) {
+    size_t next = *position + 1;
+    char name[96];
+    size_t name_length = 0;
+    if (input[next] == '{') {
+        next++;
+        while (input[next] != 0 && input[next] != '}') {
+            if (name_length + 1 >= sizeof(name) || !shell_name_character(input[next])) {
+                return 0;
+            }
+            name[name_length++] = input[next++];
+        }
+        if (input[next] != '}' || name_length == 0) {
+            return 0;
+        }
+        next++;
+    } else if (shell_name_start(input[next])) {
+        while (shell_name_character(input[next])) {
+            if (name_length + 1 >= sizeof(name)) {
+                return 0;
+            }
+            name[name_length++] = input[next++];
+        }
+    } else {
+        *position = next;
+        return shell_append_protected(output, length, capacity, '$', protect_all);
+    }
+    name[name_length] = 0;
+    const char *value = getenv(name);
+    if (value != 0 && !shell_append_value(value, output, length, capacity, protect_all)) {
+        return 0;
+    }
+    *position = next;
+    return 1;
+}
+
 static int append_argument(char *buffer, size_t *length, size_t capacity,
                            const char *token, size_t token_length) {
     if (*length + token_length + 1 > capacity) {
         return 0;
     }
-    for (size_t i = 0; i < token_length; i++) {
-        buffer[*length + i] = token[i];
+    size_t index = 0;
+    while (index < token_length) {
+        unsigned char byte;
+        if (token[index] == SHELL_ESCAPE) {
+            index++;
+            if (index >= token_length) {
+                break;
+            }
+            byte = (unsigned char)token[index++];
+        } else if (token[index] == SHELL_EMPTY) {
+            index++;
+            continue;
+        } else {
+            byte = (unsigned char)token[index++];
+        }
+        buffer[(*length)++] = (char)byte;
     }
-    *length += token_length;
     buffer[*length] = 0;
     (*length)++;
     return 1;
@@ -137,14 +349,23 @@ static int append_argument(char *buffer, size_t *length, size_t capacity,
 
 static int append_tokens(char *buffer, size_t *length, size_t capacity, char *text) {
     while (*text != 0) {
-        while (*text == ' ') {
-            text++;
-        }
+        text = shell_skip_separators(text);
         if (*text == 0) {
             break;
         }
         char *token = text;
-        while (*text != 0 && *text != ' ') {
+        while (*text != 0) {
+            if (*text == SHELL_ESCAPE && text[1] != 0) {
+                text += 2;
+                continue;
+            }
+            if (*text == SHELL_EMPTY) {
+                text++;
+                continue;
+            }
+            if (*text == ' ' || *text == '	') {
+                break;
+            }
             text++;
         }
         if (!append_argument(buffer, length, capacity, token, (size_t)(text - token))) {
@@ -261,22 +482,14 @@ static long spawn_redirected(const char *image, char *stream, size_t length,
 }
 
 static int build_utility_stream(char *segment, char *stream, size_t *length) {
-    while (*segment == ' ') {
-        segment++;
-    }
+    segment = shell_skip_separators(segment);
     if (*segment == 0) {
         return 0;
     }
-    char *arguments = segment;
-    while (*arguments != 0 && *arguments != ' ') {
-        arguments++;
-    }
-    if (*arguments == ' ') {
+    char *arguments = shell_find_separator(segment);
+    if (*arguments != 0) {
         *arguments = 0;
-        arguments++;
-        while (*arguments == ' ') {
-            arguments++;
-        }
+        arguments = shell_skip_separators(arguments + 1);
     }
     *length = 0;
     if (!append_argument(stream, length, 256, "u", 1) ||
@@ -329,11 +542,8 @@ static int run_pipeline(char *line) {
             return -1;
         }
         segments[stages++] = cursor;
-        char *bar = cursor;
-        while (*bar != 0 && *bar != '|') {
-            bar++;
-        }
-        if (*bar == '|') {
+        char *bar = shell_find_unescaped(cursor, '|');
+        if (bar != 0) {
             *bar = 0;
             cursor = bar + 1;
         } else {
@@ -345,15 +555,8 @@ static int run_pipeline(char *line) {
         return -1;
     }
     for (int i = 0; i < stages; i++) {
-        char *start = segments[i];
-        while (*start == ' ') {
-            start++;
-        }
-        char *end = start + strlen(start);
-        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) {
-            end--;
-        }
-        *end = 0;
+        char *start = shell_skip_separators(segments[i]);
+        shell_trim_trailing_separators(start);
         segments[i] = start;
         if (*start == 0) {
             command_error("pipeline");
@@ -432,10 +635,15 @@ static void run_external(const char *command, char *arguments,
     }
 }
 
-static int run_builtin(const char *name, const char *arguments,
+static int run_builtin(const char *name, char *arguments,
                        const char *redirect, const char *input) {
     if (strcmp(name, "export") == 0) {
-        const char *argument = arguments;
+        char decoded[512];
+        if (!shell_decode_word(arguments, decoded, sizeof(decoded))) {
+            command_error("export");
+            return 1;
+        }
+        const char *argument = shell_skip_separators(decoded);
         while (*argument == ' ') {
             argument++;
         }
@@ -460,7 +668,12 @@ static int run_builtin(const char *name, const char *arguments,
         return 0;
     }
     if (strcmp(name, "unset") == 0) {
-        const char *argument = arguments;
+        char decoded[512];
+        if (!shell_decode_word(arguments, decoded, sizeof(decoded))) {
+            command_error("unset");
+            return 1;
+        }
+        const char *argument = shell_skip_separators(decoded);
         while (*argument == ' ') {
             argument++;
         }
@@ -483,6 +696,9 @@ static int run_builtin(const char *name, const char *arguments,
         return 0;
     }
     if (strcmp(name, "cd") == 0) {
+        arguments = shell_skip_separators(arguments);
+        shell_trim_trailing_separators(arguments);
+        shell_decode_in_place(arguments);
         if (arguments[0] == 0 || chdir(arguments) != 0) {
             command_error("cd");
             return 1;
@@ -492,24 +708,19 @@ static int run_builtin(const char *name, const char *arguments,
     }
     if (strcmp(name, "save") == 0) {
         char path[128];
-        size_t path_length = 0;
-        while (arguments[path_length] == ' ') {
-            path_length++;
+        char *path_start = shell_skip_separators(arguments);
+        char *path_end = shell_find_separator(path_start);
+        char *text = 0;
+        if (*path_end != 0) {
+            *path_end = 0;
+            text = shell_skip_separators(path_end + 1);
         }
-        size_t start = path_length;
-        while (arguments[path_length] != 0 && arguments[path_length] != ' ' &&
-               path_length < sizeof(path) - 1) {
-            path[path_length - start] = arguments[path_length];
-            path_length++;
-        }
-        path[path_length - start] = 0;
-        if (path[0] == 0) {
+        if (*path_start == 0 || !shell_decode_word(path_start, path, sizeof(path))) {
             command_error("save");
             return 1;
         }
-        const char *text = arguments + path_length;
-        while (*text == ' ') {
-            text++;
+        if (text != 0) {
+            shell_decode_in_place(text);
         }
         int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
         if (fd < 0) {
@@ -517,7 +728,8 @@ static int run_builtin(const char *name, const char *arguments,
             return 1;
         }
         int failed = 0;
-        if (write(fd, text, strlen(text)) < 0 || write(fd, "\n", 1) < 0) {
+        const char *write_text = text == 0 ? "" : text;
+        if (write(fd, write_text, strlen(write_text)) < 0 || write(fd, "\n", 1) < 0) {
             failed = 1;
         }
         if (close(fd) != 0) {
@@ -531,6 +743,9 @@ static int run_builtin(const char *name, const char *arguments,
         return 0;
     }
     if (strcmp(name, "mkdir") == 0) {
+        arguments = shell_skip_separators(arguments);
+        shell_trim_trailing_separators(arguments);
+        shell_decode_in_place(arguments);
         if (arguments[0] == 0 || mkdir(arguments, 0755) != 0) {
             command_error("mkdir");
             return 1;
@@ -539,21 +754,20 @@ static int run_builtin(const char *name, const char *arguments,
         return 0;
     }
     if (strcmp(name, "run") == 0) {
-        char *image = (char *)arguments;
-        while (*image == ' ') {
-            image++;
-        }
+        char *image = shell_skip_separators(arguments);
         if (*image == 0) {
             command_error("run");
             return 1;
         }
-        char *rest = image;
-        while (*rest != 0 && *rest != ' ') {
-            rest++;
-        }
-        if (*rest == ' ') {
+        char *rest = shell_find_separator(image);
+        if (*rest != 0) {
             *rest = 0;
-            rest++;
+            rest = shell_skip_separators(rest + 1);
+        }
+        shell_decode_in_place(image);
+        if (*image == 0) {
+            command_error("run");
+            return 1;
         }
         if (strlen(image) > 16) {
             command_error("run");
@@ -1644,67 +1858,113 @@ static int shell_exit(const char *name) {
     return strcmp(name, "exit") == 0;
 }
 
-static int environment_name_start(char character) {
-    return character == '_' || (character >= 'A' && character <= 'Z') ||
-           (character >= 'a' && character <= 'z');
-}
-
-static int environment_name_character(char character) {
-    return environment_name_start(character) || (character >= '0' && character <= '9');
-}
-
 static int expand_environment(const char *input, char *output, size_t capacity) {
     size_t input_position = 0;
     size_t output_length = 0;
+    int quote = 0;
     while (input[input_position] != 0) {
-        if (input[input_position] != '$') {
-            if (output_length + 1 >= capacity) {
+        char character = input[input_position];
+        if (quote == 0) {
+            if (character == '\'') {
+                quote = 1;
+                input_position++;
+                continue;
+            }
+            if (character == '"') {
+                quote = 2;
+                input_position++;
+                continue;
+            }
+            if (character == '\\') {
+                input_position++;
+                if (input[input_position] == 0) {
+                    return 0;
+                }
+                if (!shell_append_protected(output, &output_length, capacity,
+                                            (unsigned char)input[input_position], 1)) {
+                    return 0;
+                }
+                input_position++;
+                continue;
+            }
+            if (character == '$') {
+                if (!shell_expand_variable(input, &input_position, output,
+                                           &output_length, capacity, 0)) {
+                    return 0;
+                }
+                continue;
+            }
+            if (character == SHELL_ESCAPE || character == SHELL_EMPTY) {
+                if (!shell_append_protected(output, &output_length, capacity,
+                                            (unsigned char)character, 1)) {
+                    return 0;
+                }
+                input_position++;
+                continue;
+            }
+            if (!shell_append_byte(output, &output_length, capacity,
+                                   (unsigned char)character)) {
                 return 0;
             }
-            output[output_length++] = input[input_position++];
+            input_position++;
             continue;
         }
-        size_t next = input_position + 1;
-        char name[96];
-        size_t name_length = 0;
-        if (input[next] == '{') {
-            next++;
-            while (input[next] != 0 && input[next] != '}') {
-                if (name_length + 1 >= sizeof(name) ||
-                    !environment_name_character(input[next])) {
+        if (quote == 1) {
+            if (character == '\'') {
+                quote = 0;
+                if (!shell_append_byte(output, &output_length, capacity, SHELL_EMPTY)) {
                     return 0;
                 }
-                name[name_length++] = input[next++];
+                input_position++;
+                continue;
             }
-            if (input[next] != '}' || name_length == 0) {
+            if (!shell_append_protected(output, &output_length, capacity,
+                                        (unsigned char)character, 1)) {
                 return 0;
             }
-            next++;
-        } else if (environment_name_start(input[next])) {
-            while (environment_name_character(input[next])) {
-                if (name_length + 1 >= sizeof(name)) {
-                    return 0;
-                }
-                name[name_length++] = input[next++];
-            }
-        } else {
-            if (output_length + 1 >= capacity) {
-                return 0;
-            }
-            output[output_length++] = input[input_position++];
+            input_position++;
             continue;
         }
-        name[name_length] = 0;
-        const char *value = getenv(name);
-        if (value != 0) {
-            for (size_t index = 0; value[index] != 0; index++) {
-                if (output_length + 1 >= capacity) {
+        if (character == '"') {
+            quote = 0;
+            if (!shell_append_byte(output, &output_length, capacity, SHELL_EMPTY)) {
+                return 0;
+            }
+            input_position++;
+            continue;
+        }
+        if (character == '\\') {
+            char next = input[input_position + 1];
+            if (next == '"' || next == '\\' || next == '$') {
+                if (!shell_append_protected(output, &output_length, capacity,
+                                            (unsigned char)next, 1)) {
                     return 0;
                 }
-                output[output_length++] = value[index];
+                input_position += 2;
+                continue;
             }
+            if (!shell_append_protected(output, &output_length, capacity,
+                                        (unsigned char)character, 1)) {
+                return 0;
+            }
+            input_position++;
+            continue;
         }
-        input_position = next;
+        if (character == '$') {
+            if (!shell_expand_variable(input, &input_position, output,
+                                       &output_length, capacity, 1)) {
+                return 0;
+            }
+            continue;
+        }
+        if (!shell_append_protected(output, &output_length, capacity,
+                                    (unsigned char)character, 1)) {
+            return 0;
+        }
+        input_position++;
+    }
+    if (quote != 0) {
+        return 0;
     }
     if (output_length >= capacity) {
         return 0;
@@ -1733,60 +1993,45 @@ int main(void) {
             command_error("expansion");
             continue;
         }
-        char *pipeline = line;
-        while (*pipeline != 0 && *pipeline != '|') {
-            pipeline++;
-        }
-        if (*pipeline == '|') {
+        if (shell_find_unescaped(line, '|') != 0) {
             run_pipeline(line);
             continue;
         }
         char *command = line;
         char *redirect = 0;
         char *input = 0;
-        char *redirection = line;
-        while (*redirection != 0 && *redirection != '>') {
-            redirection++;
-        }
-        if (*redirection == '>') {
+        char *redirection = shell_find_unescaped(line, '>');
+        if (redirection != 0) {
             *redirection = 0;
-            redirect = redirection + 1;
-            while (*redirect == ' ') {
-                redirect++;
-            }
-            char *tail = redirect + strlen(redirect);
-            while (tail > redirect && (tail[-1] == ' ' || tail[-1] == '\t')) {
-                tail--;
-            }
-            *tail = 0;
+            redirect = shell_skip_separators(redirection + 1);
+            shell_trim_trailing_separators(redirect);
             if (*redirect == 0) {
                 command_error("redirection");
                 continue;
             }
+            shell_decode_in_place(redirect);
         }
-        char *input_marker = command;
-        while (*input_marker != 0 && *input_marker != '<') {
-            input_marker++;
-        }
-        if (*input_marker == '<') {
+        char *input_marker = shell_find_unescaped(command, '<');
+        if (input_marker != 0) {
             *input_marker = 0;
-            input = input_marker + 1;
-            while (*input == ' ') {
-                input++;
-            }
-            char *tail = input + strlen(input);
-            while (tail > input && (tail[-1] == ' ' || tail[-1] == '\t')) {
-                tail--;
-            }
-            *tail = 0;
+            input = shell_skip_separators(input_marker + 1);
+            shell_trim_trailing_separators(input);
             if (*input == 0) {
                 command_error("redirection");
                 continue;
             }
+            shell_decode_in_place(input);
         }
-        while (*command == ' ') {
-            command++;
+        command = shell_skip_separators(command);
+        if (*command == 0) {
+            continue;
         }
+        char *arguments = shell_find_separator(command);
+        if (*arguments != 0) {
+            *arguments = 0;
+            arguments = shell_skip_separators(arguments + 1);
+        }
+        shell_decode_in_place(command);
         if (*command == 0) {
             continue;
         }
@@ -1796,17 +2041,6 @@ int main(void) {
         }
         if (shell_exit(command)) {
             return 0;
-        }
-        char *arguments = command;
-        while (*arguments != 0 && *arguments != ' ') {
-            arguments++;
-        }
-        if (*arguments == ' ') {
-            *arguments = 0;
-            arguments++;
-            while (*arguments == ' ') {
-                arguments++;
-            }
         }
         int result = run_builtin(command, arguments, redirect, input);
         if (result == -1) {

@@ -717,3 +717,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0146: POSIX rename/mv over FAT32 and ext4.
 - ADR-0147: environment APIs and startup env propagation.
 - ADR-0148: shell `$NAME`/`${NAME}` environment expansion.
+- ADR-0149: shell quoting and backslash escaping.
