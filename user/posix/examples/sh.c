@@ -673,6 +673,7 @@ static int run_external(const char *command, char *arguments,
 }
 
 static int execute_text(const char *text);
+static int shell_run_file(const char *path, const char *label);
 
 static int run_builtin(const char *name, char *arguments,
                        const char *redirect, const char *input) {
@@ -742,30 +743,7 @@ static int run_builtin(const char *name, char *arguments,
             command_error(name);
             return 1;
         }
-        FILE *file = fopen(arguments, "r");
-        if (file == 0) {
-            command_error(name);
-            return 1;
-        }
-        char line[512];
-        int status = 0;
-        while (fgets(line, sizeof(line), file) != 0) {
-            size_t length = strlen(line);
-            while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r')) {
-                length--;
-            }
-            line[length] = 0;
-            if (line[0] == 0) {
-                continue;
-            }
-            status = execute_text(line);
-            shell_last_status = status;
-            if (shell_exit_requested) {
-                break;
-            }
-        }
-        fclose(file);
-        return status;
+        return shell_run_file(arguments, name);
     }
     if (strcmp(name, "cd") == 0) {
         arguments = shell_skip_separators(arguments);
@@ -2122,7 +2100,45 @@ static int execute_text(const char *text) {
     return execute_line(line);
 }
 
-int main(void) {
+static int shell_run_file(const char *path, const char *label) {
+    FILE *file = fopen(path, "r");
+    if (file == 0) {
+        command_error(label);
+        return 1;
+    }
+    char line[512];
+    int status = 0;
+    while (fgets(line, sizeof(line), file) != 0) {
+        size_t length = strlen(line);
+        while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r')) {
+            length--;
+        }
+        line[length] = 0;
+        if (line[0] == 0) {
+            continue;
+        }
+        status = execute_text(line);
+        shell_last_status = status;
+        if (shell_exit_requested) {
+            break;
+        }
+    }
+    fclose(file);
+    return status;
+}
+
+int main(int argc, char **argv) {
+    if (argc >= 2) {
+        if (strcmp(argv[1], "-c") == 0) {
+            if (argc < 3) {
+                command_error("sh");
+                return 2;
+            }
+            execute_text(argv[2]);
+            return shell_exit_requested ? 0 : shell_last_status;
+        }
+        return shell_run_file(argv[1], "sh");
+    }
     print_text("capax-sh: ready\n");
     char input[128];
     for (;;) {

@@ -1729,3 +1729,13 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **200.36 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
   unchanged (full 589,632, H618 470,048, native 312,760).
 - Limits: single run, wide budgets, HVF/macOS only, not part of TCG CI.
+
+## I51: non-interactive sh modes (2026-12-31)
+
+- `sh FILE` and `sh -c STRING` via C shell argv; shared file runner with
+  `source`/`.`; no banner/prompt in non-interactive modes.
+- Tests: run saved script and `-c` string with redirected output.
+- CI (TCG): **186.21 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
+  unchanged (full 589,632, H618 470,048, native 312,760, sh.elf 62,152).
+- Remaining: no shebang/direct exec, positional parameters, control flow,
+  comments, functions.

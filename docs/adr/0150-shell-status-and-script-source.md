@@ -48,3 +48,8 @@ green.
   comments, line continuation, positional parameters or `$0`.
 - `$?` for a pipeline is success/failure, not the last stage's exit status.
 - `run` returns 0/1 rather than the child's full exit status.
+
+## Later change
+
+ADR-0152 adds non-interactive `sh FILE` and `sh -c` entry modes and factors
+the script loop into a shared helper.

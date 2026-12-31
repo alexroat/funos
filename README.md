@@ -115,7 +115,7 @@ the C hello, `run cfiletest` when a filesystem is present for C file I/O,
 For the POSIX shell, click the **POSIX** desktop icon (below System) or type
 `posix` at the native prompt (equivalent to `run sh`). The prompt changes to
 `capax-sh>`; then `pwd`, `echoargs one two`, `mkdir`, `ls`, `cat`, `rmdir`,
-`rm`, `mv`, `printenv`, `export NAME=VALUE` / `unset NAME`, `$NAME` expansion, single/double quotes and backslash escaping, `$?`, `source FILE` / `. FILE`, `forktest`, `shmemtest` and `exectest` are available. `exit` returns to
+`rm`, `mv`, `printenv`, `export NAME=VALUE` / `unset NAME`, `$NAME` expansion, single/double quotes and backslash escaping, `$?`, `source FILE` / `. FILE`, `run sh FILE` / `run sh -c "..."`, `forktest`, `shmemtest` and `exectest` are available. `exit` returns to
 the native shell. `ls`, `cat`, `mkdir`, `pwd`, `rmdir`, `rm`, `mv` in that shell are
 external `u` utilities. The demo disk is `out/arm64/fs-demo.img`; the filesystem is standard
 FAT32 or ext4 (CAPAXFS retired).
