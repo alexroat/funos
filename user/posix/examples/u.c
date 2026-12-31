@@ -175,9 +175,38 @@ static int utility_cat(int argc, char **argv) {
 }
 
 static int utility_wc(int argc, char **argv) {
+    int show_lines = 1;
+    int show_words = 1;
+    int show_bytes = 1;
+    int option_seen = 0;
+    int selected_lines = 0;
+    int selected_words = 0;
+    int selected_bytes = 0;
+    int index = 2;
+    while (index < argc && argv[index][0] == '-' && argv[index][1] != 0) {
+        option_seen = 1;
+        for (size_t letter = 1; argv[index][letter] != 0; letter++) {
+            if (argv[index][letter] == 'l') {
+                selected_lines = 1;
+            } else if (argv[index][letter] == 'w') {
+                selected_words = 1;
+            } else if (argv[index][letter] == 'c') {
+                selected_bytes = 1;
+            } else {
+                print_text("capax-u: wc failed\n");
+                return 1;
+            }
+        }
+        index++;
+    }
+    if (option_seen) {
+        show_lines = selected_lines;
+        show_words = selected_words;
+        show_bytes = selected_bytes;
+    }
     int fd = STDIN_FILENO;
-    if (argc > 2) {
-        fd = open(argv[2], O_RDONLY);
+    if (index < argc) {
+        fd = open(argv[index], O_RDONLY);
         if (fd < 0) {
             print_text("capax-u: wc failed\n");
             return 1;
@@ -191,7 +220,9 @@ static int utility_wc(int argc, char **argv) {
     for (;;) {
         ssize_t count = read(fd, buffer, sizeof(buffer));
         if (count < 0) {
-            close(fd);
+            if (fd != STDIN_FILENO) {
+                close(fd);
+            }
             print_text("capax-u: wc failed\n");
             return 1;
         }
@@ -218,11 +249,24 @@ static int utility_wc(int argc, char **argv) {
     }
     char line[80];
     int length = 0;
-    length = append_decimal(line, length, (int)sizeof(line), lines);
-    length = append_text(line, length, (int)sizeof(line), " ");
-    length = append_decimal(line, length, (int)sizeof(line), words);
-    length = append_text(line, length, (int)sizeof(line), " ");
-    length = append_decimal(line, length, (int)sizeof(line), bytes);
+    int printed = 0;
+    if (show_lines) {
+        length = append_decimal(line, length, (int)sizeof(line), lines);
+        printed = 1;
+    }
+    if (show_words) {
+        if (printed) {
+            length = append_text(line, length, (int)sizeof(line), " ");
+        }
+        length = append_decimal(line, length, (int)sizeof(line), words);
+        printed = 1;
+    }
+    if (show_bytes) {
+        if (printed) {
+            length = append_text(line, length, (int)sizeof(line), " ");
+        }
+        length = append_decimal(line, length, (int)sizeof(line), bytes);
+    }
     length = append_text(line, length, (int)sizeof(line), "\n");
     if (write_all(1, line, (size_t)length) != 0) {
         return 1;
@@ -373,7 +417,42 @@ static int utility_touch(int argc, char **argv) {
     return 0;
 }
 
+static int make_directories(const char *path) {
+    char buffer[256];
+    size_t length = strlen(path);
+    if (length == 0 || length >= sizeof(buffer)) {
+        return -1;
+    }
+    for (size_t index = 0; index <= length; index++) {
+        buffer[index] = path[index];
+    }
+    for (size_t index = 1; index <= length; index++) {
+        if (buffer[index] == '/' || buffer[index] == 0) {
+            char saved = buffer[index];
+            buffer[index] = 0;
+            if (buffer[0] != 0) {
+                if (mkdir(buffer, 0755) != 0) {
+                    struct stat info;
+                    if (stat(buffer, &info) != 0 ||
+                        (info.st_mode & S_IFMT) != S_IFDIR) {
+                        return -1;
+                    }
+                }
+            }
+            buffer[index] = saved;
+        }
+    }
+    return 0;
+}
+
 static int utility_mkdir(int argc, char **argv) {
+    if (argc >= 4 && strcmp(argv[2], "-p") == 0) {
+        if (make_directories(argv[3]) != 0) {
+            print_text("capax-u: mkdir failed\n");
+            return 1;
+        }
+        return 0;
+    }
     if (argc < 3 || mkdir(argv[2], 0755) != 0) {
         print_text("capax-u: mkdir failed\n");
         return 1;
@@ -389,7 +468,70 @@ static int utility_rmdir(int argc, char **argv) {
     return 0;
 }
 
+static int remove_tree(const char *path) {
+    struct stat info;
+    if (stat(path, &info) != 0) {
+        return -1;
+    }
+    if ((info.st_mode & S_IFMT) != S_IFDIR) {
+        return unlink(path);
+    }
+    for (;;) {
+        DIR *directory = opendir(path);
+        if (directory == 0) {
+            return -1;
+        }
+        struct dirent *entry;
+        char name[256];
+        int found = 0;
+        while ((entry = readdir(directory)) != 0) {
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+                continue;
+            }
+            size_t name_length = strlen(entry->d_name);
+            if (name_length == 0 || name_length >= sizeof(name)) {
+                closedir(directory);
+                return -1;
+            }
+            for (size_t index = 0; index <= name_length; index++) {
+                name[index] = entry->d_name[index];
+            }
+            found = 1;
+            break;
+        }
+        closedir(directory);
+        if (!found) {
+            break;
+        }
+        char child[512];
+        size_t path_length = strlen(path);
+        size_t name_length = strlen(name);
+        if (path_length + name_length + 2 >= sizeof(child)) {
+            return -1;
+        }
+        for (size_t index = 0; index < path_length; index++) {
+            child[index] = path[index];
+        }
+        child[path_length] = '/';
+        for (size_t index = 0; index < name_length; index++) {
+            child[path_length + 1 + index] = name[index];
+        }
+        child[path_length + 1 + name_length] = 0;
+        if (remove_tree(child) != 0) {
+            return -1;
+        }
+    }
+    return rmdir(path);
+}
+
 static int utility_rm(int argc, char **argv) {
+    if (argc >= 4 && strcmp(argv[2], "-r") == 0) {
+        if (remove_tree(argv[3]) != 0) {
+            print_text("capax-u: rm failed\n");
+            return 1;
+        }
+        return 0;
+    }
     if (argc < 3 || unlink(argv[2]) != 0) {
         print_text("capax-u: rm failed\n");
         return 1;
@@ -734,6 +876,166 @@ static int utility_test(int argc, char **argv) {
     return result;
 }
 
+
+static int utility_sort(int argc, char **argv) {
+    int reverse = 0;
+    int index = 2;
+    if (argc > 2 && strcmp(argv[2], "-r") == 0) {
+        reverse = 1;
+        index = 3;
+    }
+    int fd = STDIN_FILENO;
+    if (index < argc) {
+        fd = open(argv[index], O_RDONLY);
+        if (fd < 0) {
+            print_text("capax-u: sort failed\n");
+            return 1;
+        }
+    }
+    char *data = 0;
+    size_t length = 0;
+    size_t capacity = 0;
+    int failed = 0;
+    for (;;) {
+        if (length == capacity) {
+            size_t next = capacity == 0 ? 512 : capacity * 2;
+            char *bigger = realloc(data, next);
+            if (bigger == 0) {
+                failed = 1;
+                break;
+            }
+            data = bigger;
+            capacity = next;
+        }
+        ssize_t got = read(fd, data + length, capacity - length);
+        if (got < 0) {
+            failed = 1;
+            break;
+        }
+        if (got == 0) {
+            break;
+        }
+        length += (size_t)got;
+    }
+    if (index < argc && close(fd) != 0) {
+        failed = 1;
+    }
+    if (failed) {
+        free(data);
+        print_text("capax-u: sort failed\n");
+        return 1;
+    }
+    if (length == capacity) {
+        char *bigger = realloc(data, length + 1);
+        if (bigger == 0) {
+            free(data);
+            print_text("capax-u: sort failed\n");
+            return 1;
+        }
+        data = bigger;
+        capacity = length + 1;
+    }
+    data[length] = 0;
+    char **lines = 0;
+    size_t count = 0;
+    size_t line_capacity = 0;
+    size_t position = 0;
+    while (position < length) {
+        size_t start = position;
+        while (position < length && data[position] != '\n') {
+            position++;
+        }
+        if (position < length && data[position] == '\n') {
+            data[position] = 0;
+            position++;
+        }
+        if (count == line_capacity) {
+            size_t next = line_capacity == 0 ? 16 : line_capacity * 2;
+            char **bigger = realloc(lines, next * sizeof(char *));
+            if (bigger == 0) {
+                free(lines);
+                free(data);
+                print_text("capax-u: sort failed\n");
+                return 1;
+            }
+            lines = bigger;
+            line_capacity = next;
+        }
+        lines[count++] = data + start;
+    }
+    for (size_t i = 1; i < count; i++) {
+        char *key = lines[i];
+        size_t j = i;
+        while (j > 0) {
+            int order = strcmp(lines[j - 1], key);
+            if (reverse) {
+                order = -order;
+            }
+            if (order <= 0) {
+                break;
+            }
+            lines[j] = lines[j - 1];
+            j--;
+        }
+        lines[j] = key;
+    }
+    int result = 0;
+    for (size_t i = 0; i < count; i++) {
+        size_t line_length = strlen(lines[i]);
+        if (write_all(1, lines[i], line_length) != 0 ||
+            write_all(1, "\n", 1) != 0) {
+            result = 1;
+            break;
+        }
+    }
+    free(lines);
+    free(data);
+    return result;
+}
+
+static int utility_uname(int argc, char **argv) {
+    const char *system_name = "Capax";
+    const char *node_name = "capax";
+    const char *release = "0.1";
+    const char *version = "1";
+    const char *machine = "arm64";
+    char line[160];
+    int length = 0;
+    if (argc == 2) {
+        length = append_text(line, length, (int)sizeof(line), system_name);
+    } else if (argc == 3 && strcmp(argv[2], "-a") == 0) {
+        length = append_text(line, length, (int)sizeof(line), system_name);
+        length = append_text(line, length, (int)sizeof(line), " ");
+        length = append_text(line, length, (int)sizeof(line), node_name);
+        length = append_text(line, length, (int)sizeof(line), " ");
+        length = append_text(line, length, (int)sizeof(line), release);
+        length = append_text(line, length, (int)sizeof(line), " ");
+        length = append_text(line, length, (int)sizeof(line), version);
+        length = append_text(line, length, (int)sizeof(line), " ");
+        length = append_text(line, length, (int)sizeof(line), machine);
+    } else if (argc == 3 &&
+               (strcmp(argv[2], "-s") == 0 || strcmp(argv[2], "-n") == 0 ||
+                strcmp(argv[2], "-r") == 0 || strcmp(argv[2], "-v") == 0 ||
+                strcmp(argv[2], "-m") == 0)) {
+        const char *value = system_name;
+        if (strcmp(argv[2], "-n") == 0) {
+            value = node_name;
+        } else if (strcmp(argv[2], "-r") == 0) {
+            value = release;
+        } else if (strcmp(argv[2], "-v") == 0) {
+            value = version;
+        } else if (strcmp(argv[2], "-m") == 0) {
+            value = machine;
+        }
+        length = append_text(line, length, (int)sizeof(line), value);
+    } else {
+        print_text("capax-u: uname failed\n");
+        return 1;
+    }
+    length = append_text(line, length, (int)sizeof(line), "\n");
+    return write_all(1, line, (size_t)length) == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         print_text("capax-u: utility name required\n");
@@ -796,6 +1098,12 @@ int main(int argc, char **argv) {
     }
     if (strcmp(name, "seq") == 0) {
         return utility_seq(argc, argv);
+    }
+    if (strcmp(name, "sort") == 0) {
+        return utility_sort(argc, argv);
+    }
+    if (strcmp(name, "uname") == 0) {
+        return utility_uname(argc, argv);
     }
     if (strcmp(name, "sleep") == 0) {
         return utility_sleep(argc, argv);

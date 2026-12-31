@@ -708,6 +708,34 @@ static int run_external(const char *command, char *arguments,
 static int execute_text(const char *text);
 static int shell_run_file(const char *path, const char *label);
 
+static int shell_make_directories(const char *path) {
+    char buffer[256];
+    size_t length = strlen(path);
+    if (length == 0 || length >= sizeof(buffer)) {
+        return -1;
+    }
+    for (size_t index = 0; index <= length; index++) {
+        buffer[index] = path[index];
+    }
+    for (size_t index = 1; index <= length; index++) {
+        if (buffer[index] == '/' || buffer[index] == 0) {
+            char saved = buffer[index];
+            buffer[index] = 0;
+            if (buffer[0] != 0) {
+                if (mkdir(buffer, 0755) != 0) {
+                    struct stat info;
+                    if (stat(buffer, &info) != 0 ||
+                        (info.st_mode & S_IFMT) != S_IFDIR) {
+                        return -1;
+                    }
+                }
+            }
+            buffer[index] = saved;
+        }
+    }
+    return 0;
+}
+
 static int run_builtin(const char *name, char *arguments,
                        const char *redirect, const char *input) {
     if (strcmp(name, "export") == 0) {
@@ -829,6 +857,15 @@ static int run_builtin(const char *name, char *arguments,
         arguments = shell_skip_separators(arguments);
         shell_trim_trailing_separators(arguments);
         shell_decode_in_place(arguments);
+        if (strncmp(arguments, "-p", 2) == 0 &&
+            (arguments[2] == ' ' || arguments[2] == '\t')) {
+            char *path = shell_skip_separators(arguments + 2);
+            if (path[0] == 0 || shell_make_directories(path) != 0) {
+                command_error("mkdir");
+                return 1;
+            }
+            return 0;
+        }
         if (arguments[0] == 0 || mkdir(arguments, 0755) != 0) {
             command_error("mkdir");
             return 1;
@@ -2184,7 +2221,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest break continue exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest break continue exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;

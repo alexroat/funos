@@ -1857,3 +1857,10 @@ Observed markers (QEMU/TCG, one vCPU):
 - Tests via files/wc/grep for break/continue and a one-iteration until.
 - CI (TCG): **264.03 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
   618,320, H618 494,640 (~29 KiB margin), native 312,760; sh.elf 78,552.
+
+## I66: base utility expansion (2026-12-31)
+
+- wc -l/-w/-c, sort -r, uname, mkdir -p, rm -r; shell builtin mkdir -p.
+- rm -r closes DIR handles before recursion (libc MAX_DIRS=2).
+- Shell smoke timeout 300 s; CI (TCG) 279.41 s, 159 smokes, 0 warnings, 107
+  host tests; image sizes unchanged.
