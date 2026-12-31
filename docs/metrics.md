@@ -1613,3 +1613,13 @@ Observed markers (QEMU/TCG, one vCPU):
   native 304,568.
 - Limits: per-allocation mapping, no pooling/threshold tuning, no mremap/
   aligned_alloc/stats; static heap fixed.
+
+## I40: real read/write mprotect (2026-12-31)
+
+- SYSCALL_ANON_PROTECT(0x3c), PTE AP_RW/RO toggle, CoW-aware RW, C mprotect;
+  mmaptest read-only/read-write round-trip.
+- CI: exit 0 in **385.78 s**, **159 smoke OK**, **0 warnings**, **107 host
+  tests**. Full initrd 543,352 bytes; H618 444,944 bytes (~79 KiB margin);
+  native 304,568.
+- Limits: no PROT_EXEC/PROT_NONE/file/shared mprotect, no VMA tracking, arm64
+  only.

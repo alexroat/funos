@@ -1278,7 +1278,19 @@ int munmap(void *address, size_t length) {
 
 int mprotect(void *address, size_t length, int protection) {
     if (address == 0 || length == 0 ||
-        (protection & ~(PROT_READ | PROT_WRITE | PROT_EXEC)) != 0) {
+        ((unsigned long)address & 4095UL) != 0 ||
+        (protection & ~(PROT_READ | PROT_WRITE)) != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t pages = (length + 4095UL) / 4096UL;
+    if (pages == 0 || pages > 256) {
+        errno = EINVAL;
+        return -1;
+    }
+    long result = syscall3(0x3c, (unsigned long)address, (unsigned long)pages,
+                           (protection & PROT_WRITE) != 0 ? 1 : 0);
+    if (result < 0) {
         errno = EINVAL;
         return -1;
     }

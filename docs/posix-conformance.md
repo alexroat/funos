@@ -27,7 +27,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | readdir | P | C `opendir/readdir/closedir` via POSIX list; names only, d_type unknown, ≤32 names, ≤2 DIRs; no directory fd (ADR-0082). |
 | stat/fstat | P | FS stat-by-fd plus path stat; C `struct stat` (compact), `stat`/`lstat`/`fstat`, file type/size; fstat synthesizes pipe/socket/char modes. Limits: no symlink semantics (`lstat` alias), timestamps/owner/block/rdev not populated, compact private stat ABI, no errno/`fstatat` (ADR-0122). |
 | lseek/dup/dup2/fcntl | P | C lseek (32-bit, files), dup/dup2 (files/pipes/specials), fcntl F_GETFL/F_SETFL O_NONBLOCK socket subset. Limits: no O_APPEND/O_EXCL, no 64-bit offsets, no socket dup, direct-console dup, dup3/cloexec or other fcntl (ADRs 0123/0124/0129). |
-| mmap/munmap/mprotect/brk | P | Real anonymous-private `mmap`/`munmap` via SYSCALL_ANON_MAP/ANON_UNMAP: fixed 384 MiB window, 256-page bitmap, first-fit reuse, CoW-aware unmap/free, fork/exec handling. `brk`/`sbrk` are libc-owned over a fixed 256 KiB mmap arena. Limits: `mprotect` stub, no file/shared mappings, PROT_EXEC, ASLR, malloc integration or dynamic brk growth (ADRs 0137/0138/0139). |
+| mmap/munmap/mprotect/brk | P | Real anonymous-private `mmap`/`munmap` via SYSCALL_ANON_MAP/ANON_UNMAP: fixed 384 MiB window, 256-page bitmap, first-fit reuse, CoW-aware unmap/free, fork/exec handling. `brk`/`sbrk` are libc-owned over a fixed 256 KiB mmap arena. `mprotect` enforces read/write (CoW-aware); limits: no PROT_EXEC/PROT_NONE, file/shared mappings, ASLR, malloc integration or dynamic brk growth (ADRs 0137/0138/0139). |
 | permissions/ownership/umask | N | Mode bits stored by FS but not enforced; POSIX process credentials absent. |
 | rename/link/symlink | N | FS has no such operations. |
 | /dev front-end | P | POSIX VFS special devices: `/dev/null` (EOF read, discarded write), `/dev/zero` (zero read, discarded write) and `/dev/console` (char device backed by native console out/in capabilities passed at spawn; output and one-byte input smoke-tested). Limits: only these three names; `/dev` listing via synthetic names and dir/char stat, no random/full/permissions, no device-manager bridge, no termios/line discipline/controlling tty; blocking console read is single-threaded (ADRs 0113/0132). |
@@ -80,7 +80,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **234.96 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **385.78 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

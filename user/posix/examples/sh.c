@@ -1039,7 +1039,13 @@ static int run_builtin(const char *name, const char *arguments,
         int status = 0;
         if (child < 0 || waitpid(child, &status, 0) != child ||
             !WIFEXITED(status) || WEXITSTATUS(status) != 0 ||
+            mprotect(second, 4096, PROT_READ | PROT_WRITE) != 0 ||
             munmap(first, 8192) != 0) {
+            command_error("mmaptest");
+            return 1;
+        }
+        second[0] = 0x33;
+        if (second[0] != 0x33) {
             command_error("mmaptest");
             return 1;
         }

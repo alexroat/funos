@@ -59,6 +59,8 @@ pub const SYSCALL_THREAD_TLS_GET: u32 = 0x39;
 pub const SYSCALL_ANON_MAP: u32 = 0x3a;
 /// Unmap a page-aligned range of anonymous pages from the current process.
 pub const SYSCALL_ANON_UNMAP: u32 = 0x3b;
+/// Change read/write protection of mapped anonymous pages.
+pub const SYSCALL_ANON_PROTECT: u32 = 0x3c;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;

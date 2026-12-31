@@ -33,6 +33,7 @@ pub const SYSCALL_THREAD_TLS_SET: u64 = 0x38;
 pub const SYSCALL_THREAD_TLS_GET: u64 = 0x39;
 pub const SYSCALL_ANON_MAP: u64 = 0x3a;
 pub const SYSCALL_ANON_UNMAP: u64 = 0x3b;
+pub const SYSCALL_ANON_PROTECT: u64 = 0x3c;
 pub const SYSCALL_WAIT: u64 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u64 = 0x17;
 pub const SYSCALL_EXEC: u64 = 0x18;
@@ -936,6 +937,18 @@ pub fn anon_map(pages: u64) -> SysResult<u64> {
 
 pub fn anon_unmap(address: u64, pages: u64) -> SysResult<()> {
     let value = unsafe { syscall3(SYSCALL_ANON_UNMAP, address, pages, 0) };
+    decode(value).map(|_| ())
+}
+
+pub fn anon_protect(address: u64, pages: u64, writable: bool) -> SysResult<()> {
+    let value = unsafe {
+        syscall3(
+            SYSCALL_ANON_PROTECT,
+            address,
+            pages,
+            if writable { 1 } else { 0 },
+        )
+    };
     decode(value).map(|_| ())
 }
 

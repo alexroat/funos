@@ -709,3 +709,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0138: munmap and anonymous bitmap reuse.
 - ADR-0139: libc brk/sbrk over a reserved anonymous arena.
 - ADR-0140: malloc large-allocation mmap fallback.
+- ADR-0141: real read/write mprotect for anonymous pages.

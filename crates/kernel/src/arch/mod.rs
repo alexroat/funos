@@ -111,6 +111,8 @@ pub(crate) use arm64::mmu::map_user_buffer_pages_current;
 pub(crate) use arm64::mmu::map_user_device_pages_current;
 #[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::map_user_shared_pages_current;
+#[cfg(all(feature = "task-smoke", target_arch = "aarch64"))]
+pub(crate) use arm64::mmu::protect_user_anon_pages_current;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "aarch64"))]
 pub(crate) use arm64::mmu::tlb_current_root;
 #[cfg(all(feature = "sched-smoke", target_arch = "aarch64"))]
@@ -272,6 +274,8 @@ pub(crate) use x86_64::mmu::map_user_buffer_pages_current;
 pub(crate) use x86_64::mmu::map_user_device_pages_current;
 #[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::map_user_shared_pages_current;
+#[cfg(all(feature = "task-smoke", target_arch = "x86_64"))]
+pub(crate) use x86_64::mmu::protect_user_anon_pages_current;
 #[cfg(all(feature = "smp-sched-smoke", target_arch = "x86_64"))]
 pub(crate) use x86_64::mmu::tlb_current_root;
 #[cfg(all(feature = "sched-smoke", target_arch = "x86_64"))]
@@ -374,6 +378,14 @@ pub(crate) fn map_user_anon_pages_current(_frames: &[u64], _base: u64, _writable
     not(any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 pub(crate) fn unmap_user_anon_pages_current(_base: u64, _pages: usize) -> bool {
+    false
+}
+
+#[cfg(all(
+    feature = "task-smoke",
+    not(any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
+pub(crate) fn protect_user_anon_pages_current(_base: u64, _pages: usize, _writable: bool) -> bool {
     false
 }
 

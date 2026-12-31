@@ -1777,6 +1777,47 @@ pub fn unmap_anonymous_pages(process: usize, address: u64, pages: usize) -> SysR
     Ok(())
 }
 
+pub fn protect_anonymous_pages(
+    process: usize,
+    address: u64,
+    pages: usize,
+    writable: bool,
+) -> SysResult<()> {
+    if pages == 0 || pages > MAX_ANON_PAGES {
+        return Err(Error::InvalidArgument);
+    }
+    if address < capax_abi::USER_ANON_BASE_64 || address % capax_abi::USER_PAGE_SIZE != 0 {
+        return Err(Error::InvalidArgument);
+    }
+    let start = ((address - capax_abi::USER_ANON_BASE_64) / capax_abi::USER_PAGE_SIZE) as usize;
+    if start + pages > MAX_ANON_PAGES {
+        return Err(Error::InvalidArgument);
+    }
+    let mut processes = PROCESSES.lock();
+    let table = match processes.as_mut() {
+        Some(table) => table,
+        None => return Err(Error::Internal),
+    };
+    let meta = match table.slots.get_mut(process) {
+        Some(meta) => meta,
+        None => return Err(Error::NotFound),
+    };
+    if !meta.active {
+        return Err(Error::NotFound);
+    }
+    let mut page = start;
+    while page < start + pages {
+        if !anon_used(&meta.anon_used, page) {
+            return Err(Error::InvalidArgument);
+        }
+        page += 1;
+    }
+    if !crate::arch::protect_user_anon_pages_current(address, pages, writable) {
+        return Err(Error::Internal);
+    }
+    Ok(())
+}
+
 pub fn inherit_anonymous_pages(parent: usize, child: usize) {
     let mut processes = PROCESSES.lock();
     if let Some(table) = processes.as_mut() {
