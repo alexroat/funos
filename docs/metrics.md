@@ -1739,3 +1739,13 @@ Observed markers (QEMU/TCG, one vCPU):
   unchanged (full 589,632, H618 470,048, native 312,760, sh.elf 62,152).
 - Remaining: no shebang/direct exec, positional parameters, control flow,
   comments, functions.
+
+## I52: base utilities and shell comments (2026-12-31)
+
+- `#` comments at unquoted word starts; utilities cp/tail/seq/sleep/basename/
+  dirname; shell smoke timeout 90 s.
+- CI (TCG): **195.11 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  593,728, H618 base 474,144 (~49 KiB margin), native 312,760; sh.elf 62,152,
+  u.elf 25,160.
+- Remaining: no cp recursion/multiple files, no tail -f/streaming memory bound,
+  no seq step/negative forms, no fractional sleep.

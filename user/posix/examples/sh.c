@@ -1912,20 +1912,27 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
     size_t input_position = 0;
     size_t output_length = 0;
     int quote = 0;
+    int at_word_start = 1;
     while (input[input_position] != 0) {
         char character = input[input_position];
         if (quote == 0) {
+            if (character == '#' && at_word_start) {
+                break;
+            }
             if (character == '\'') {
                 quote = 1;
+                at_word_start = 0;
                 input_position++;
                 continue;
             }
             if (character == '"') {
                 quote = 2;
+                at_word_start = 0;
                 input_position++;
                 continue;
             }
             if (character == '\\') {
+                at_word_start = 0;
                 input_position++;
                 if (input[input_position] == 0) {
                     return 0;
@@ -1938,6 +1945,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
                 continue;
             }
             if (character == '$') {
+                at_word_start = 0;
                 if (!shell_expand_variable(input, &input_position, output,
                                            &output_length, capacity, 0)) {
                     return 0;
@@ -1945,12 +1953,19 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
                 continue;
             }
             if (character == SHELL_ESCAPE || character == SHELL_EMPTY) {
+                at_word_start = 0;
                 if (!shell_append_protected(output, &output_length, capacity,
                                             (unsigned char)character, 1)) {
                     return 0;
                 }
                 input_position++;
                 continue;
+            }
+            if (character == ' ' || character == '\t' || character == '|' ||
+                character == '>' || character == '<') {
+                at_word_start = 1;
+            } else {
+                at_word_start = 0;
             }
             if (!shell_append_byte(output, &output_length, capacity,
                                    (unsigned char)character)) {
@@ -1962,6 +1977,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
         if (quote == 1) {
             if (character == '\'') {
                 quote = 0;
+                at_word_start = 0;
                 if (!shell_append_byte(output, &output_length, capacity, SHELL_EMPTY)) {
                     return 0;
                 }
@@ -1977,6 +1993,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
         }
         if (character == '"') {
             quote = 0;
+            at_word_start = 0;
             if (!shell_append_byte(output, &output_length, capacity, SHELL_EMPTY)) {
                 return 0;
             }
@@ -2024,7 +2041,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm mv printenv echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname printenv echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
 
 static int execute_line(char *line) {
     if (shell_find_unescaped(line, '|') != 0) {
