@@ -1808,3 +1808,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **227.34 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
   606,032, H618 482,352 (~41 KiB margin), native 312,760; u.elf 29,256,
   sh.elf 66,264.
+
+## I60: single-line if/while (2026-12-31)
+
+- if/else/fi and while/do/done over command-list segments; then/else/do may
+  carry a command; no nesting or multi-line blocks.
+- Shell smoke covers if true/false/else/test, while false and a file-driven loop.
+- CI (TCG): **224.16 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  610,128, H618 486,448 (~37 KiB margin), native 312,760; sh.elf 70,360.
