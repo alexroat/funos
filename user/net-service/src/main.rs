@@ -1324,10 +1324,12 @@ pub extern "C" fn _start() -> ! {
     }
     let mut clients = [EMPTY_NET_SOCKET; MAX_NET_SOCKETS];
     loop {
+        let mut worked = false;
         let now = Instant::from_millis(rt::monotonic_millis() as i64);
         iface.poll(now, &mut device, &mut sockets);
         match rt::endpoint_recv(request) {
             Ok(message) => {
+                worked = true;
                 handle_net_request(
                     &message,
                     reply,
@@ -1340,7 +1342,9 @@ pub extern "C" fn _start() -> ! {
             Err(rt::ERROR_WOULD_BLOCK) => {}
             Err(_) => fail(),
         }
-        core::hint::spin_loop();
+        if !worked {
+            let _ = rt::sleep_millis(1);
+        }
     }
 }
 

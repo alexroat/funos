@@ -84,3 +84,10 @@ enablement, not IPC removal in getpid/clock.
   304,568 bytes; init-smoke kernel 233,968 bytes.
 - HVF manual checks: full initrd boot, `perfquick`, and the full `perftest`
   baseline (104.93 s) complete.
+
+## Superseding measurement
+
+ADR-0144 removed idle polling in net/console services. The same HVF baseline
+then completed in 20.79 s with open/read/close/waitpid at 5.6–25.5 µs, fork
+0.56 ms, socket 13.9 ms and write 168.8 ms. The numbers in this ADR remain as
+the historical first baseline.

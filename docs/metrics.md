@@ -1645,3 +1645,12 @@ Observed markers (QEMU/TCG, one vCPU):
   556,336 bytes, H618 444,944, native 304,568, init-smoke kernel 233,968.
 - Limits: caches off (SCTLR C/I=0), service wakeups tick-dominated, no automated
   HVF gate, no KVM/physical H618. Not an efficiency sign-off.
+
+## I43: idle service sleep and latency drop (2026-12-31)
+
+- Removed net/console busy-poll; both sleep one tick when idle.
+- HVF baseline (24 MHz counter): open/read/close/waitpid p50 5.6–25.5 µs,
+  fork p50 559.6 µs, socket p50 13.9 ms, write p50 168.8 ms; full run 20.79 s.
+- CI (TCG): **209.21 s, 159 smoke OK, 0 warnings, 107 host tests**.
+- Remaining: tick-based net/console wake, POSIX wait polling, disk write path,
+  caches off, no automatic HVF gate.
