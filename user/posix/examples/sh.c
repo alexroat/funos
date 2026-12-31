@@ -565,7 +565,7 @@ static int build_utility_stream(char *segment, char *stream, size_t *length) {
 }
 
 #define MAX_PIPELINE_STAGES 4
-#define MAX_COMMAND_SEGMENTS 16
+#define MAX_COMMAND_SEGMENTS 32
 
 static pid_t spawn_pipeline_child(char *stream, size_t length, int stage,
                                   int stages, int fds[MAX_PIPELINE_STAGES - 1][2]) {
@@ -2256,18 +2256,167 @@ static int shell_segment_keyword(const char *segment, const char *keyword,
     return 1;
 }
 
+static int shell_control_kind(const char *segment) {
+    const char *rest = 0;
+    if (shell_segment_keyword(segment, "if", &rest)) {
+        return 1;
+    }
+    if (shell_segment_keyword(segment, "while", &rest)) {
+        return 2;
+    }
+    if (shell_segment_keyword(segment, "fi", &rest) && rest[0] == 0) {
+        return 3;
+    }
+    if (shell_segment_keyword(segment, "done", &rest) && rest[0] == 0) {
+        return 4;
+    }
+    return 0;
+}
+
+static int shell_scan_if(char **segments, int count, int index,
+                         int *then_index, int *else_index, int *fi_index) {
+    *else_index = -1;
+    *fi_index = -1;
+    if (index + 1 >= count) {
+        return 0;
+    }
+    const char *rest = 0;
+    if (!shell_segment_keyword(segments[index + 1], "then", &rest)) {
+        return 0;
+    }
+    *then_index = index + 1;
+    char stack[MAX_COMMAND_SEGMENTS];
+    int depth = 0;
+    for (int cursor = index + 2; cursor < count; cursor++) {
+        int kind = shell_control_kind(segments[cursor]);
+        if (kind == 1 || kind == 2) {
+            if (depth >= MAX_COMMAND_SEGMENTS) {
+                return 0;
+            }
+            stack[depth++] = kind == 1 ? 'i' : 'w';
+            continue;
+        }
+        if (kind == 3) {
+            if (depth == 0) {
+                *fi_index = cursor;
+                return 1;
+            }
+            if (stack[depth - 1] != 'i') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (kind == 4) {
+            if (depth == 0 || stack[depth - 1] != 'w') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (depth == 0 && shell_segment_keyword(segments[cursor], "else", &rest)) {
+            if (*else_index >= 0) {
+                return 0;
+            }
+            *else_index = cursor;
+        }
+    }
+    return 0;
+}
+
+static int shell_scan_while(char **segments, int count, int index,
+                            int *do_index, int *done_index) {
+    *done_index = -1;
+    if (index + 1 >= count) {
+        return 0;
+    }
+    const char *rest = 0;
+    if (!shell_segment_keyword(segments[index + 1], "do", &rest)) {
+        return 0;
+    }
+    *do_index = index + 1;
+    char stack[MAX_COMMAND_SEGMENTS];
+    int depth = 0;
+    for (int cursor = index + 2; cursor < count; cursor++) {
+        int kind = shell_control_kind(segments[cursor]);
+        if (kind == 1 || kind == 2) {
+            if (depth >= MAX_COMMAND_SEGMENTS) {
+                return 0;
+            }
+            stack[depth++] = kind == 1 ? 'i' : 'w';
+            continue;
+        }
+        if (kind == 3) {
+            if (depth == 0 || stack[depth - 1] != 'i') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (kind == 4) {
+            if (depth == 0) {
+                *done_index = cursor;
+                return 1;
+            }
+            if (stack[depth - 1] != 'w') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+    }
+    return 0;
+}
+
+static int shell_execute_if(char **segments, unsigned char *operators, int count,
+                            int index, int *next);
+static int shell_execute_while(char **segments, unsigned char *operators, int count,
+                               int index, int *next);
+
 static int shell_execute_range(char **segments, unsigned char *operators,
                                int start, int end, int *status) {
     int current = *status;
     unsigned char previous = 0;
-    for (int index = start; index < end; index++) {
+    int index = start;
+    while (index < end) {
         int should_run = index == start || previous == ';' ||
                          (previous == '&' && current == 0) ||
                          (previous == '|' && current != 0);
-        if (should_run && segments[index][0] != 0) {
+        const char *rest = 0;
+        int is_if = shell_segment_keyword(segments[index], "if", &rest);
+        int is_while = !is_if && shell_segment_keyword(segments[index], "while", &rest);
+        int next = index + 1;
+        if (is_if || is_while) {
+            if (should_run) {
+                current = is_if
+                              ? shell_execute_if(segments, operators, end, index, &next)
+                              : shell_execute_while(segments, operators, end, index, &next);
+            } else {
+                int then_index = 0;
+                int else_index = 0;
+                int fi_index = 0;
+                int do_index = 0;
+                int done_index = 0;
+                int ok = is_if
+                             ? shell_scan_if(segments, end, index, &then_index,
+                                             &else_index, &fi_index)
+                             : shell_scan_while(segments, end, index, &do_index,
+                                                &done_index);
+                if (!ok) {
+                    command_error(is_if ? "if" : "while");
+                    next = end;
+                } else {
+                    next = (is_if ? fi_index : done_index) + 1;
+                }
+            }
+        } else if (should_run && segments[index][0] != 0) {
             current = execute_line(segments[index]);
         }
-        previous = operators[index];
+        if (next <= index) {
+            next = index + 1;
+        }
+        previous = operators[next - 1];
+        index = next;
         if (shell_exit_requested) {
             break;
         }
@@ -2284,52 +2433,28 @@ static int shell_execute_if(char **segments, unsigned char *operators, int count
         *next = count;
         return 1;
     }
+    int then_index = 0;
+    int else_index = 0;
+    int fi_index = 0;
+    if (!shell_scan_if(segments, count, index, &then_index, &else_index, &fi_index)) {
+        command_error("if");
+        *next = count;
+        return 1;
+    }
     int condition_status = execute_line((char *)condition);
-    int cursor = index + 1;
-    const char *rest = 0;
     const char *then_rest = 0;
-    if (cursor >= count ||
-        !shell_segment_keyword(segments[cursor], "then", &then_rest)) {
-        command_error("if");
-        *next = count;
-        return 1;
-    }
-    cursor++;
-    int then_start = cursor;
-    int else_index = -1;
-    int fi_index = -1;
+    shell_segment_keyword(segments[then_index], "then", &then_rest);
     const char *else_rest = 0;
-    for (; cursor < count; cursor++) {
-        if (shell_segment_keyword(segments[cursor], "else", &rest)) {
-            if (else_index >= 0) {
-                command_error("if");
-                *next = count;
-                return 1;
-            }
-            else_index = cursor;
-            else_rest = rest;
-        } else if (shell_segment_keyword(segments[cursor], "fi", &rest)) {
-            if (rest[0] != 0) {
-                command_error("if");
-                *next = count;
-                return 1;
-            }
-            fi_index = cursor;
-            break;
-        }
-    }
-    if (fi_index < 0) {
-        command_error("if");
-        *next = count;
-        return 1;
+    if (else_index >= 0) {
+        shell_segment_keyword(segments[else_index], "else", &else_rest);
     }
     int status = 0;
     if (condition_status == 0) {
         if (then_rest[0] != 0) {
             status = execute_line((char *)then_rest);
         }
-        int end = else_index >= 0 ? else_index : fi_index;
-        shell_execute_range(segments, operators, then_start, end, &status);
+        int body_end = else_index >= 0 ? else_index : fi_index;
+        shell_execute_range(segments, operators, then_index + 1, body_end, &status);
     } else if (else_index >= 0) {
         if (else_rest[0] != 0) {
             status = execute_line((char *)else_rest);
@@ -2349,34 +2474,15 @@ static int shell_execute_while(char **segments, unsigned char *operators, int co
         *next = count;
         return 1;
     }
-    int cursor = index + 1;
-    const char *rest = 0;
+    int do_index = 0;
+    int done_index = 0;
+    if (!shell_scan_while(segments, count, index, &do_index, &done_index)) {
+        command_error("while");
+        *next = count;
+        return 1;
+    }
     const char *do_rest = 0;
-    if (cursor >= count ||
-        !shell_segment_keyword(segments[cursor], "do", &do_rest)) {
-        command_error("while");
-        *next = count;
-        return 1;
-    }
-    cursor++;
-    int body_start = cursor;
-    int done_index = -1;
-    for (; cursor < count; cursor++) {
-        if (shell_segment_keyword(segments[cursor], "done", &rest)) {
-            if (rest[0] != 0) {
-                command_error("while");
-                *next = count;
-                return 1;
-            }
-            done_index = cursor;
-            break;
-        }
-    }
-    if (done_index < 0) {
-        command_error("while");
-        *next = count;
-        return 1;
-    }
+    shell_segment_keyword(segments[do_index], "do", &do_rest);
     int status = 0;
     for (;;) {
         if (execute_line((char *)condition) != 0) {
@@ -2386,7 +2492,7 @@ static int shell_execute_while(char **segments, unsigned char *operators, int co
         if (do_rest[0] != 0) {
             iteration_status = execute_line((char *)do_rest);
         }
-        shell_execute_range(segments, operators, body_start, done_index,
+        shell_execute_range(segments, operators, do_index + 1, done_index,
                             &iteration_status);
         status = iteration_status;
         if (shell_exit_requested) {
@@ -2400,26 +2506,76 @@ static int shell_execute_while(char **segments, unsigned char *operators, int co
 static int shell_skip_control(char **segments, int count, int index,
                               unsigned char *operators, int *next) {
     const char *rest = 0;
-    int wanted = 0;
+    int then_index = 0;
+    int else_index = 0;
+    int fi_index = 0;
+    int do_index = 0;
+    int done_index = 0;
     if (shell_segment_keyword(segments[index], "if", &rest)) {
-        wanted = 1;
-    } else if (shell_segment_keyword(segments[index], "while", &rest)) {
-        wanted = 2;
-    }
-    if (wanted == 0) {
-        *next = index + 1;
+        if (!shell_scan_if(segments, count, index, &then_index, &else_index, &fi_index)) {
+            command_error("if");
+            *next = count;
+            return 1;
+        }
+        *next = fi_index + 1;
+        (void)operators;
         return 0;
     }
-    const char *closing = wanted == 1 ? "fi" : "done";
-    for (int cursor = index + 1; cursor < count; cursor++) {
-        if (shell_segment_keyword(segments[cursor], closing, &rest) && rest[0] == 0) {
-            *next = cursor + 1;
-            (void)operators;
-            return 0;
+    if (shell_segment_keyword(segments[index], "while", &rest)) {
+        if (!shell_scan_while(segments, count, index, &do_index, &done_index)) {
+            command_error("while");
+            *next = count;
+            return 1;
+        }
+        *next = done_index + 1;
+        (void)operators;
+        return 0;
+    }
+    *next = index + 1;
+    return 0;
+}
+
+static int shell_normalize_segments(char **segments, unsigned char *operators,
+                                     int *count) {
+    char *normalized[MAX_COMMAND_SEGMENTS];
+    unsigned char normalized_operators[MAX_COMMAND_SEGMENTS];
+    int output = 0;
+    for (int index = 0; index < *count; index++) {
+        const char *rest = 0;
+        int keyword = (shell_segment_keyword(segments[index], "then", &rest) ||
+                       shell_segment_keyword(segments[index], "else", &rest) ||
+                       shell_segment_keyword(segments[index], "do", &rest)) &&
+                      rest[0] != 0;
+        if (keyword) {
+            if (output + 1 >= MAX_COMMAND_SEGMENTS) {
+                command_error("commands");
+                return 0;
+            }
+            size_t keyword_length = (size_t)(rest - segments[index]);
+            while (keyword_length > 0 &&
+                   (segments[index][keyword_length - 1] == ' ' ||
+                    segments[index][keyword_length - 1] == '\t')) {
+                keyword_length--;
+            }
+            segments[index][keyword_length] = 0;
+            normalized[output] = segments[index];
+            normalized_operators[output++] = ';';
+            normalized[output] = (char *)rest;
+            normalized_operators[output++] = operators[index];
+        } else {
+            if (output >= MAX_COMMAND_SEGMENTS) {
+                command_error("commands");
+                return 0;
+            }
+            normalized[output] = segments[index];
+            normalized_operators[output++] = operators[index];
         }
     }
-    command_error(wanted == 1 ? "if" : "while");
-    *next = count;
+    for (int index = 0; index < output; index++) {
+        segments[index] = normalized[index];
+        operators[index] = normalized_operators[index];
+    }
+    *count = output;
     return 1;
 }
 
@@ -2477,38 +2633,12 @@ static int execute_expanded_list(char *line) {
         segments[index] = shell_skip_separators(segments[index]);
         shell_trim_trailing_separators(segments[index]);
     }
-    int status = shell_last_status;
-    unsigned char previous = 0;
-    int index = 0;
-    while (index < count) {
-        int should_run = index == 0 || previous == ';' ||
-                         (previous == '&' && status == 0) ||
-                         (previous == '|' && status != 0);
-        const char *rest = 0;
-        int control_if = shell_segment_keyword(segments[index], "if", &rest);
-        int control_while = !control_if &&
-                            shell_segment_keyword(segments[index], "while", &rest);
-        int next = index + 1;
-        if (control_if || control_while) {
-            if (should_run) {
-                status = control_if
-                             ? shell_execute_if(segments, operators, count, index, &next)
-                             : shell_execute_while(segments, operators, count, index, &next);
-            } else {
-                shell_skip_control(segments, count, index, operators, &next);
-            }
-        } else if (should_run && segments[index][0] != 0) {
-            status = execute_line(segments[index]);
-        }
-        if (next <= index) {
-            next = index + 1;
-        }
-        previous = operators[next - 1];
-        index = next;
-        if (shell_exit_requested) {
-            break;
-        }
+    if (!shell_normalize_segments(segments, operators, &count)) {
+        shell_last_status = 1;
+        return 1;
     }
+    int status = shell_last_status;
+    shell_execute_range(segments, operators, 0, count, &status);
     shell_last_status = status & 0xff;
     return shell_last_status;
 }

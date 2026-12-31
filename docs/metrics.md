@@ -1824,3 +1824,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - Multi-line if/while scripts with a comment line plus interactive multi-line if.
 - CI (TCG): **248.74 s, 159 smoke OK, 0 warnings, 107 host tests**; image sizes
   unchanged (full 610,128, H618 486,448, native 312,760, sh.elf 70,360).
+
+## I62: nested shell control blocks (2026-12-31)
+
+- Segment normalization for then/else/do trailing commands, 32-segment cap,
+  recursive range executor with type-stack block scanning.
+- Nested if/else and if-in-while tests added.
+- CI (TCG): **249.17 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  614,224, H618 490,544 (~33 KiB margin), native 312,760; sh.elf 74,456.
