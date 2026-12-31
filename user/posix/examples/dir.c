@@ -144,6 +144,47 @@ int main(void) {
         write(2, rmdir_error, sizeof(rmdir_error) - 1);
         return 24;
     }
+    if (mkdir("replace-src-dir", 0755) != 0 ||
+        mkdir("replace-src-dir/child", 0755) != 0 ||
+        mkdir("replace-dst-empty-dir", 0755) != 0) {
+        write(2, mkdir_error, sizeof(mkdir_error) - 1);
+        return 25;
+    }
+    if (rename("replace-src-dir", "replace-dst-empty-dir") != 0) {
+        const char replace_error[] = "capax-dir: directory replacement failed\n";
+        write(2, replace_error, sizeof(replace_error) - 1);
+        return 26;
+    }
+    struct stat replaced_info;
+    if (stat("replace-src-dir", &replaced_info) == 0 ||
+        stat("replace-dst-empty-dir/child", &replaced_info) != 0 ||
+        (replaced_info.st_mode & S_IFMT) != S_IFDIR) {
+        const char replace_error[] = "capax-dir: directory replacement content failed\n";
+        write(2, replace_error, sizeof(replace_error) - 1);
+        return 27;
+    }
+    if (rmdir("replace-dst-empty-dir/child") != 0 ||
+        rmdir("replace-dst-empty-dir") != 0) {
+        write(2, rmdir_error, sizeof(rmdir_error) - 1);
+        return 28;
+    }
+    if (mkdir("replace-keep-src-dir", 0755) != 0 ||
+        mkdir("replace-keep-dst-dir", 0755) != 0 ||
+        mkdir("replace-keep-dst-dir/child", 0755) != 0) {
+        write(2, mkdir_error, sizeof(mkdir_error) - 1);
+        return 29;
+    }
+    if (rename("replace-keep-src-dir", "replace-keep-dst-dir") == 0) {
+        const char keep_error[] = "capax-dir: non-empty replacement was accepted\n";
+        write(2, keep_error, sizeof(keep_error) - 1);
+        return 30;
+    }
+    if (rmdir("replace-keep-dst-dir/child") != 0 ||
+        rmdir("replace-keep-dst-dir") != 0 ||
+        rmdir("replace-keep-src-dir") != 0) {
+        write(2, rmdir_error, sizeof(rmdir_error) - 1);
+        return 31;
+    }
     write(1, ok, sizeof(ok) - 1);
     return 0;
 }

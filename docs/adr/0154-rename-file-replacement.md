@@ -48,3 +48,8 @@ host FAT32 image verification.
 - FAT case-only renames may be a no-op; short/long alias handling is protected
   by trying the rename before deleting a destination.
 - Generic errno mapping and the lack of open-file path tracking remain.
+
+## Later change
+
+ADR-0159 extends replacement to an empty destination directory via the
+same non-atomic remove-then-rename model.

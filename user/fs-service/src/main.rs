@@ -1628,9 +1628,9 @@ fn fat_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
     };
     let destination = lookup_entry(new_relative);
     if let Some((destination_is_dir, _)) = destination {
-        if source.0 || destination_is_dir {
-            // Directory replacement and replacing a directory with a file are
-            // not implemented yet.
+        if source.0 != destination_is_dir {
+            // A file cannot replace a directory and a directory cannot replace
+            // a file.
             return false;
         }
     }
@@ -1695,6 +1695,35 @@ fn fat_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
     source_dir.rename(old_name, &destination_dir, new_name).is_ok()
 }
 
+fn ext4_directory_is_empty(relative: &str) -> bool {
+    let fs = match ext4fs() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let inode = match ext4_resolve(relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let entries = match fs.fuse_readdir(inode as u64, 0, 0) {
+        Ok(entries) => entries,
+        Err(_) => return false,
+    };
+    for entry in entries {
+        let length = entry.name_len as usize;
+        if length == 0 {
+            continue;
+        }
+        if length > MAX_NAME {
+            return false;
+        }
+        let name = &entry.name[..length];
+        if name != b"." && name != b".." {
+            return false;
+        }
+    }
+    true
+}
+
 fn ext4_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
     let old_relative = match relative_str(old_absolute) {
         Some(value) => value,
@@ -1735,9 +1764,13 @@ fn ext4_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
             Some(value) => value,
             None => return false,
         };
-        if is_directory || destination_attr.kind == InodeFileType::S_IFDIR {
-            // Directory replacement and replacing a directory with a file are
-            // not implemented yet.
+        let destination_is_directory = destination_attr.kind == InodeFileType::S_IFDIR;
+        if is_directory != destination_is_directory {
+            // A file cannot replace a directory and a directory cannot replace
+            // a file.
+            return false;
+        }
+        if is_directory && !ext4_directory_is_empty(new_relative) {
             return false;
         }
     }
@@ -1749,7 +1782,7 @@ fn ext4_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
         Some(value) => value,
         None => return false,
     };
-    let fs = match ext4fs() {
+    let fs = match ext4fs_mut() {
         Some(fs) => fs,
         None => return false,
     };
@@ -1758,9 +1791,22 @@ fn ext4_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
         _ => return false,
     }
     if destination.is_some() {
-        // Remove the existing target file before installing the new name.
-        // This is intentionally not atomic.
-        if fs.fuse_unlink(new_parent, new_name).is_err() {
+        // Remove the existing target before installing the new name. This is
+        // intentionally not atomic. Directory replacement is allowed only for
+        // an empty target (checked above).
+        if is_directory {
+            if fs.fuse_rmdir(new_parent, new_name).is_err() {
+                return false;
+            }
+            // fuse_rmdir does not maintain the parent link count; the removed
+            // directory's `..` entry pointed at the parent.
+            let mut parent_ref = fs.get_inode_ref(new_parent as u32);
+            let links = parent_ref.inode.links_count();
+            if links > 0 {
+                parent_ref.inode.set_links_count(links - 1);
+            }
+            fs.write_back_inode(&mut parent_ref);
+        } else if fs.fuse_unlink(new_parent, new_name).is_err() {
             return false;
         }
     }

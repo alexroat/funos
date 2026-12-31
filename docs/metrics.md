@@ -1789,3 +1789,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - devtest + ls /dev coverage.
 - CI (TCG): **201.13 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
   unchanged (full 601,936, H618 478,256, native 312,760, fs.elf 128,704).
+
+## I58: directory replacement in rename/mv (2026-12-31)
+
+- Empty-directory destination replacement on FAT32/ext4; type mismatch and
+  non-empty target rejected; ext4 parent link decrement after fuse_rmdir.
+- dir.c tests both success and rejection.
+- CI (TCG): **238.63 s** under host load, 159 smoke OK, 0 warnings, 107 host
+  tests; image sizes unchanged (full 601,936, H618 478,256, native 312,760).
