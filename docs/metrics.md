@@ -1890,3 +1890,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **316.41 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~101 s; full initrd 626,608, H618 502,928 (~21 KiB margin), native 312,760;
   sh.elf 86,840.
+
+## I70: shell elif and control-flow status (2026-12-31)
+
+- Multi-branch if/elif/else/fi scanner (8 branches) with nested control depth.
+- `shell_last_status` updated from if/while/for/until results; no-match if 0,
+  false body 1; tests for chains, else, nested, multi-line script.
+- CI (TCG): **314.89 s, 159 smoke OK, 0 warnings, 107 host tests**; image sizes
+  unchanged (full 626,608, H618 502,928, native 312,760, sh.elf 86,840).

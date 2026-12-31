@@ -740,3 +740,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0169: shell functions and `return`.
 - ADR-0170: COW-aware syscall writes and fork registration barrier.
 - ADR-0171: shell function-call redirection, `eval`, and restorable stdio.
+- ADR-0172: shell `elif` branches and control-flow status.
