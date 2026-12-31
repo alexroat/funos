@@ -63,3 +63,7 @@ timing checks) passes; `capax-shell: ok` paths are unchanged.
 ## Later change
 
 ADR-0165 adds `for`/`in` loops on top of per-command expansion.
+
+## Later change
+
+ADR-0168 adds positional parameters (`$0`..`$9`, `$#`), `shift`, and argument propagation into `sh FILE`/`sh -c`.

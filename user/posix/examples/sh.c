@@ -27,6 +27,11 @@ static int shell_redirect_append;
 static int shell_loop_depth;
 static int shell_break_requested;
 static int shell_continue_requested;
+#define MAX_POSITIONAL 16
+#define MAX_POSITIONAL_LENGTH 96
+static char shell_program_name[MAX_POSITIONAL_LENGTH] = "capax-sh";
+static char shell_positional[MAX_POSITIONAL][MAX_POSITIONAL_LENGTH];
+static int shell_positional_count;
 
 static void upcall_handler(unsigned bits) {
     upcall_bits = bits;
@@ -348,6 +353,49 @@ static int shell_expand_variable(const char *input, size_t *position, char *outp
     }
     if (input[next] == '{' && input[next + 1] == '?' && input[next + 2] == '}') {
         if (!shell_append_decimal(shell_last_status, output, length, capacity, protect_all)) {
+            return 0;
+        }
+        *position = next + 3;
+        return 1;
+    }
+    if (input[next] == '#') {
+        if (!shell_append_decimal(shell_positional_count, output, length, capacity, protect_all)) {
+            return 0;
+        }
+        *position = next + 1;
+        return 1;
+    }
+    if (input[next] >= '0' && input[next] <= '9') {
+        int index = input[next] - '0';
+        const char *value = 0;
+        if (index == 0) {
+            value = shell_program_name;
+        } else if (index <= shell_positional_count) {
+            value = shell_positional[index - 1];
+        }
+        if (value != 0 && !shell_append_value(value, output, length, capacity, protect_all)) {
+            return 0;
+        }
+        *position = next + 1;
+        return 1;
+    }
+    if (input[next] == '{' && input[next + 1] == '#' && input[next + 2] == '}') {
+        if (!shell_append_decimal(shell_positional_count, output, length, capacity, protect_all)) {
+            return 0;
+        }
+        *position = next + 3;
+        return 1;
+    }
+    if (input[next] == '{' && input[next + 1] >= '0' && input[next + 1] <= '9' &&
+        input[next + 2] == '}') {
+        int index = input[next + 1] - '0';
+        const char *value = 0;
+        if (index == 0) {
+            value = shell_program_name;
+        } else if (index <= shell_positional_count) {
+            value = shell_positional[index - 1];
+        }
+        if (value != 0 && !shell_append_value(value, output, length, capacity, protect_all)) {
             return 0;
         }
         *position = next + 3;
@@ -2061,6 +2109,19 @@ static int run_builtin(const char *name, char *arguments,
         print_text("capax-putenv: ok\n");
         return 0;
     }
+    if (strcmp(name, "shift") == 0) {
+        if (shell_positional_count <= 0) {
+            command_error("shift");
+            return 1;
+        }
+        for (int index = 0; index + 1 < shell_positional_count; index++) {
+            for (size_t byte = 0; byte < MAX_POSITIONAL_LENGTH; byte++) {
+                shell_positional[index][byte] = shell_positional[index + 1][byte];
+            }
+        }
+        shell_positional_count--;
+        return 0;
+    }
     if (strcmp(name, "break") == 0) {
         if (shell_loop_depth <= 0) {
             command_error("break");
@@ -2221,7 +2282,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest break continue exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest shift break continue exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;
@@ -3266,8 +3327,45 @@ int main(int argc, char **argv) {
                 command_error("sh");
                 return 2;
             }
+            if (argc > 3) {
+                size_t length = strlen(argv[3]);
+                if (length >= MAX_POSITIONAL_LENGTH) {
+                    length = MAX_POSITIONAL_LENGTH - 1;
+                }
+                memcpy(shell_program_name, argv[3], length);
+                shell_program_name[length] = 0;
+                shell_positional_count = 0;
+                for (int index = 4; index < argc && shell_positional_count < MAX_POSITIONAL;
+                     index++) {
+                    size_t item = strlen(argv[index]);
+                    if (item >= MAX_POSITIONAL_LENGTH) {
+                        item = MAX_POSITIONAL_LENGTH - 1;
+                    }
+                    memcpy(shell_positional[shell_positional_count], argv[index], item);
+                    shell_positional[shell_positional_count][item] = 0;
+                    shell_positional_count++;
+                }
+            }
             execute_text(argv[2]);
             return shell_exit_requested ? 0 : shell_last_status;
+        }
+        {
+            size_t length = strlen(argv[1]);
+            if (length >= MAX_POSITIONAL_LENGTH) {
+                length = MAX_POSITIONAL_LENGTH - 1;
+            }
+            memcpy(shell_program_name, argv[1], length);
+            shell_program_name[length] = 0;
+            shell_positional_count = 0;
+            for (int index = 2; index < argc && shell_positional_count < MAX_POSITIONAL; index++) {
+                size_t item = strlen(argv[index]);
+                if (item >= MAX_POSITIONAL_LENGTH) {
+                    item = MAX_POSITIONAL_LENGTH - 1;
+                }
+                memcpy(shell_positional[shell_positional_count], argv[index], item);
+                shell_positional[shell_positional_count][item] = 0;
+                shell_positional_count++;
+            }
         }
         return shell_run_file(argv[1], "sh");
     }

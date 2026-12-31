@@ -736,3 +736,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0165: shell `for` loops.
 - ADR-0166: shell `break`, `continue` and `until`.
 - ADR-0167: base utility expansion (`sort`, `wc` flags, `mkdir -p`, `rm -r`, `uname`).
+- ADR-0168: shell positional parameters and `shift`.

@@ -1864,3 +1864,10 @@ Observed markers (QEMU/TCG, one vCPU):
 - rm -r closes DIR handles before recursion (libc MAX_DIRS=2).
 - Shell smoke timeout 300 s; CI (TCG) 279.41 s, 159 smokes, 0 warnings, 107
   host tests; image sizes unchanged.
+
+## I67: shell positional parameters and shift (2026-12-31)
+
+- $0..$9/$#/shift; sh FILE and sh -c argument propagation; `${0}`..`${9}`/`${#}`.
+- Script and -c tests via files + head/grep/tail.
+- CI (TCG): **278.84 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  618,416, H618 494,736 (~29 KiB margin), native 312,760; sh.elf 78,648.

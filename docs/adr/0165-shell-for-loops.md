@@ -56,3 +56,7 @@ shell tests; full CI is green.
 ## Later change
 
 ADR-0166 adds break/continue (and until) with innermost-loop consumption.
+
+## Later change
+
+ADR-0168 adds positional parameters (`$0`..`$9`, `$#`), `shift`, and argument propagation into `sh FILE`/`sh -c`.

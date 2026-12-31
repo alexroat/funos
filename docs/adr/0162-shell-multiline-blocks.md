@@ -58,3 +58,7 @@ could not be handled as part of a block.
 ## Later change
 
 ADR-0164 removes the block-start expansion limitation: each command is expanded at execution time.
+
+## Later change
+
+ADR-0168 adds positional parameters (`$0`..`$9`, `$#`), `shift`, and argument propagation into `sh FILE`/`sh -c`.
