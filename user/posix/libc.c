@@ -2187,9 +2187,9 @@ pid_t waitpid(pid_t pid, int *status, int options) {
 static unsigned char argument_storage[384];
 static char *argument_pointers[32];
 static int argument_count;
-static char *environment_pointers[33];
-static char environment_arena[1024];
-static size_t environment_arena_used;
+#define MAX_ENVIRONMENT 32
+static char *environment_pointers[MAX_ENVIRONMENT + 1];
+static unsigned char environment_owned[MAX_ENVIRONMENT + 1];
 char **environ = environment_pointers;
 
 static long recv_once(unsigned long handle, struct message *msg, long block) {
@@ -2226,8 +2226,10 @@ static void parse_startup_payload(size_t length) {
     argument_pointers[argument_count] = 0;
     size_t environment_count = 0;
     position = environment_start;
-    while (position < length && environment_count < 32) {
-        environment_pointers[environment_count++] = (char *)&argument_storage[position];
+    while (position < length && environment_count < MAX_ENVIRONMENT) {
+        environment_pointers[environment_count] = (char *)&argument_storage[position];
+        environment_owned[environment_count] = 0;
+        environment_count++;
         while (position < length && argument_storage[position] != 0) {
             position++;
         }
@@ -2236,6 +2238,7 @@ static void parse_startup_payload(size_t length) {
         }
     }
     environment_pointers[environment_count] = 0;
+    environment_owned[environment_count] = 0;
 }
 
 static void read_arguments(unsigned long argv_handle) {
@@ -2301,10 +2304,10 @@ char *getenv(const char *name) {
 static char *environment_allocate(const char *name, size_t name_length,
                                   const char *value, size_t value_length) {
     size_t total = name_length + 1 + value_length + 1;
-    if (environment_arena_used + total > sizeof(environment_arena)) {
+    char *entry = (char *)malloc(total);
+    if (entry == 0) {
         return 0;
     }
-    char *entry = &environment_arena[environment_arena_used];
     size_t index = 0;
     while (index < name_length) {
         entry[index] = name[index];
@@ -2317,7 +2320,6 @@ static char *environment_allocate(const char *name, size_t name_length,
         index++;
     }
     entry[name_length + 1 + value_length] = 0;
-    environment_arena_used += total;
     return entry;
 }
 
@@ -2345,11 +2347,15 @@ int setenv(const char *name, const char *value, int overwrite) {
                 errno = ENOMEM;
                 return -1;
             }
+            if (environment_owned[count]) {
+                free(environ[count]);
+            }
             environ[count] = entry;
+            environment_owned[count] = 1;
             return 0;
         }
     }
-    if (count >= 32) {
+    if (count >= MAX_ENVIRONMENT) {
         errno = ENOMEM;
         return -1;
     }
@@ -2359,7 +2365,9 @@ int setenv(const char *name, const char *value, int overwrite) {
         return -1;
     }
     environ[count] = entry;
+    environment_owned[count] = 1;
     environ[count + 1] = 0;
+    environment_owned[count + 1] = 0;
     return 0;
 }
 
@@ -2378,12 +2386,17 @@ int unsetenv(const char *name) {
     size_t index = 0;
     while (environ != 0 && environ[index] != 0) {
         if (environment_entry_matches(environ[index], name, name_length)) {
+            if (environment_owned[index]) {
+                free(environ[index]);
+            }
             size_t shift = index;
             while (environ[shift + 1] != 0) {
                 environ[shift] = environ[shift + 1];
+                environment_owned[shift] = environment_owned[shift + 1];
                 shift++;
             }
             environ[shift] = 0;
+            environment_owned[shift] = 0;
         } else {
             index++;
         }
@@ -2408,17 +2421,23 @@ int putenv(char *string) {
     if (environ != 0) {
         while (environ[count] != 0) {
             if (environment_entry_matches(environ[count], string, name_length)) {
+                if (environment_owned[count] && environ[count] != string) {
+                    free(environ[count]);
+                }
                 environ[count] = string;
+                environment_owned[count] = 0;
                 return 0;
             }
             count++;
         }
-        if (count >= 32) {
+        if (count >= MAX_ENVIRONMENT) {
             errno = ENOMEM;
             return -1;
         }
         environ[count] = string;
+        environment_owned[count] = 0;
         environ[count + 1] = 0;
+        environment_owned[count + 1] = 0;
     }
     return 0;
 }
@@ -2426,8 +2445,12 @@ int putenv(char *string) {
 int clearenv(void) {
     if (environ != 0) {
         size_t index = 0;
-        while (index < 33 && environ[index] != 0) {
+        while (index < MAX_ENVIRONMENT + 1 && environ[index] != 0) {
+            if (environment_owned[index]) {
+                free(environ[index]);
+            }
             environ[index] = 0;
+            environment_owned[index] = 0;
             index++;
         }
     }

@@ -2563,11 +2563,33 @@ static int run_builtin(const char *name, char *arguments,
         print_text("capax-tcpserver: ok\n");
         return 0;
     }
+    if (strcmp(name, "envstress") == 0) {
+        char value[121];
+        for (int index = 0; index < 120; index++) {
+            value[index] = 'x';
+        }
+        value[120] = 0;
+        for (int index = 0; index < 200; index++) {
+            if (setenv("CAPAX_ENV_STRESS", value, 1) != 0 ||
+                getenv("CAPAX_ENV_STRESS") == 0 ||
+                strcmp(getenv("CAPAX_ENV_STRESS"), value) != 0) {
+                command_error("envstress");
+                return 1;
+            }
+        }
+        if (unsetenv("CAPAX_ENV_STRESS") != 0 || getenv("CAPAX_ENV_STRESS") != 0) {
+            command_error("envstress");
+            return 1;
+        }
+        print_text("capax-env: ok\n");
+        return 0;
+    }
     if (strcmp(name, "putenvtest") == 0) {
         static char entry[] = "CAPAX_PUTENV=ok";
         if (putenv(entry) != 0 || getenv("CAPAX_PUTENV") == 0 ||
-            strcmp(getenv("CAPAX_PUTENV"), "ok") != 0 || clearenv() != 0 ||
-            getenv("CAPAX_PUTENV") != 0) {
+            strcmp(getenv("CAPAX_PUTENV"), "ok") != 0 ||
+            setenv("CAPAX_CLEAR", "x", 1) != 0 || clearenv() != 0 ||
+            getenv("CAPAX_PUTENV") != 0 || getenv("CAPAX_CLEAR") != 0) {
             command_error("putenvtest");
             return 1;
         }
@@ -2780,7 +2802,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest eval set read return shift break continue exit; utilities: echo printf pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [elif CMD; then CMD;]... [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return, call redirection; set -- and $*/$@\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest envstress pthreadtest eval set read return shift break continue exit; utilities: echo printf pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [elif CMD; then CMD;]... [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return, call redirection; set -- and $*/$@\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;

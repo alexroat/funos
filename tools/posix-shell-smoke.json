@@ -332,6 +332,8 @@
   {"expect": "y", "send": "rm /printf.out /printfb.out\r"},
   {"expect": "capax-sh> ", "send": "printenv CAPAX_ENV\r"},
   {"expect": "capax-sh> ", "send": "echo empty-$CAPAX_ENV\r"},
-  {"expect": "empty-", "send": "putenvtest\r"},
+  {"expect": "empty-", "send": "envstress\r"},
+  {"expect": "capax-env: ok", "send": "test -z \"$CAPAX_ENV_STRESS\" && echo env-clean\r"},
+  {"expect": "env-clean", "send": "putenvtest\r"},
   {"expect": "capax-putenv: ok", "send": "exit\r"}
 ]

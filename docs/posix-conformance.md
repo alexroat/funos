@@ -58,7 +58,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | libc I/O | P | console read/write, file open/read/write/close, stat/lstat/fstat, dup/dup2, lseek (32-bit, files), chdir/getcwd, mkdir/unlink/rmdir, string/memory helpers, static-heap malloc/free/calloc/realloc, unbuffered stdio/printf + fgets/fseek/getline, fcntl O_NONBLOCK, per-thread errno (common wrappers); no locale or scanf. |
 | Directories | P | `opendir/readdir/closedir` and stat by path/fd; no seek/tell on directories. |
 | sysroot/headers | P | Minimal own headers (`unistd.h`, `fcntl.h`, `dirent.h`, `string.h`, `sys/stat.h`, `capax.h`); not musl/POSIX-complete. |
-| Standard C library | P | Minimal own libc: static-heap + mmap-fallback malloc/free, stdio/printf plus fgets/fseek/getline, rename, `environ`/getenv/setenv/unsetenv/putenv/clearenv, per-thread errno, string helpers, TLS, sockets; no scanf, locale, dynamic libc or full POSIX. |
+| Standard C library | P | Minimal own libc: static-heap + mmap-fallback malloc/free, stdio/printf plus fgets/fseek/getline, rename, `environ`/getenv/setenv/unsetenv/putenv/clearenv with heap-owned entries (32-entry table; startup/putenv strings unowned), per-thread errno, string helpers, TLS, sockets; no scanf, locale, dynamic libc or full POSIX. |
 | dynamic linking | N | Static ELF only. |
 
 ## Shell, utilities, tests and devices
@@ -81,7 +81,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **330.34 s**, **159 smoke OK**, **0 warnings**, **107 host tests**. POSIX
+  **365.30 s**, **159 smoke OK**, **0 warnings**, **107 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

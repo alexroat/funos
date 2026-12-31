@@ -53,6 +53,7 @@ current shell runtime are recorded in `docs/status.md` and `docs/metrics.md`.
   multiline input; it supports only space/tab splitting and a 16-variable/511-byte
   line limit. Input redirection applies to `read` (and functions/`eval`), not to
   other builtins.
-- Environment updates use the fixed 1 KiB/32-entry arena inherited from the
-  libc environment implementation (ADR-0147); repeated assignments/unset and
-  temporary restore can exhaust it.
+- Environment updates originally used the fixed 1 KiB/32-entry arena inherited
+  from the libc environment implementation (ADR-0147); repeated assignments/unset
+  and temporary restore could exhaust it. ADR-0175 replaces that storage with
+  heap-allocated owned entries.

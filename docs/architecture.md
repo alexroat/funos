@@ -743,3 +743,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0172: shell `elif` branches and control-flow status.
 - ADR-0173: `printf`, `set --`, and `$*`/`$@`.
 - ADR-0174: shell variable assignments and `read`.
+- ADR-0175: heap-backed environment storage with ownership.

@@ -1916,3 +1916,12 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **330.34 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~119 s; full initrd 634,800, H618 511,120 (~13 KiB margin), native 312,760;
   sh.elf 90,936, u.elf 33,352.
+
+## I73: heap-backed environment storage (2026-12-31)
+
+- malloc/free environment entries with per-slot ownership; free on setenv
+  replace, unsetenv and clearenv; startup/putenv entries unowned.
+- envstress (200x120 bytes) and extended putenvtest clearenv coverage.
+- CI (TCG): **365.30 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~124 s; image sizes unchanged (full 634,800, H618 511,120, native 312,760,
+  sh.elf 90,936, u.elf 33,352).
