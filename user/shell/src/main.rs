@@ -8,6 +8,7 @@
 
 #![no_std]
 #![no_main]
+#![cfg_attr(feature = "auto-posix", allow(dead_code))]
 
 use capax_runtime as rt;
 
@@ -592,26 +593,13 @@ fn attach_filesystem() -> (u32, u32, u64, u32) {
     }
 }
 
-#[link_section = ".text._start"]
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
-    let (filesystem_request, filesystem_reply, shared, shared_cap) = attach_filesystem();
-    let net_request = match rt::cap_dup(rt::BOOTSTRAP_CAP4, rt::RIGHTS_SEND) {
-        Ok(duplicate) => {
-            let _ = rt::cap_revoke(duplicate);
-            rt::BOOTSTRAP_CAP4
-        }
-        Err(_) => 0,
-    };
-    let net_reply = match rt::cap_dup(rt::BOOTSTRAP_CAP5, rt::RIGHTS_RECV) {
-        Ok(duplicate) => {
-            let _ = rt::cap_revoke(duplicate);
-            rt::BOOTSTRAP_CAP5
-        }
-        Err(_) => 0,
-    };
-    let (posix_request, posix_reply) =
-        start_posix(filesystem_request, filesystem_reply, shared_cap, net_request, net_reply);
+fn native_shell(
+    filesystem_request: u32,
+    filesystem_reply: u32,
+    shared: u64,
+    posix_request: u32,
+    posix_reply: u32,
+) -> ! {
     send_output(b"capax-shell: ready\n");
     let mut line = [0u8; 127];
     let mut length = 0usize;
@@ -657,5 +645,51 @@ pub extern "C" fn _start() -> ! {
                 _ => {}
             }
         }
+    }
+}
+
+#[link_section = ".text._start"]
+#[no_mangle]
+pub extern "C" fn _start() -> ! {
+    let (filesystem_request, filesystem_reply, shared, shared_cap) = attach_filesystem();
+    let net_request = match rt::cap_dup(rt::BOOTSTRAP_CAP4, rt::RIGHTS_SEND) {
+        Ok(duplicate) => {
+            let _ = rt::cap_revoke(duplicate);
+            rt::BOOTSTRAP_CAP4
+        }
+        Err(_) => 0,
+    };
+    let net_reply = match rt::cap_dup(rt::BOOTSTRAP_CAP5, rt::RIGHTS_RECV) {
+        Ok(duplicate) => {
+            let _ = rt::cap_revoke(duplicate);
+            rt::BOOTSTRAP_CAP5
+        }
+        Err(_) => 0,
+    };
+    let (posix_request, posix_reply) =
+        start_posix(filesystem_request, filesystem_reply, shared_cap, net_request, net_reply);
+    #[cfg(feature = "auto-posix")]
+    {
+        if posix_request != 0 && posix_reply != 0 {
+            run_image(b"sh", posix_request, posix_reply);
+            rt::exit(0);
+        }
+        native_shell(
+            filesystem_request,
+            filesystem_reply,
+            shared,
+            posix_request,
+            posix_reply,
+        )
+    }
+    #[cfg(not(feature = "auto-posix"))]
+    {
+        native_shell(
+            filesystem_request,
+            filesystem_reply,
+            shared,
+            posix_request,
+            posix_reply,
+        )
     }
 }

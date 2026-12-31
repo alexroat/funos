@@ -1,30 +1,30 @@
 [
   {
-    "expect": "capax-terminal: out capax-shell: ready",
+    "expect": "capax-terminal: out capax-sh: ready",
     "keys": "cat hello\n"
   },
   {
-    "expect": "capax-terminal: out world",
+    "expect": "world",
     "keys": "cat docs/note\n"
   },
   {
-    "expect": "capax-terminal: out hello2",
+    "expect": "hello2",
     "keys": "cd docs\n"
   },
   {
-    "expect": "capax-terminal: out cd ok",
+    "expect": "cd ok",
     "keys": "pwd\n"
   },
   {
-    "expect": "capax-terminal: out /docs",
+    "expect": "/docs",
     "keys": "cat note\n"
   },
   {
-    "expect": "capax-terminal: out hello2",
+    "expect": "hello2",
     "keys": "cd ..\n"
   },
   {
-    "expect": "capax-terminal: out cd ok",
+    "expect": "cd ok",
     "keys": "echo reboot\n"
   }
 ]

@@ -1623,3 +1623,13 @@ Observed markers (QEMU/TCG, one vCPU):
   native 304,568.
 - Limits: no PROT_EXEC/PROT_NONE/file/shared mprotect, no VMA tracking, arm64
   only.
+
+## I41: POSIX shell as arm64 terminal default (2026-12-31)
+
+- poshell launcher, terminal posix-shell feature, fallback, C shell save/mkdir/cd
+  compatibility; desktop/fs-terminal/terminal/scrollback tests updated.
+- CI: exit 0 in **235.08 s**, **159 smoke OK**, **0 warnings**, **107 host
+  tests**. Full initrd 556,336 bytes; desktop 513,352; H618 444,944 (~79 KiB
+  margin); native 304,568; poshell 12,960.
+- Limits: UI services native; x86_64 terminal native; POSIX shell needs mounted
+  filesystem (native fallback otherwise).

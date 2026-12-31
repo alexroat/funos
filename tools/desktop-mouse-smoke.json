@@ -1,10 +1,10 @@
 [
   {
-    "expect": "capax-terminal: out capax-shell: ready",
+    "expect": "capax-sh: ready",
     "keys": "save mouse yes\n"
   },
   {
-    "expect": "capax-terminal: out saved",
+    "expect": "saved",
     "qmp": {
       "execute": "input-send-event",
       "arguments": {
@@ -42,7 +42,7 @@
     }
   },
   {
-    "expect": "capax-terminal: out mouse",
+    "expect": "mouse",
     "qmp": {
       "execute": "input-send-event",
       "arguments": {
@@ -73,6 +73,6 @@
     }
   },
   {
-    "expect": "capax-terminal: out capax-sh: ready"
+    "expect": "capax-sh: ready"
   }
 ]

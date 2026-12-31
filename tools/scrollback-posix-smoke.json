@@ -1,0 +1,29 @@
+[
+  {
+    "expect": "capax-terminal: out capax-sh: ready",
+    "keys": "help\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\nhelp\necho scroll-ready\n"
+  },
+  {
+    "expect": "scroll-ready",
+    "qmp": {
+      "execute": "send-key",
+      "arguments": {
+        "keys": [{"type": "qcode", "data": "pgup"}],
+        "hold-time": 10
+      }
+    }
+  },
+  {
+    "expect": "capax-terminal: scrollback up",
+    "qmp": {
+      "execute": "send-key",
+      "arguments": {
+        "keys": [{"type": "qcode", "data": "pgdn"}],
+        "hold-time": 10
+      }
+    }
+  },
+  {
+    "expect": "capax-terminal: scrollback down"
+  }
+]

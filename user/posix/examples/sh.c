@@ -439,6 +439,55 @@ static int run_builtin(const char *name, const char *arguments,
             command_error("cd");
             return 1;
         }
+        print_text("cd ok\n");
+        return 0;
+    }
+    if (strcmp(name, "save") == 0) {
+        char path[128];
+        size_t path_length = 0;
+        while (arguments[path_length] == ' ') {
+            path_length++;
+        }
+        size_t start = path_length;
+        while (arguments[path_length] != 0 && arguments[path_length] != ' ' &&
+               path_length < sizeof(path) - 1) {
+            path[path_length - start] = arguments[path_length];
+            path_length++;
+        }
+        path[path_length - start] = 0;
+        if (path[0] == 0) {
+            command_error("save");
+            return 1;
+        }
+        const char *text = arguments + path_length;
+        while (*text == ' ') {
+            text++;
+        }
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
+        if (fd < 0) {
+            command_error("save");
+            return 1;
+        }
+        int failed = 0;
+        if (write(fd, text, strlen(text)) < 0 || write(fd, "\n", 1) < 0) {
+            failed = 1;
+        }
+        if (close(fd) != 0) {
+            failed = 1;
+        }
+        if (failed != 0) {
+            command_error("save");
+            return 1;
+        }
+        print_text("saved\n");
+        return 0;
+    }
+    if (strcmp(name, "mkdir") == 0) {
+        if (arguments[0] == 0 || mkdir(arguments, 0755) != 0) {
+            command_error("mkdir");
+            return 1;
+        }
+        print_text("mkdir ok\n");
         return 0;
     }
     if (strcmp(name, "run") == 0) {
@@ -1549,7 +1598,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

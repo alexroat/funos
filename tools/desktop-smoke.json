@@ -1,22 +1,18 @@
 [
   {
-    "expect": "capax-terminal: out capax-shell: ready",
-    "keys": "help\n"
-  },
-  {
-    "expect": "capax-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit",
+    "expect": "capax-terminal: out capax-sh: ready",
     "keys": "save hello world\n"
   },
   {
-    "expect": "capax-terminal: out saved",
+    "expect": "saved",
     "keys": "cat hello\n"
   },
   {
-    "expect": "capax-terminal: out world",
+    "expect": "world",
     "keys": "ls\n"
   },
   {
-    "expect": "capax-terminal: out hello",
+    "expect": "hello",
     "keys": "echo desktop\n"
   }
 ]

@@ -1,0 +1,14 @@
+[
+  {
+    "expect": "capax-terminal: out capax-sh: ready",
+    "keys": "help\n"
+  },
+  {
+    "expect": "capax-sh builtins:",
+    "keys": "echo terminal-ok\n"
+  },
+  {
+    "expect": "terminal-ok",
+    "keys": ""
+  }
+]

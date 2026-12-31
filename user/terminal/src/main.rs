@@ -1005,19 +1005,24 @@ pub extern "C" fn _start() -> ! {
         Ok(handle) => handle,
         Err(_) => fail(),
     };
-    let _shell = match rt::spawn_caps(
-        b"shell",
-        &[
-            shell_output,
-            shell_input,
-            filesystem_request,
-            filesystem_reply,
-            net_request,
-            net_reply,
-        ],
-    ) {
+    #[cfg(feature = "posix-shell")]
+    let shell_image: &[u8] = b"poshell";
+    #[cfg(not(feature = "posix-shell"))]
+    let shell_image: &[u8] = b"shell";
+    let shell_caps = [
+        shell_output,
+        shell_input,
+        filesystem_request,
+        filesystem_reply,
+        net_request,
+        net_reply,
+    ];
+    let _shell = match rt::spawn_caps(shell_image, &shell_caps) {
         Ok(handle) => handle,
-        Err(_) => fail(),
+        Err(_) => match rt::spawn_caps(b"shell", &shell_caps) {
+            Ok(handle) => handle,
+            Err(_) => fail(),
+        },
     };
     send_bytes(READY);
 

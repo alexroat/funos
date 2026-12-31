@@ -10,6 +10,9 @@ publish = false
 name = "capax-shell"
 path = "src/main.rs"
 
+[features]
+auto-posix = []
+
 [dependencies]
 capax-runtime = { path = "../runtime" }
 

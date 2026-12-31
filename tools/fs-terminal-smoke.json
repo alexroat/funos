@@ -1,66 +1,66 @@
 [
   {
-    "expect": "capax-terminal: out capax-shell: ready",
+    "expect": "capax-terminal: out capax-sh: ready",
     "keys": "save hello world\n"
   },
   {
-    "expect": "capax-terminal: out saved",
+    "expect": "saved",
     "keys": "cat hello\n"
   },
   {
-    "expect": "capax-terminal: out world",
+    "expect": "world",
     "keys": "ls\n"
   },
   {
-    "expect": "capax-terminal: out hello",
+    "expect": "hello",
     "keys": "mkdir docs\n"
   },
   {
-    "expect": "capax-terminal: out mkdir ok",
+    "expect": "mkdir ok",
     "keys": "cd docs\n"
   },
   {
-    "expect": "capax-terminal: out cd ok",
+    "expect": "cd ok",
     "keys": "save note hello2\n"
   },
   {
-    "expect": "capax-terminal: out saved",
+    "expect": "saved",
     "keys": "cat note\n"
   },
   {
-    "expect": "capax-terminal: out hello2",
+    "expect": "hello2",
     "keys": "pwd\n"
   },
   {
-    "expect": "capax-terminal: out /docs",
+    "expect": "/docs",
     "keys": "cd ..\n"
   },
   {
-    "expect": "capax-terminal: out cd ok",
+    "expect": "cd ok",
     "keys": "cat docs/note\n"
   },
   {
-    "expect": "capax-terminal: out hello2",
+    "expect": "hello2",
     "keys": "ls docs\n"
   },
   {
-    "expect": "capax-terminal: out note",
+    "expect": "note",
     "keys": "save this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt hello3\n"
   },
   {
-    "expect": "capax-terminal: out saved",
+    "expect": "saved",
     "keys": "cat this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt\n"
   },
   {
-    "expect": "capax-terminal: out hello3",
+    "expect": "hello3",
     "keys": "ls\n"
   },
   {
-    "expect": "capax-terminal: out this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt",
+    "expect": "this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt",
     "keys": "echo done\n"
   },
   {
-    "expect": "capax-terminal: out done",
+    "expect": "done",
     "keys": ""
   }
 ]

@@ -69,6 +69,7 @@ INIT_IMAGE_ARM64 := out/arm64/init.elf
 CHILD_IMAGE_ARM64 := out/arm64/child.elf
 CONSOLE_IMAGE_ARM64 := out/arm64/console.elf
 SHELL_IMAGE_ARM64 := out/arm64/shell.elf
+POSIX_LAUNCHER_ARM64 := out/arm64/poshell.elf
 SHARED_IMAGE_ARM64 := out/arm64/shared.elf
 NOTIFIER_IMAGE_ARM64 := out/arm64/notifier.elf
 DEVICE_MANAGER_IMAGE_ARM64 := out/arm64/device-manager.elf
@@ -778,7 +779,7 @@ m4a-probe-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "capax-input: ready" \
 	        --expect "capax-terminal: start" \
 	        --expect "capax-terminal: ready" \
-	        --expect "capax-terminal: out capax-shell: ready"
+	        --expect "capax-shell: ready"
 
 m4a-display-smoke-x86_64: init-smoke-build-x86_64
 	@rm -f out/x86_64/display.ppm
@@ -831,7 +832,7 @@ m4a-terminal-smoke-x86_64: init-smoke-build-x86_64
 	        --expect "capax-terminal: start" \
 	        --expect "capax-terminal: surface 640x480" \
 	        --expect "capax-terminal: ready" \
-	        --expect "capax-terminal: out capax-shell: ready" \
+	        --expect "capax-shell: ready" \
 	        --expect "capax-terminal: out capax> help" \
 	        --expect "capax-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit" \
 	        --expect "capax-terminal: out capax> echo hi" \
@@ -905,6 +906,18 @@ $(SHELL_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
 	        --target-dir $(ROOT)/target/build/user-shell-arm64; \
 	    cp $(ROOT)/target/build/user-shell-arm64/arm64-capax/release/capax-shell $(ROOT)/out/arm64/shell.elf
 
+$(POSIX_LAUNCHER_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
+                    user/runtime/Cargo.toml user/runtime/src/lib.rs \
+                    user/shell/Cargo.toml user/shell/src/main.rs
+	@mkdir -p out/arm64 target/build/user-poshell-arm64
+	@set -eu; \
+	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
+	    cd $(ROOT)/user/shell && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
+	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
+	    cargo build --release --quiet --features auto-posix --target $(ROOT)/targets/arm64-capax.json \
+	        --target-dir $(ROOT)/target/build/user-poshell-arm64; \
+	    cp $(ROOT)/target/build/user-poshell-arm64/arm64-capax/release/capax-shell $(ROOT)/out/arm64/poshell.elf
+
 $(SHARED_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld \
                     user/runtime/Cargo.toml user/runtime/src/lib.rs \
                     user/shared/Cargo.toml user/shared/src/main.rs
@@ -974,7 +987,7 @@ $(TERMINAL_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld
 	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/terminal && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
 	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --target $(ROOT)/targets/arm64-capax.json \
+	    cargo build --release --quiet --features posix-shell --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-terminal-arm64; \
 	    cp $(ROOT)/target/build/user-terminal-arm64/arm64-capax/release/capax-terminal-service $(ROOT)/out/arm64/terminal.elf
 
@@ -986,7 +999,7 @@ $(DESKTOP_IMAGE_ARM64): target/sysroot/arm64-capax/.stamp targets/arm64-user.ld 
 	    flags="--sysroot $(ROOT)/target/sysroot/arm64-capax -C linker=$(RUST_LD) -C link-arg=-T$(ROOT)/targets/arm64-user.ld"; \
 	    cd $(ROOT)/user/terminal && CARGO_NET_OFFLINE=true RUSTC_BOOTSTRAP=1 \
 	    CARGO_TARGET_ARM64_CAPAX_RUSTFLAGS="$$flags" \
-	    cargo build --release --quiet --features desktop --target $(ROOT)/targets/arm64-capax.json \
+	    cargo build --release --quiet --features desktop,posix-shell --target $(ROOT)/targets/arm64-capax.json \
 	        --target-dir $(ROOT)/target/build/user-desktop-arm64; \
 	    cp $(ROOT)/target/build/user-desktop-arm64/arm64-capax/release/capax-terminal-service $(ROOT)/out/arm64/desktop.elf
 
@@ -1072,10 +1085,10 @@ desktop-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	        --expect "capax-fs: mounted" \
 	        --expect "capax-fs: ready" \
 	        --expect "capax-terminal: ready" \
-	        --expect "capax-terminal: out capax-shell: ready" \
-	        --expect "capax-terminal: out saved" \
-	        --expect "capax-terminal: out world" \
-	        --expect "capax-terminal: out hello" \
+	        --expect "capax-terminal: out capax-sh: ready" \
+	        --expect "saved" \
+	        --expect "world" \
+	        --expect "hello" \
 	        --qmp-screendump out/arm64/desktop.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 320,10,16212f \
@@ -1095,8 +1108,8 @@ desktop-mouse-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	        --expect "capax-init: second input device found" \
 	        --expect "capax-init: pointer input started" \
 	        --expect "capax-terminal: ready" \
-	        --expect "capax-terminal: out mouse" \
-	        --expect "capax-terminal: out capax-sh: ready" \
+	        --expect "mouse" \
+	        --expect "capax-sh: ready" \
 	        --qmp-screendump out/arm64/desktop-mouse.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 320,10,16212f \
@@ -1118,8 +1131,6 @@ desktop-posix-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	        --expect "capax-fs: mounted" \
 	        --expect "capax-fs: ready" \
 	        --expect "capax-terminal: ready" \
-	        --expect "capax-terminal: out capax-shell: ready" \
-	        --expect "capax-terminal: out capax> posix" \
 	        --expect "capax-terminal: out capax-sh: ready" \
 	        --expect "capax-terminal: out capax-sh> /" \
 	        --expect "capax-args: 3 echoargs one two" \
@@ -1191,10 +1202,10 @@ m4b-fs-smoke-arm64: init-smoke-build-arm64
 	        --expect "capax-fs: mounted" \
 	        --expect "capax-fs: ready" \
 	        --expect "capax-terminal: ready" \
-	        --expect "capax-terminal: out capax-shell: ready" \
-	        --expect "capax-terminal: out saved" \
-	        --expect "capax-terminal: out world" \
-	        --expect "capax-terminal: out hello" \
+	        --expect "capax-sh: ready" \
+	        --expect "saved" \
+	        --expect "world" \
+	        --expect "hello" \
 	        --qmp-screendump out/arm64/fs-terminal.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 630,470,000000
@@ -1202,9 +1213,9 @@ m4b-fs-smoke-arm64: init-smoke-build-arm64
 	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block.img \
 	        --timeout 60 --script tools/fs-terminal-reboot.json \
 	        --expect "capax-fs: mounted" \
-	        --expect "capax-terminal: out capax-shell: ready" \
-	        --expect "capax-terminal: out world" \
-	        --expect "capax-terminal: out hello"
+	        --expect "capax-sh: ready" \
+	        --expect "world" \
+	        --expect "hello"
 	@$(FAT32) verify out/arm64/block.img hello --contains "world"
 	@$(FAT32) verify out/arm64/block.img docs/note --contains "hello2"
 	@$(FAT32) verify out/arm64/block.img this-is-a-long-file-name-that-exceeds-fifty-two-bytes.txt --contains "hello3"
@@ -1224,10 +1235,10 @@ m4b-fs-ext4-smoke-arm64: init-smoke-build-arm64
 	        --expect "capax-fs: mounted" \
 	        --expect "capax-fs: ready" \
 	        --expect "capax-terminal: ready" \
-	        --expect "capax-terminal: out capax-shell: ready" \
-	        --expect "capax-terminal: out saved" \
-	        --expect "capax-terminal: out world" \
-	        --expect "capax-terminal: out hello" \
+	        --expect "capax-sh: ready" \
+	        --expect "saved" \
+	        --expect "world" \
+	        --expect "hello" \
 	        --qmp-screendump out/arm64/fs-terminal-ext4.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 630,470,000000
@@ -1235,9 +1246,9 @@ m4b-fs-ext4-smoke-arm64: init-smoke-build-arm64
 	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/block-ext4.img \
 	        --timeout 90 --script tools/fs-terminal-reboot.json \
 	        --expect "capax-fs: mounted" \
-	        --expect "capax-terminal: out capax-shell: ready" \
-	        --expect "capax-terminal: out world" \
-	        --expect "capax-terminal: out hello"
+	        --expect "capax-sh: ready" \
+	        --expect "world" \
+	        --expect "hello"
 	@echo "capax-fs: ext4 persistence verified through reboot"
 
 m4b-block-smoke: m4b-block-smoke-arm64
@@ -1310,10 +1321,10 @@ $(POSIX_HELLO_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/hello.c
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_NET_ELF) $(POSIX_TIMER_ELF) $(POSIX_PERF_ELF) $(POSIX_PERF_QUICK_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(POSIX_LAUNCHER_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_NET_ELF) $(POSIX_TIMER_ELF) $(POSIX_PERF_ELF) $(POSIX_PERF_QUICK_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
-	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
+	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf poshell=$(ROOT)/out/arm64/poshell.elf \
 	        shared=$(ROOT)/out/arm64/shared.elf notifier=$(ROOT)/out/arm64/notifier.elf \
 	        device-manager=$(ROOT)/out/arm64/device-manager.elf block=$(ROOT)/out/arm64/block.elf \
 	        fs=$(ROOT)/out/arm64/fs.elf net=$(ROOT)/out/arm64/net.elf \
@@ -1367,10 +1378,10 @@ $(H618_INITRD): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) 
 	        terminal=$(ROOT)/out/arm64/terminal.elf hello=$(ROOT)/out/arm64/hello.elf \
 	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf posix=$(ROOT)/out/arm64/posix.elf
 
-$(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(DESKTOP_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
+$(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(POSIX_LAUNCHER_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(DESKTOP_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd-desktop.img \
 	        init=$(ROOT)/out/arm64/init-desktop.elf child=$(ROOT)/out/arm64/child.elf \
-	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf \
+	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf poshell=$(ROOT)/out/arm64/poshell.elf \
 	        shared=$(ROOT)/out/arm64/shared.elf notifier=$(ROOT)/out/arm64/notifier.elf \
 	        device-manager=$(ROOT)/out/arm64/device-manager.elf block=$(ROOT)/out/arm64/block.elf \
 	        fs=$(ROOT)/out/arm64/fs.elf net=$(ROOT)/out/arm64/net.elf \
@@ -1502,24 +1513,20 @@ m4a-input-smoke-arm64: init-smoke-build-arm64
 m4a-terminal-smoke: m4a-terminal-smoke-arm64
 
 m4a-terminal-smoke-arm64: init-smoke-build-arm64
-	@rm -f out/arm64/terminal.ppm
+	@rm -f out/arm64/terminal.ppm out/arm64/terminal.img
+	@$(FAT32) format --output $(ROOT)/out/arm64/terminal.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
-	        --smoke --visual --initrd out/arm64/initrd.img --timeout 30 \
-	        --script tools/terminal-smoke.json \
+	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/terminal.img --timeout 30 \
+	        --script tools/terminal-posix-smoke.json \
 	        --expect "capax-init: display started" \
 	        --expect "capax-init: input started" \
 	        --expect "capax-init: terminal started" \
 	        --expect "capax-terminal: start" \
 	        --expect "capax-terminal: surface 640x480" \
 	        --expect "capax-terminal: ready" \
-	        --expect "capax-terminal: out capax-shell: ready" \
-	        --expect "capax-terminal: out capax> help" \
-	        --expect "capax-terminal: out commands: help, echo <text>, ls [path], cat <path>, save <path> <text>, rm <path>, mkdir <path>, cd <path>, pwd, run <image>, exec <image>, posix, exit" \
-	        --expect "capax-terminal: out capax> echo hi" \
-	        --expect "capax-terminal: out hi" \
-	        --expect "capax-terminal: out capax> echo Hello, World!" \
-	        --expect "capax-terminal: out Hello, World!" \
-	        --require-regex '(?s)(?:.*capax-terminal: prompt){4}' \
+	        --expect "capax-sh: ready" \
+	        --expect "capax-sh builtins:" \
+	        --expect "terminal-ok" \
 	        --qmp-screendump out/arm64/terminal.ppm \
 	        --expect-screen 640x480 \
 	        --expect-pixel 2,4,ffffff \
@@ -1755,12 +1762,14 @@ exec-smoke-x86_64: init-smoke-build-x86_64
 m4a-terminal-scrollback-smoke: m4a-terminal-scrollback-smoke-arm64
 
 m4a-terminal-scrollback-smoke-arm64: init-smoke-build-arm64
+	@rm -f out/arm64/terminal-scroll.img
+	@$(FAT32) format --output $(ROOT)/out/arm64/terminal-scroll.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
-	        --smoke --visual --initrd out/arm64/initrd.img --timeout 30 \
-	        --script tools/scrollback-smoke.json \
+	        --smoke --visual --initrd out/arm64/initrd.img --block out/arm64/terminal-scroll.img --timeout 30 \
+	        --script tools/scrollback-posix-smoke.json \
 	        --expect "capax-init: device manager started" \
 	        --expect "capax-dmanager: ready" \
-	        --expect "capax-terminal: out scroll-ready" \
+	        --expect "scroll-ready" \
 	        --expect "capax-terminal: scrollback up" \
 	        --expect "capax-terminal: scrollback down"
 
