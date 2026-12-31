@@ -1816,3 +1816,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - Shell smoke covers if true/false/else/test, while false and a file-driven loop.
 - CI (TCG): **224.16 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
   610,128, H618 486,448 (~37 KiB margin), native 312,760; sh.elf 70,360.
+
+## I61: multi-line shell control blocks (2026-12-31)
+
+- Raw block depth scanner, shell_run_file/interactive accumulation, line-aware
+  execute_text; continuation prompt; 4096-byte limits; shell timeout 120 s.
+- Multi-line if/while scripts with a comment line plus interactive multi-line if.
+- CI (TCG): **248.74 s, 159 smoke OK, 0 warnings, 107 host tests**; image sizes
+  unchanged (full 610,128, H618 486,448, native 312,760, sh.elf 70,360).

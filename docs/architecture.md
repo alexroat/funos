@@ -730,3 +730,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0159: directory replacement in `rename`/`mv`.
 - ADR-0160: shell command lists and `test`/`[`.
 - ADR-0161: single-line `if` and `while` control flow.
+- ADR-0162: multi-line shell control blocks.

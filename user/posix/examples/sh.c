@@ -2513,14 +2513,152 @@ static int execute_expanded_list(char *line) {
     return shell_last_status;
 }
 
-static int execute_text(const char *text) {
-    char line[512];
-    if (!expand_environment(text, line, sizeof(line))) {
-        command_error("expansion");
-        shell_last_status = 1;
-        return 1;
+static int shell_control_depth(const char *text) {
+    int depth = 0;
+    int quote = 0;
+    int at_command_start = 1;
+    const char *cursor = text;
+    while (*cursor != 0) {
+        char character = *cursor;
+        if (quote == 1) {
+            if (character == '\'') {
+                quote = 0;
+            }
+            cursor++;
+            continue;
+        }
+        if (quote == 2) {
+            if (character == '\\' && cursor[1] != 0) {
+                cursor += 2;
+                continue;
+            }
+            if (character == '"') {
+                quote = 0;
+            }
+            cursor++;
+            continue;
+        }
+        if (character == '\n') {
+            at_command_start = 1;
+            cursor++;
+            continue;
+        }
+        if (character == ' ' || character == '\t' || character == '\r') {
+            cursor++;
+            continue;
+        }
+        if (character == '#' && at_command_start) {
+            while (*cursor != 0 && *cursor != '\n') {
+                cursor++;
+            }
+            continue;
+        }
+        if (character == ';' || character == '|' || character == '&') {
+            at_command_start = 1;
+            cursor++;
+            continue;
+        }
+        if (character == '\'') {
+            quote = 1;
+            at_command_start = 0;
+            cursor++;
+            continue;
+        }
+        if (character == '"') {
+            quote = 2;
+            at_command_start = 0;
+            cursor++;
+            continue;
+        }
+        if (character == '\\') {
+            cursor += cursor[1] != 0 ? 2 : 1;
+            at_command_start = 0;
+            continue;
+        }
+        if (at_command_start) {
+            const char *start = cursor;
+            while (*cursor != 0 && *cursor != ' ' && *cursor != '\t' &&
+                   *cursor != '\r' && *cursor != '\n' && *cursor != ';' &&
+                   *cursor != '|' && *cursor != '&' && *cursor != '\'' &&
+                   *cursor != '"' && *cursor != '\\') {
+                cursor++;
+            }
+            size_t length = (size_t)(cursor - start);
+            char after = *cursor;
+            int delimiter = after == 0 || after == ' ' || after == '\t' ||
+                            after == '\r' || after == '\n' || after == ';' ||
+                            after == '|' || after == '&';
+            if (delimiter && length == 2 && strncmp(start, "if", 2) == 0) {
+                depth++;
+            } else if (delimiter && length == 5 && strncmp(start, "while", 5) == 0) {
+                depth++;
+            } else if (delimiter && length == 2 && strncmp(start, "fi", 2) == 0) {
+                depth--;
+            } else if (delimiter && length == 4 && strncmp(start, "done", 4) == 0) {
+                depth--;
+            }
+            at_command_start = 0;
+            continue;
+        }
+        cursor++;
     }
-    return execute_expanded_list(line);
+    return depth;
+}
+
+static int execute_text(const char *text) {
+    char expanded_block[4096];
+    size_t used = 0;
+    expanded_block[0] = 0;
+    const char *cursor = text;
+    while (*cursor != 0) {
+        const char *end = cursor;
+        while (*end != 0 && *end != '\n') {
+            end++;
+        }
+        size_t length = (size_t)(end - cursor);
+        while (length > 0 && cursor[length - 1] == '\r') {
+            length--;
+        }
+        if (length > 0) {
+            char raw[512];
+            if (length >= sizeof(raw)) {
+                command_error("expansion");
+                shell_last_status = 1;
+                return 1;
+            }
+            for (size_t index = 0; index < length; index++) {
+                raw[index] = cursor[index];
+            }
+            raw[length] = 0;
+            char line[2048];
+            if (!expand_environment(raw, line, sizeof(line))) {
+                command_error("expansion");
+                shell_last_status = 1;
+                return 1;
+            }
+            size_t line_length = strlen(line);
+            if (line_length > 0) {
+                if (used > 0) {
+                    if (used + 1 >= sizeof(expanded_block)) {
+                        command_error("expansion");
+                        shell_last_status = 1;
+                        return 1;
+                    }
+                    expanded_block[used++] = ';';
+                }
+                if (used + line_length + 1 >= sizeof(expanded_block)) {
+                    command_error("expansion");
+                    shell_last_status = 1;
+                    return 1;
+                }
+                memcpy(expanded_block + used, line, line_length);
+                used += line_length;
+                expanded_block[used] = 0;
+            }
+        }
+        cursor = *end == '\n' ? end + 1 : end;
+    }
+    return execute_expanded_list(expanded_block);
 }
 
 static int shell_run_file(const char *path, const char *label) {
@@ -2529,6 +2667,8 @@ static int shell_run_file(const char *path, const char *label) {
         command_error(label);
         return 1;
     }
+    char block[4096];
+    size_t block_length = 0;
     char line[512];
     int status = 0;
     while (fgets(line, sizeof(line), file) != 0) {
@@ -2540,11 +2680,30 @@ static int shell_run_file(const char *path, const char *label) {
         if (line[0] == 0) {
             continue;
         }
-        status = execute_text(line);
+        if (block_length + length + 2 >= sizeof(block)) {
+            fclose(file);
+            command_error("block");
+            return 1;
+        }
+        for (size_t index = 0; index < length; index++) {
+            block[block_length++] = line[index];
+        }
+        block[block_length++] = '\n';
+        block[block_length] = 0;
+        if (shell_control_depth(block) > 0) {
+            continue;
+        }
+        status = execute_text(block);
         shell_last_status = status;
+        block_length = 0;
         if (shell_exit_requested) {
             break;
         }
+    }
+    if (block_length > 0) {
+        fclose(file);
+        command_error("block");
+        return 1;
     }
     fclose(file);
     return status;
@@ -2564,17 +2723,39 @@ int main(int argc, char **argv) {
     }
     print_text("capax-sh: ready\n");
     char input[128];
+    char block[4096];
+    size_t block_length = 0;
     for (;;) {
-        print_text("capax-sh> ");
+        print_text(block_length > 0 ? "> " : "capax-sh> ");
         ssize_t length = read(0, input, sizeof(input) - 1);
         if (length <= 0) {
+            if (block_length > 0) {
+                command_error("block");
+            }
             return 1;
         }
         while (length > 0 && (input[length - 1] == '\n' || input[length - 1] == '\r')) {
             length--;
         }
         input[length] = 0;
-        execute_text(input);
+        if (length == 0) {
+            continue;
+        }
+        if (block_length + (size_t)length + 2 >= sizeof(block)) {
+            block_length = 0;
+            command_error("block");
+            continue;
+        }
+        for (ssize_t index = 0; index < length; index++) {
+            block[block_length++] = input[index];
+        }
+        block[block_length++] = '\n';
+        block[block_length] = 0;
+        if (shell_control_depth(block) > 0) {
+            continue;
+        }
+        execute_text(block);
+        block_length = 0;
         if (shell_exit_requested) {
             return 0;
         }
