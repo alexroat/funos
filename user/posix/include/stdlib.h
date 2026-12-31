@@ -11,4 +11,9 @@ void free(void *pointer);
 void *calloc(size_t count, size_t size);
 void *realloc(void *pointer, size_t size);
 
+extern char **environ;
+char *getenv(const char *name);
+int setenv(const char *name, const char *value, int overwrite);
+int unsetenv(const char *name);
+
 #endif

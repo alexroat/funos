@@ -1679,3 +1679,15 @@ Observed markers (QEMU/TCG, one vCPU):
   21,056.
 - Remaining: no destination overwrite, links/symlinks, cross-filesystem rename,
   environment, dynamic linking, caches, full /dev bridge.
+
+## I46: environment and startup propagation (2026-12-31)
+
+- `environ`/getenv/setenv/unsetenv; extended startup payload carries argv and
+  environment within the existing 7-chunk startup queue; spawn/execv/pipelines
+  inherit environment; C shell `export`/`unset`; `u printenv`.
+- Tests cover overwrite, spawn, exec+redirection, pipeline, unset and missing
+  variables.
+- CI (TCG): **176.82 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  585,536, H618 base 465,952, native 312,760; sh.elf 58,056, u.elf 21,064.
+- Remaining: no shell variable expansion/quoting/scripts, no putenv/clearenv,
+  no default PATH/HOME/TERM.

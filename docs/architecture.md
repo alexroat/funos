@@ -715,3 +715,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0144: stop idle net/console busy-polling; service latency after the poller fix.
 - ADR-0145: immediate IRQ-wake rescheduling and event-driven net service.
 - ADR-0146: POSIX rename/mv over FAT32 and ext4.
+- ADR-0147: environment APIs and startup env propagation.

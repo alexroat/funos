@@ -39,7 +39,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | Native process create/wait | I | Kernel `spawn`/`wait`; native shell `run` (ADR-0020). |
 | C `spawn`/`wait` wrappers | P | `capax_spawn`/`capax_spawn_caps`/`capax_wait`/`capax_release` (non-POSIX names); argv via fifth cap; C `fork` delegates the child handle and returns the process-server POSIX PID (ADR-0104); full caps inherited; child POSIX state clones parent lazily. |
 | fork | P | C `fork()` delegates the child process handle to the process server and returns its POSIX PID; arm64 CoW for writable private pages, read-only code copied, TLB shootdown, 512-entry COW table; shared/device/DMA/surface mappings inherited; fd/cwd cloned lazily; arm64-only (ADRs 0084/0086/0088/0089/0091/0104). |
-| exec from POSIX/C | P | C `execv()` replaces the current initrd image and passes argv through the exec path (arm64); no PATH/filesystem exec, environment, interpreter or dynamic loader (ADR-0087). |
+| exec from POSIX/C | P | C `execv()` replaces the current initrd image and passes argv plus environment through the exec path (arm64); no PATH/filesystem exec, interpreter or dynamic loader (ADRs 0087/0147). |
 | exit/_exit | P | C `_exit` sends POSIX_EXIT cleanup then native syscall; no atexit; status encoded by waitpid. |
 | stdio/dup2/redirection | P | Process server owns a per-client 0/1/2 mapping; default console is the direct fast path, non-zero targets are server fds. C `dup2` supports new 0/1/2; mapping is inherited through fork and exec. Shell `run` and external utilities support `> path` via `dup2` + POSIX fork/exec. Limits: no pipes, no general `dup2` for new fds >=3, no `dup`, no stdin/stderr shell redirection, no refcounted mapping against close (ADR-0107). |
 | waitpid/process IDs | P | Process server owns POSIX PIDs/process graph and delegated child handles; C `getpid()`/`getppid()` cache server values, `waitpid()` uses server (WNOHANG/status); wait polling is single-threaded; basic signals exist, but no process groups/sessions or credentials (ADRs 0086/0088/0089/0101/0104/0106). |
@@ -54,19 +54,19 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | C compiler wrapper | P | `tools/capax-cc` (clang + rust-lld + compact C linker script, `--strip-all`, `-ffunction-sections -fdata-sections` + `--gc-sections`), static arm64 (ADRs 0078/0083/0133). |
-| crt0/startup | P | `_start` → `main` → `_exit`; argv via capability, static `__thread` TLS; no env, constructors, atexit or dynamic loader. |
+| crt0/startup | P | `_start` → `main` → `_exit`; argv and environment via the startup capability (extended format), static `__thread` TLS; no constructors, atexit or dynamic loader (ADRs 0083/0147). |
 | libc I/O | P | console read/write, file open/read/write/close, stat/lstat/fstat, dup/dup2, lseek (32-bit, files), chdir/getcwd, mkdir/unlink/rmdir, string/memory helpers, static-heap malloc/free/calloc/realloc, unbuffered stdio/printf + fgets/fseek/getline, fcntl O_NONBLOCK, per-thread errno (common wrappers); no locale or scanf. |
 | Directories | P | `opendir/readdir/closedir` and stat by path/fd; no seek/tell on directories. |
 | sysroot/headers | P | Minimal own headers (`unistd.h`, `fcntl.h`, `dirent.h`, `string.h`, `sys/stat.h`, `capax.h`); not musl/POSIX-complete. |
-| Standard C library | P | Minimal own libc: static-heap + mmap-fallback malloc/free, stdio/printf plus fgets/fseek/getline, rename, per-thread errno, string helpers, TLS, sockets; no scanf, locale, environment, dynamic libc or full POSIX. |
+| Standard C library | P | Minimal own libc: static-heap + mmap-fallback malloc/free, stdio/printf plus fgets/fseek/getline, rename, `environ`/getenv/setenv/unsetenv, per-thread errno, string helpers, TLS, sockets; no scanf, locale, dynamic libc or full POSIX. |
 | dynamic linking | N | Static ELF only. |
 
 ## Shell, utilities, tests and devices
 
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
-| POSIX shell | P | C shell `run sh`: builtins help/cd/run/forktest/exit; non-builtins are external `u` commands with argv; no pipes, redirection, scripts, environment, options, job control (ADRs 0082/0083/0085). |
-| Base utilities | P | Multicall `u`: echo/pwd/ls/cat/wc/head/grep/touch/mkdir/rmdir/rm/mv/echoargs/true/false; stdin and shell pipelines; `head -n` and plain substring grep only. No PATH, general options, multiple files, regex or `wc -l/-w/-c` (ADRs 0085/0131). |
+| POSIX shell | P | C shell `run sh`: builtins help/cd/export/unset/run/save/mkdir and test commands; non-builtins are external `u` commands with argv; redirection, stdin, pipelines up to four stages and environment export/unset; no `$VAR` expansion, quoting, scripts, general options or job control (ADRs 0082/0083/0085/0147). |
+| Base utilities | P | Multicall `u`: echo/pwd/ls/cat/wc/head/grep/touch/mkdir/rmdir/rm/mv/printenv/echoargs/true/false; stdin and shell pipelines; `head -n` and plain substring grep only. No PATH, general options, multiple files, regex or `wc -l/-w/-c` (ADRs 0085/0131). |
 | Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
 | Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. POSIX `/dev/null`, `/dev/zero` and `/dev/console` are VFS special devices (console backed by native console caps), not device-manager handlers (ADRs 0113/0132). |
 | Source-level compatibility | P | Applications must be compiled with `capax-cc` and adapted; no Linux binary/syscall ABI. |
@@ -81,7 +81,7 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **165.42 s**, **159 smoke OK**, **0 warnings**, **107 host tests**. POSIX
+  **176.82 s**, **159 smoke OK**, **0 warnings**, **107 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

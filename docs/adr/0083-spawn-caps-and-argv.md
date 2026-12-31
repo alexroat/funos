@@ -70,3 +70,8 @@ Add a generic process-startup mechanism, not POSIX policy:
   demo images.
 - Next: per-process POSIX state/process server, fork/exec and signals; C
   `stat/fstat` and stdio; more real utilities with argv.
+
+## Later change
+
+ADR-0147 extends the startup stream with an environment section while keeping the
+same 8-message startup queue bound. See `docs/adr/0147-environment-and-startup-stream.md`.

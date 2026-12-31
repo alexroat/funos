@@ -1,6 +1,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -385,6 +386,20 @@ static int utility_mv(int argc, char **argv) {
     return 0;
 }
 
+static int utility_printenv(int argc, char **argv) {
+    if (argc < 3) {
+        print_text("capax-u: printenv NAME\n");
+        return 2;
+    }
+    const char *value = getenv(argv[2]);
+    if (value == 0) {
+        return 1;
+    }
+    print_text(value);
+    print_text("\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         print_text("capax-u: utility name required\n");
@@ -429,6 +444,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(name, "mv") == 0) {
         return utility_mv(argc, argv);
+    }
+    if (strcmp(name, "printenv") == 0) {
+        return utility_printenv(argc, argv);
     }
     if (strcmp(name, "true") == 0) {
         return 0;

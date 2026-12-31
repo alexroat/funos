@@ -434,6 +434,54 @@ static void run_external(const char *command, char *arguments,
 
 static int run_builtin(const char *name, const char *arguments,
                        const char *redirect, const char *input) {
+    if (strcmp(name, "export") == 0) {
+        const char *argument = arguments;
+        while (*argument == ' ') {
+            argument++;
+        }
+        char variable[96];
+        size_t variable_length = 0;
+        while (argument[variable_length] != 0 && argument[variable_length] != '=' &&
+               argument[variable_length] != ' ' &&
+               variable_length < sizeof(variable) - 1) {
+            variable[variable_length] = argument[variable_length];
+            variable_length++;
+        }
+        if (variable_length == 0 || argument[variable_length] != '=') {
+            command_error("export");
+            return 1;
+        }
+        variable[variable_length] = 0;
+        const char *value = argument + variable_length + 1;
+        if (setenv(variable, value, 1) != 0) {
+            command_error("export");
+            return 1;
+        }
+        return 0;
+    }
+    if (strcmp(name, "unset") == 0) {
+        const char *argument = arguments;
+        while (*argument == ' ') {
+            argument++;
+        }
+        char variable[96];
+        size_t variable_length = 0;
+        while (argument[variable_length] != 0 && argument[variable_length] != ' ' &&
+               variable_length < sizeof(variable) - 1) {
+            variable[variable_length] = argument[variable_length];
+            variable_length++;
+        }
+        if (variable_length == 0) {
+            command_error("unset");
+            return 1;
+        }
+        variable[variable_length] = 0;
+        if (unsetenv(variable) != 0) {
+            command_error("unset");
+            return 1;
+        }
+        return 0;
+    }
     if (strcmp(name, "cd") == 0) {
         if (arguments[0] == 0 || chdir(arguments) != 0) {
             command_error("cd");
@@ -1598,7 +1646,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm mv echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm mv printenv echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

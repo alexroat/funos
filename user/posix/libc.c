@@ -2138,9 +2138,55 @@ pid_t waitpid(pid_t pid, int *status, int options) {
 static unsigned char argument_storage[384];
 static char *argument_pointers[32];
 static int argument_count;
+static char *environment_pointers[33];
+static char environment_arena[1024];
+static size_t environment_arena_used;
+char **environ = environment_pointers;
 
 static long recv_once(unsigned long handle, struct message *msg, long block) {
     return syscall3(0x14, handle, (unsigned long)msg, (unsigned long)block);
+}
+
+static void parse_startup_payload(size_t length) {
+    size_t argv_start = 0;
+    size_t argv_end = length;
+    size_t environment_start = length;
+    if (length >= 8 && argument_storage[0] == 'C' && argument_storage[1] == 'X' &&
+        argument_storage[2] == 'A' && argument_storage[3] == '1') {
+        size_t declared = (size_t)argument_storage[4] |
+                          ((size_t)argument_storage[5] << 8) |
+                          ((size_t)argument_storage[6] << 16) |
+                          ((size_t)argument_storage[7] << 24);
+        if (declared <= length - 8) {
+            argv_start = 8;
+            argv_end = 8 + declared;
+            environment_start = argv_end;
+        }
+    }
+    argument_count = 0;
+    size_t position = argv_start;
+    while (position < argv_end && argument_count < 32) {
+        argument_pointers[argument_count++] = (char *)&argument_storage[position];
+        while (position < argv_end && argument_storage[position] != 0) {
+            position++;
+        }
+        if (position < argv_end) {
+            position++;
+        }
+    }
+    argument_pointers[argument_count] = 0;
+    size_t environment_count = 0;
+    position = environment_start;
+    while (position < length && environment_count < 32) {
+        environment_pointers[environment_count++] = (char *)&argument_storage[position];
+        while (position < length && argument_storage[position] != 0) {
+            position++;
+        }
+        if (position < length) {
+            position++;
+        }
+    }
+    environment_pointers[environment_count] = 0;
 }
 
 static void read_arguments(unsigned long argv_handle) {
@@ -2176,16 +2222,124 @@ static void read_arguments(unsigned long argv_handle) {
             return;
         }
     }
-    size_t position = 0;
-    while (position < length && argument_count < 32) {
-        argument_pointers[argument_count++] = (char *)&argument_storage[position];
-        while (position < length && argument_storage[position] != 0) {
-            position++;
+    parse_startup_payload(length);
+}
+
+static int environment_entry_matches(const char *entry, const char *name, size_t name_length) {
+    size_t index = 0;
+    while (index < name_length) {
+        if (entry[index] != name[index]) {
+            return 0;
         }
-        if (position < length) {
-            position++;
+        index++;
+    }
+    return entry[name_length] == '=';
+}
+
+char *getenv(const char *name) {
+    if (name == 0 || name[0] == 0) {
+        return 0;
+    }
+    size_t name_length = string_length(name);
+    for (size_t index = 0; environ != 0 && environ[index] != 0; index++) {
+        if (environment_entry_matches(environ[index], name, name_length)) {
+            return environ[index] + name_length + 1;
         }
     }
+    return 0;
+}
+
+static char *environment_allocate(const char *name, size_t name_length,
+                                  const char *value, size_t value_length) {
+    size_t total = name_length + 1 + value_length + 1;
+    if (environment_arena_used + total > sizeof(environment_arena)) {
+        return 0;
+    }
+    char *entry = &environment_arena[environment_arena_used];
+    size_t index = 0;
+    while (index < name_length) {
+        entry[index] = name[index];
+        index++;
+    }
+    entry[name_length] = '=';
+    index = 0;
+    while (index < value_length) {
+        entry[name_length + 1 + index] = value[index];
+        index++;
+    }
+    entry[name_length + 1 + value_length] = 0;
+    environment_arena_used += total;
+    return entry;
+}
+
+int setenv(const char *name, const char *value, int overwrite) {
+    if (name == 0 || value == 0 || name[0] == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t name_length = string_length(name);
+    for (size_t index = 0; index < name_length; index++) {
+        if (name[index] == '=') {
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    size_t value_length = string_length(value);
+    size_t count = 0;
+    for (; environ != 0 && environ[count] != 0; count++) {
+        if (environment_entry_matches(environ[count], name, name_length)) {
+            if (!overwrite) {
+                return 0;
+            }
+            char *entry = environment_allocate(name, name_length, value, value_length);
+            if (entry == 0) {
+                errno = ENOMEM;
+                return -1;
+            }
+            environ[count] = entry;
+            return 0;
+        }
+    }
+    if (count >= 32) {
+        errno = ENOMEM;
+        return -1;
+    }
+    char *entry = environment_allocate(name, name_length, value, value_length);
+    if (entry == 0) {
+        errno = ENOMEM;
+        return -1;
+    }
+    environ[count] = entry;
+    environ[count + 1] = 0;
+    return 0;
+}
+
+int unsetenv(const char *name) {
+    if (name == 0 || name[0] == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t name_length = string_length(name);
+    for (size_t index = 0; index < name_length; index++) {
+        if (name[index] == '=') {
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    size_t index = 0;
+    while (environ != 0 && environ[index] != 0) {
+        if (environment_entry_matches(environ[index], name, name_length)) {
+            size_t shift = index;
+            while (environ[shift + 1] != 0) {
+                environ[shift] = environ[shift + 1];
+                shift++;
+            }
+            environ[shift] = 0;
+        } else {
+            index++;
+        }
+    }
+    return 0;
 }
 
 long capax_spawn_caps(const char *name, const unsigned long *caps, unsigned long count) {
@@ -2204,10 +2358,7 @@ long capax_spawn_caps(const char *name, const unsigned long *caps, unsigned long
                     (unsigned long)handles, count, 0, 0);
 }
 
-long capax_setup_argv(const char *stream, unsigned long length) {
-    if (stream == 0 || length == 0 || length > 7 * 52) {
-        return -1;
-    }
+static long setup_startup_endpoint(const unsigned char *payload, size_t length) {
     long endpoint = syscall3(0x10, 0, 0, 0);
     if (endpoint < 0) {
         return endpoint;
@@ -2227,7 +2378,7 @@ long capax_setup_argv(const char *stream, unsigned long length) {
         request.words[0] = (unsigned int)chunk;
         for (size_t i = 0; i < chunk; i++) {
             request.words[1 + i / 4] |=
-                ((unsigned int)(unsigned char)stream[offset + i]) << ((i % 4) * 8);
+                ((unsigned int)payload[offset + i]) << ((i % 4) * 8);
         }
         long result;
         do {
@@ -2255,6 +2406,40 @@ long capax_setup_argv(const char *stream, unsigned long length) {
         return result;
     }
     return endpoint;
+}
+
+long capax_setup_argv(const char *stream, unsigned long length) {
+    if (stream == 0 || length == 0 || length > 7 * 52) {
+        return -1;
+    }
+    unsigned char payload[7 * 52];
+    size_t total = 8 + (size_t)length;
+    if (total > sizeof(payload)) {
+        return -1;
+    }
+    payload[0] = 'C';
+    payload[1] = 'X';
+    payload[2] = 'A';
+    payload[3] = '1';
+    payload[4] = (unsigned char)(length & 0xff);
+    payload[5] = (unsigned char)((length >> 8) & 0xff);
+    payload[6] = (unsigned char)((length >> 16) & 0xff);
+    payload[7] = (unsigned char)((length >> 24) & 0xff);
+    for (size_t index = 0; index < length; index++) {
+        payload[8 + index] = (unsigned char)stream[index];
+    }
+    for (size_t entry = 0; environ != 0 && environ[entry] != 0; entry++) {
+        size_t entry_length = string_length(environ[entry]);
+        if (total + entry_length + 1 > sizeof(payload)) {
+            return -1;
+        }
+        for (size_t index = 0; index < entry_length; index++) {
+            payload[total + index] = (unsigned char)environ[entry][index];
+        }
+        payload[total + entry_length] = 0;
+        total += entry_length + 1;
+    }
+    return setup_startup_endpoint(payload, total);
 }
 
 #define MAX_DIRS 2
