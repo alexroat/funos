@@ -201,6 +201,7 @@ pub const MSG_POSIX_STAT_RESULT: u32 = 122;
 pub const MSG_POSIX_LSEEK: u32 = 124;
 pub const MSG_POSIX_RENAME: u32 = 125;
 pub const MSG_POSIX_RENAME_PART: u32 = 126;
+pub const MSG_POSIX_STDIO_RESET: u32 = 127;
 pub const MSG_POSIX_GETPID: u32 = 98;
 pub const MSG_POSIX_PID: u32 = 99;
 pub const MSG_POSIX_FORK_CHILD: u32 = 100;

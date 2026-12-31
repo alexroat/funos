@@ -808,8 +808,135 @@ static int shell_make_directories(const char *path) {
     return 0;
 }
 
+#define SHELL_STDIO_DEFAULT (-2)
+
+static void shell_restore_redirects(int saved_input, int saved_output) {
+    if (saved_output >= 0) {
+        dup2(saved_output, STDOUT_FILENO);
+        close(saved_output);
+    } else if (saved_output == SHELL_STDIO_DEFAULT) {
+        capax_stdio_reset(STDOUT_FILENO);
+    }
+    if (saved_input >= 0) {
+        dup2(saved_input, STDIN_FILENO);
+        close(saved_input);
+    } else if (saved_input == SHELL_STDIO_DEFAULT) {
+        capax_stdio_reset(STDIN_FILENO);
+    }
+}
+
+static int shell_apply_redirects(const char *name, const char *redirect,
+                                 const char *input, int *saved_input,
+                                 int *saved_output) {
+    *saved_input = -1;
+    *saved_output = -1;
+    if (input != 0) {
+        if (capax_stdio_is_default(STDIN_FILENO)) {
+            *saved_input = SHELL_STDIO_DEFAULT;
+        } else {
+            *saved_input = dup(STDIN_FILENO);
+            if (*saved_input < 0) {
+                command_error(name);
+                return 0;
+            }
+        }
+        int descriptor = open(input, O_RDONLY);
+        if (descriptor < 0 || dup2(descriptor, STDIN_FILENO) < 0) {
+            if (descriptor >= 0) {
+                close(descriptor);
+            }
+            shell_restore_redirects(*saved_input, *saved_output);
+            command_error(name);
+            return 0;
+        }
+        close(descriptor);
+    }
+    if (redirect != 0) {
+        if (capax_stdio_is_default(STDOUT_FILENO)) {
+            *saved_output = SHELL_STDIO_DEFAULT;
+        } else {
+            *saved_output = dup(STDOUT_FILENO);
+            if (*saved_output < 0) {
+                shell_restore_redirects(*saved_input, *saved_output);
+                command_error(name);
+                return 0;
+            }
+        }
+        int flags = O_WRONLY | O_CREAT |
+                    (shell_redirect_append ? O_APPEND : O_TRUNC);
+        int descriptor = open(redirect, flags);
+        if (descriptor < 0 || dup2(descriptor, STDOUT_FILENO) < 0) {
+            if (descriptor >= 0) {
+                close(descriptor);
+            }
+            shell_restore_redirects(*saved_input, *saved_output);
+            command_error(name);
+            return 0;
+        }
+        close(descriptor);
+    }
+    return 1;
+}
+
 static int run_builtin(const char *name, char *arguments,
                        const char *redirect, const char *input) {
+    if (strcmp(name, "eval") == 0) {
+        char command[1024];
+        char copy[512];
+        size_t command_length = 0;
+        size_t argument_length = strlen(arguments);
+        if (argument_length >= sizeof(copy)) {
+            command_error("eval");
+            return 1;
+        }
+        memcpy(copy, arguments, argument_length + 1);
+        char *cursor = copy;
+        while (*cursor != 0) {
+            cursor = shell_skip_separators(cursor);
+            if (*cursor == 0) {
+                break;
+            }
+            char *end = shell_find_separator(cursor);
+            char saved = *end;
+            *end = 0;
+            char decoded[512];
+            if (!shell_decode_word(cursor, decoded, sizeof(decoded))) {
+                command_error("eval");
+                return 1;
+            }
+            size_t length = strlen(decoded);
+            if (command_length != 0) {
+                if (command_length + 1 >= sizeof(command)) {
+                    command_error("eval");
+                    return 1;
+                }
+                command[command_length++] = ' ';
+            }
+            if (command_length + length + 1 >= sizeof(command)) {
+                command_error("eval");
+                return 1;
+            }
+            memcpy(command + command_length, decoded, length);
+            command_length += length;
+            command[command_length] = 0;
+            if (saved == 0) {
+                break;
+            }
+            cursor = end + 1;
+        }
+        int saved_input = -1;
+        int saved_output = -1;
+        if (!shell_apply_redirects("eval", redirect, input, &saved_input,
+                                   &saved_output)) {
+            return 1;
+        }
+        int status = 0;
+        if (command_length != 0) {
+            status = execute_text(command);
+        }
+        shell_restore_redirects(saved_input, saved_output);
+        return status & 0xff;
+    }
     if (strcmp(name, "export") == 0) {
         char decoded[512];
         if (!shell_decode_word(arguments, decoded, sizeof(decoded))) {
@@ -2339,7 +2466,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest return shift break continue exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest eval return shift break continue exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return and call redirection\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;
@@ -3415,10 +3542,6 @@ static int execute_text(const char *text) {
 
 static int shell_call_function(const char *name, const char *arguments,
                                const char *redirect, const char *input) {
-    if (redirect != 0 || input != 0) {
-        command_error(name);
-        return 1;
-    }
     struct shell_function *function = 0;
     for (int index = 0; index < MAX_FUNCTIONS; index++) {
         if (shell_functions[index].used &&
@@ -3468,6 +3591,12 @@ static int shell_call_function(const char *name, const char *arguments,
         }
         cursor = end + 1;
     }
+    int saved_input = -1;
+    int saved_output = -1;
+    if (!shell_apply_redirects(name, redirect, input, &saved_input,
+                               &saved_output)) {
+        return 1;
+    }
     char saved_values[MAX_POSITIONAL][MAX_POSITIONAL_LENGTH];
     int saved_count = shell_positional_count;
     for (int index = 0; index < saved_count; index++) {
@@ -3497,6 +3626,7 @@ static int shell_call_function(const char *name, const char *arguments,
             shell_positional[index][byte] = saved_values[index][byte];
         }
     }
+    shell_restore_redirects(saved_input, saved_output);
     return status & 0xff;
 }
 

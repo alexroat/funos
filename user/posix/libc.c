@@ -97,6 +97,7 @@ struct message {
 #define MSG_POSIX_SIGNAL_ACTION 109
 #define MSG_POSIX_SIGNAL_ACTION_RESULT 110
 #define MSG_POSIX_DUP2 111
+#define MSG_POSIX_STDIO_RESET 127
 #define MSG_POSIX_PIPE 112
 #define MSG_POSIX_PIPE_RESULT 113
 #define AF_INET 2
@@ -3076,13 +3077,54 @@ int dup2(int oldfd, int newfd) {
         return -1;
     }
     if (newfd < 3) {
-        if (oldfd < 3) {
+        if (reply.words[1] != 0) {
+            posix_stdio_fd[newfd] = reply.words[1];
+        } else if (oldfd < 3) {
             posix_stdio_fd[newfd] = posix_stdio_fd[oldfd];
         } else {
             posix_stdio_fd[newfd] = (unsigned int)oldfd;
         }
     }
     return newfd;
+}
+
+int capax_stdio_is_default(int fd) {
+    if (fd < 0 || fd >= 3) {
+        return 0;
+    }
+    if (ensure_posix_client() != 0) {
+        return 0;
+    }
+    return posix_stdio_fd[fd] == 0;
+}
+
+int capax_stdio_reset(int fd) {
+    if (fd < 0 || fd >= 3) {
+        FAIL_ERRNO(EINVAL);
+    }
+    if (ensure_posix_client() != 0) {
+        FAIL_ERRNO(EIO);
+    }
+    struct message request;
+    request.tag = MSG_POSIX_STDIO_RESET;
+    request.len = 1;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    request.words[0] = (unsigned int)fd;
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        FAIL_ERRNO(EIO);
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        FAIL_ERRNO(EIO);
+    }
+    if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        return -1;
+    }
+    posix_stdio_fd[fd] = 0;
+    return 0;
 }
 
 #define MALLOC_STATIC_MAGIC 0x53544154UL

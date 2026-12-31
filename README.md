@@ -8,7 +8,8 @@ audio, and the optional POSIX personality are user-space services.
 **Project renamed to Capax** (formerly funos).
 
 Recent POSIX increments add shell functions with `return` (ADR-0169) and
-COW-aware syscall user writes plus a fork registration barrier (ADR-0170).
+COW-aware syscall user writes plus a fork registration barrier (ADR-0170), and
+shell function-call redirection, `eval` and restorable stdio (ADR-0171).
 
 The userland/UI direction is
 POSIX-first: the kernel remains minimal, system services stay in user space,

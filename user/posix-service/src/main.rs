@@ -788,6 +788,17 @@ fn dup_source(old_fd: u32) -> Option<AppFd> {
         old_fd
     };
     if target < FIRST_APP_FD || target >= FIRST_APP_FD + MAX_APP_FDS as u32 {
+        if old_fd < 3 && target == 0 {
+            // Default stdio is implicit: there is no app fd table entry. Synthesize
+            // the equivalent console special fd so dup/dup2 can save and restore it.
+            return Some(AppFd {
+                used: true,
+                service_fd: 0,
+                socket: false,
+                pipe: 0,
+                special: 3,
+            });
+        }
         return None;
     }
     let index = (target - FIRST_APP_FD) as usize;
@@ -2658,6 +2669,22 @@ fn handle_wait(reply: u32, message: &rt::Message) {
     }
 }
 
+fn handle_stdio_reset(reply: u32, message: &rt::Message) {
+    let fd = message.words[0];
+    if fd >= 3 {
+        send_done(reply, 1);
+        return;
+    }
+    let previous = unsafe { STDIO_FD[fd as usize] };
+    unsafe {
+        STDIO_FD[fd as usize] = 0;
+    }
+    if previous != 0 {
+        let _ = close_app_fd(previous);
+    }
+    send_done(reply, 0);
+}
+
 fn handle_dup2(reply: u32, message: &rt::Message) {
     let old_fd = message.words[0];
     let new_fd = message.words[1];
@@ -2697,20 +2724,31 @@ fn handle_dup2(reply: u32, message: &rt::Message) {
         send_done(reply, 0);
         return;
     }
-    let target = if old_fd < 3 {
-        unsafe { STDIO_FD[old_fd as usize] }
-    } else {
-        let index = old_fd - FIRST_APP_FD;
-        if index as usize >= MAX_APP_FDS || !unsafe { APP_FDS[index as usize].used } {
+    // A stdio slot owns a private app-fd entry. Copy the source description
+    // instead of aliasing it so closing the source fd (or restoring an older
+    // stdio fd) cannot leave stdio pointing at a freed table slot.
+    let source = match dup_source(old_fd) {
+        Some(entry) => entry,
+        None => {
             send_done(reply, 1);
             return;
         }
-        old_fd
     };
+    let duplicate = match allocate_dup(source) {
+        Some(fd) => fd,
+        None => {
+            send_done(reply, 1);
+            return;
+        }
+    };
+    let previous = unsafe { STDIO_FD[new_fd as usize] };
     unsafe {
-        STDIO_FD[new_fd as usize] = target;
+        STDIO_FD[new_fd as usize] = duplicate;
     }
-    send_done(reply, 0);
+    if previous != 0 {
+        let _ = close_app_fd(previous);
+    }
+    send_done_value(reply, 0, duplicate);
 }
 
 fn handle_exec_reset(reply: u32, client_index: usize) {
@@ -3108,6 +3146,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_FSTAT => handle_fstat(reply, message),
         rt::MSG_POSIX_LSEEK => handle_lseek(reply, message),
         rt::MSG_POSIX_DUP => handle_dup(reply, message),
+        rt::MSG_POSIX_STDIO_RESET => handle_stdio_reset(reply, message),
         rt::MSG_POSIX_SENDTO => handle_sendto(reply, message),
         rt::MSG_POSIX_RECVFROM => handle_recvfrom(reply, message),
         _ => {}

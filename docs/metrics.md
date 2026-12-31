@@ -1880,3 +1880,13 @@ Observed markers (QEMU/TCG, one vCPU):
 - Shell smoke ~94 s under TCG (timeout 300 s).
 - CI (TCG): **395.84 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
   622,512, H618 498,832 (~25 KiB margin), native 312,760; sh.elf 82,744.
+
+## I69: eval, function-call redirection and restorable stdio (2026-12-31)
+
+- Function calls/eval save/restore stdin/stdout; implicit default stdio dup2
+  ownership, returned stdio fd, and `MSG_POSIX_STDIO_RESET`.
+- Function output/input redirect, eval plain/list/if/status/function/direct
+  redirect tests.
+- CI (TCG): **316.41 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~101 s; full initrd 626,608, H618 502,928 (~21 KiB margin), native 312,760;
+  sh.elf 86,840.

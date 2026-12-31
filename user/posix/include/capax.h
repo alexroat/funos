@@ -31,5 +31,7 @@ long capax_thread_tls_set(unsigned long tls);
 long capax_thread_tls_get(void);
 long capax_shared_create(long pages);
 long capax_shared_map(long handle);
+int capax_stdio_is_default(int fd);
+int capax_stdio_reset(int fd);
 
 #endif
