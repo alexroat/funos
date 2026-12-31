@@ -32,6 +32,9 @@ static int shell_continue_requested;
 static char shell_program_name[MAX_POSITIONAL_LENGTH] = "capax-sh";
 static char shell_positional[MAX_POSITIONAL][MAX_POSITIONAL_LENGTH];
 static int shell_positional_count;
+#define MAX_ASSIGNMENTS 8
+#define MAX_ASSIGNMENT_NAME 64
+#define MAX_ASSIGNMENT_VALUE 512
 #define MAX_FUNCTIONS 8
 #define MAX_FUNCTION_NAME 32
 #define MAX_FUNCTION_BODY 2048
@@ -375,6 +378,71 @@ static int shell_append_positional_list(char *output, size_t *length,
         }
         if (!shell_append_value(shell_positional[index], output, length,
                                 capacity, protect_all)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int shell_parse_assignment_word(const char *word, char *name,
+                                        size_t name_capacity, char *value,
+                                        size_t value_capacity) {
+    const char *cursor = word;
+    if (!shell_name_start(*cursor)) {
+        return 0;
+    }
+    size_t name_length = 0;
+    while (shell_name_character(*cursor)) {
+        if (name_length + 1 >= name_capacity) {
+            return 0;
+        }
+        name[name_length++] = *cursor++;
+    }
+    if (*cursor != '=' || name_length == 0) {
+        return 0;
+    }
+    name[name_length] = 0;
+    cursor++;
+    size_t value_length = strlen(cursor);
+    if (value_length + 1 > value_capacity) {
+        return -1;
+    }
+    memcpy(value, cursor, value_length + 1);
+    return 1;
+}
+
+static void shell_restore_temporary_assignments(char names[][MAX_ASSIGNMENT_NAME],
+                                                 char **saved, int count) {
+    for (int index = count - 1; index >= 0; index--) {
+        if (saved[index] != 0) {
+            setenv(names[index], saved[index], 1);
+            free(saved[index]);
+            saved[index] = 0;
+        } else {
+            unsetenv(names[index]);
+        }
+    }
+}
+
+static int shell_apply_temporary_assignments(char names[][MAX_ASSIGNMENT_NAME],
+                                              const char values[][MAX_ASSIGNMENT_VALUE],
+                                              int count, char **saved) {
+    for (int index = 0; index < count; index++) {
+        saved[index] = 0;
+        const char *old = getenv(names[index]);
+        if (old != 0) {
+            size_t length = strlen(old);
+            char *copy = (char *)malloc(length + 1);
+            if (copy == 0) {
+                shell_restore_temporary_assignments(names, saved, index);
+                return 0;
+            }
+            memcpy(copy, old, length + 1);
+            saved[index] = copy;
+        }
+        if (setenv(names[index], values[index], 1) != 0) {
+            shell_restore_temporary_assignments(names, saved, index + 1);
+            saved[index] = 0;
             return 0;
         }
     }
@@ -1039,6 +1107,148 @@ static int run_builtin(const char *name, char *arguments,
                 shell_positional[index][byte] = values[index][byte];
             }
         }
+        return 0;
+    }
+    if (strcmp(name, "read") == 0) {
+        char variables[16][64];
+        int variable_count = 0;
+        char copy[512];
+        size_t argument_length = strlen(arguments);
+        if (argument_length >= sizeof(copy)) {
+            command_error("read");
+            return 1;
+        }
+        memcpy(copy, arguments, argument_length + 1);
+        char *cursor = copy;
+        int options = 1;
+        while (*cursor != 0) {
+            cursor = shell_skip_separators(cursor);
+            if (*cursor == 0) {
+                break;
+            }
+            char *end = shell_find_separator(cursor);
+            char saved = *end;
+            *end = 0;
+            char decoded[64];
+            if (!shell_decode_word(cursor, decoded, sizeof(decoded))) {
+                command_error("read");
+                return 1;
+            }
+            if (options && strcmp(decoded, "-r") == 0) {
+                goto read_next_token;
+            }
+            if (options && decoded[0] == '-' && decoded[1] != 0) {
+                command_error("read");
+                return 1;
+            }
+            options = 0;
+            if (!shell_name_start(decoded[0]) || decoded[0] == 0) {
+                command_error("read");
+                return 1;
+            }
+            for (size_t index = 0; decoded[index] != 0; index++) {
+                if (!shell_name_character(decoded[index])) {
+                    command_error("read");
+                    return 1;
+                }
+            }
+            if (variable_count >= 16) {
+                command_error("read");
+                return 1;
+            }
+            strcpy(variables[variable_count], decoded);
+            variable_count++;
+        read_next_token:
+            if (saved == 0) {
+                break;
+            }
+            cursor = end + 1;
+        }
+        if (variable_count == 0) {
+            strcpy(variables[0], "REPLY");
+            variable_count = 1;
+        }
+        int saved_input = -1;
+        int saved_output = -1;
+        if (!shell_apply_redirects("read", redirect, input, &saved_input,
+                                   &saved_output)) {
+            return 1;
+        }
+        char line[512];
+        size_t length = 0;
+        int saw_data = 0;
+        int failed = 0;
+        for (;;) {
+            char byte = 0;
+            ssize_t got = read(STDIN_FILENO, &byte, 1);
+            if (got < 0) {
+                failed = 1;
+                break;
+            }
+            if (got == 0) {
+                break;
+            }
+            saw_data = 1;
+            if (byte == '\n') {
+                break;
+            }
+            if (byte == '\r') {
+                continue;
+            }
+            if (length + 1 < sizeof(line)) {
+                line[length++] = byte;
+            }
+        }
+        line[length] = 0;
+        if (failed) {
+            shell_restore_redirects(saved_input, saved_output);
+            command_error("read");
+            return 1;
+        }
+        if (!saw_data) {
+            shell_restore_redirects(saved_input, saved_output);
+            return 1;
+        }
+        while (length > 0 && (line[length - 1] == ' ' || line[length - 1] == '\t')) {
+            line[--length] = 0;
+        }
+        char *field = line;
+        while (*field == ' ' || *field == '\t') {
+            field++;
+        }
+        for (int index = 0; index < variable_count; index++) {
+            if (*field == 0) {
+                if (setenv(variables[index], "", 1) != 0) {
+                    shell_restore_redirects(saved_input, saved_output);
+                    command_error("read");
+                    return 1;
+                }
+                continue;
+            }
+            if (index == variable_count - 1) {
+                if (setenv(variables[index], field, 1) != 0) {
+                    shell_restore_redirects(saved_input, saved_output);
+                    command_error("read");
+                    return 1;
+                }
+                break;
+            }
+            char *start = field;
+            while (*field != 0 && *field != ' ' && *field != '\t') {
+                field++;
+            }
+            char *separator = field;
+            while (*field == ' ' || *field == '\t') {
+                field++;
+            }
+            *separator = 0;
+            if (setenv(variables[index], start, 1) != 0) {
+                shell_restore_redirects(saved_input, saved_output);
+                command_error("read");
+                return 1;
+            }
+        }
+        shell_restore_redirects(saved_input, saved_output);
         return 0;
     }
     if (strcmp(name, "export") == 0) {
@@ -2570,7 +2780,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest eval set return shift break continue exit; utilities: echo printf pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [elif CMD; then CMD;]... [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return, call redirection; set -- and $*/$@\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest eval set read return shift break continue exit; utilities: echo printf pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [elif CMD; then CMD;]... [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return, call redirection; set -- and $*/$@\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;
@@ -2615,33 +2825,110 @@ static int execute_line(char *line) {
     if (*command == 0) {
         return shell_last_status;
     }
-    char *arguments = shell_find_separator(command);
-    if (*arguments != 0) {
-        *arguments = 0;
-        arguments = shell_skip_separators(arguments + 1);
+    char assignment_names[MAX_ASSIGNMENTS][MAX_ASSIGNMENT_NAME];
+    char assignment_values[MAX_ASSIGNMENTS][MAX_ASSIGNMENT_VALUE];
+    int assignment_count = 0;
+    char *command_start = 0;
+    char *arguments = 0;
+    char *scan = command;
+    while (*scan != 0) {
+        char *separator = shell_find_separator(scan);
+        char separator_byte = *separator;
+        *separator = 0;
+        shell_decode_in_place(scan);
+        char name[MAX_ASSIGNMENT_NAME];
+        char value[MAX_ASSIGNMENT_VALUE];
+        int assignment = shell_parse_assignment_word(scan, name, sizeof(name),
+                                                      value, sizeof(value));
+        if (assignment < 0) {
+            command_error("assignment");
+            return 1;
+        }
+        if (assignment == 1) {
+            if (assignment_count >= MAX_ASSIGNMENTS) {
+                command_error("assignment");
+                return 1;
+            }
+            strcpy(assignment_names[assignment_count], name);
+            strcpy(assignment_values[assignment_count], value);
+            assignment_count++;
+            if (separator_byte == 0) {
+                scan = separator;
+                break;
+            }
+            scan = shell_skip_separators(separator + 1);
+            continue;
+        }
+        command_start = scan;
+        arguments = separator_byte != 0
+                        ? shell_skip_separators(separator + 1)
+                        : separator;
+        break;
     }
-    shell_decode_in_place(command);
+    if (command_start == 0) {
+        if (assignment_count == 0) {
+            return shell_last_status;
+        }
+        for (int index = 0; index < assignment_count; index++) {
+            if (setenv(assignment_names[index], assignment_values[index], 1) != 0) {
+                command_error("assignment");
+                return 1;
+            }
+        }
+        shell_last_status = 0;
+        return 0;
+    }
+    command = command_start;
     if (*command == 0) {
         return shell_last_status;
     }
+    char *saved_assignments[MAX_ASSIGNMENTS];
+    for (int index = 0; index < MAX_ASSIGNMENTS; index++) {
+        saved_assignments[index] = 0;
+    }
+    if (assignment_count != 0 &&
+        !shell_apply_temporary_assignments(assignment_names, assignment_values,
+                                            assignment_count, saved_assignments)) {
+        command_error("assignment");
+        return 1;
+    }
     if (strcmp(command, "help") == 0) {
         print_text(shell_help);
+        if (assignment_count != 0) {
+            shell_restore_temporary_assignments(assignment_names,
+                                                 saved_assignments,
+                                                 assignment_count);
+        }
         shell_last_status = 0;
         return 0;
     }
     if (shell_exit(command)) {
         shell_exit_requested = 1;
+        if (assignment_count != 0) {
+            shell_restore_temporary_assignments(assignment_names,
+                                                 saved_assignments,
+                                                 assignment_count);
+        }
         shell_last_status = 0;
         return 0;
     }
     if (shell_has_function(command)) {
         int function_result = shell_call_function(command, arguments, redirect, input);
+        if (assignment_count != 0) {
+            shell_restore_temporary_assignments(assignment_names,
+                                                 saved_assignments,
+                                                 assignment_count);
+        }
         shell_last_status = function_result & 0xff;
         return shell_last_status;
     }
     int result = run_builtin(command, arguments, redirect, input);
     if (result == -1) {
         result = run_external(command, arguments, redirect, input);
+    }
+    if (assignment_count != 0) {
+        shell_restore_temporary_assignments(assignment_names, saved_assignments,
+                                             assignment_count);
     }
     shell_last_status = result & 0xff;
     return shell_last_status;

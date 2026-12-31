@@ -1907,3 +1907,12 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **324.09 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~114 s; full initrd 630,704, H618 507,024 (~17 KiB margin), native 312,760;
   sh.elf 86,840, u.elf 33,352.
+
+## I72: assignments and read (2026-12-31)
+
+- NAME=value standalone/permanent and temporary command prefixes with env
+  save/restore; read builtin with stdin redirect, REPLY default, splitting, EOF.
+- Tests for assignments, restoration, read forms.
+- CI (TCG): **330.34 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~119 s; full initrd 634,800, H618 511,120 (~13 KiB margin), native 312,760;
+  sh.elf 90,936, u.elf 33,352.
