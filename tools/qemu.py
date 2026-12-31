@@ -611,7 +611,11 @@ def run_checked(
     while True:
         text = output.decode("utf-8", errors="replace")
         if strip_task_exit:
-            text = re.sub(r"capax: task exit code=\d+\r?\n", "", text)
+            text = re.sub(
+                r"capax: task exit code=\d+\r?\n?",
+                lambda match: " " * len(match.group(0)),
+                text,
+            )
         if script:
             while script_index < len(script):
                 expected = script[script_index]["expect"]

@@ -56,3 +56,7 @@ The earlier flat single-line and multi-line tests remain green.
   trailing commands are split but `fi`/`done` must be bare.
 - No positional parameters, arithmetic, job control or multiline quoted
   strings/line continuations.
+
+## Later change
+
+ADR-0164 removes the block-start expansion limitation: each command and loop condition is expanded at execution time.

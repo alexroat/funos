@@ -54,3 +54,7 @@ could not be handled as part of a block.
   loops re-execute already-expanded commands.
 - Still no positional parameters, arithmetic, job control or input redirection
   for builtins beyond the existing generic path.
+
+## Later change
+
+ADR-0164 removes the block-start expansion limitation: each command is expanded at execution time.

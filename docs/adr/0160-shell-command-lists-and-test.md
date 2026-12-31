@@ -58,3 +58,8 @@ Shell smoke covers:
 - The `test` utility lacks `-a`/`-o`, `[[ ]]`, regex, numeric signs/overflow
   handling, and permission details (there is no permission model).
 - Only 16 command-list segments; pipelines remain capped at four stages.
+
+## Later change
+
+ADR-0164 changes `--strip-task-exit` to same-length blanking so script
+offsets stay stable while ignoring asynchronous task-exit lines.

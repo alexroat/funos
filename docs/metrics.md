@@ -1832,3 +1832,12 @@ Observed markers (QEMU/TCG, one vCPU):
 - Nested if/else and if-in-while tests added.
 - CI (TCG): **249.17 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
   614,224, H618 490,544 (~33 KiB margin), native 312,760; sh.elf 74,456.
+
+## I63: per-command shell expansion (2026-12-31)
+
+- Raw segment splitter; per-command and per-iteration expansion; pre-expansion
+  keyword recognition; timing tests for $?/variables/loop conditions.
+- Runner task-exit blanking preserves script offsets, removing intermittent
+  shell-smoke timeouts.
+- CI (TCG): **250.86 s, 159 smoke OK, 0 warnings, 107 host tests**; image sizes
+  unchanged (full 614,224, H618 490,544, native 312,760, sh.elf 74,456).
