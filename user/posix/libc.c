@@ -1188,7 +1188,18 @@ void *mmap(void *address, size_t length, int protection, int flags,
 }
 
 int munmap(void *address, size_t length) {
-    if (address == 0 || length == 0) {
+    if (address == 0 || length == 0 ||
+        ((unsigned long)address & 4095UL) != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t pages = (length + 4095UL) / 4096UL;
+    if (pages == 0 || pages > 256) {
+        errno = EINVAL;
+        return -1;
+    }
+    long result = syscall3(0x3b, (unsigned long)address, (unsigned long)pages, 0);
+    if (result < 0) {
         errno = EINVAL;
         return -1;
     }

@@ -508,6 +508,11 @@ fn reload_user_tlb() {
 }
 
 #[cfg(feature = "task-smoke")]
+pub(crate) fn unmap_user_anon_pages_current(_base: u64, _pages: usize) -> bool {
+    false
+}
+
+#[cfg(feature = "task-smoke")]
 pub(crate) fn map_user_anon_pages_current(_frames: &[u64], _base: u64, _writable: bool) -> bool {
     false
 }

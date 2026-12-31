@@ -900,6 +900,67 @@ pub(crate) fn map_user_anon_pages_current(frames: &[u64], base: u64, writable: b
     }
     true
 }
+#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+pub(crate) fn unmap_user_anon_pages_current(base: u64, pages: usize) -> bool {
+    if pages == 0
+        || pages > USER_ANON_PAGES_MAX as usize
+        || base < USER_ANON_BASE_64
+        || base % USER_PAGE_SIZE != 0
+        || base + (pages as u64) * USER_PAGE_SIZE
+            > USER_ANON_BASE_64 + USER_ANON_PAGES_MAX * USER_PAGE_SIZE
+    {
+        return false;
+    }
+    let root = current_root();
+    let mut index = 0usize;
+    while index < pages {
+        let vaddr = base + (index as u64) * USER_PAGE_SIZE;
+        let l1_entry = read_entry(root, USER_L0_INDEX);
+        if l1_entry & 0b11 != DESC_TABLE {
+            return false;
+        }
+        let l2_entry = read_entry(l1_entry & ADDRESS_MASK, ((vaddr >> 30) & 0x1ff) as usize);
+        if l2_entry & 0b11 != DESC_TABLE {
+            return false;
+        }
+        let l3_entry = read_entry(l2_entry & ADDRESS_MASK, ((vaddr >> 21) & 0x1ff) as usize);
+        if l3_entry & 0b11 != DESC_TABLE {
+            return false;
+        }
+        let leaf = read_entry(l3_entry & ADDRESS_MASK, ((vaddr >> 12) & 0x1ff) as usize);
+        if leaf & DESC_PAGE != DESC_PAGE {
+            return false;
+        }
+        index += 1;
+    }
+    index = 0;
+    while index < pages {
+        let vaddr = base + (index as u64) * USER_PAGE_SIZE;
+        let l1_entry = read_entry(root, USER_L0_INDEX);
+        let l2_entry = read_entry(l1_entry & ADDRESS_MASK, ((vaddr >> 30) & 0x1ff) as usize);
+        let l3_entry = read_entry(l2_entry & ADDRESS_MASK, ((vaddr >> 21) & 0x1ff) as usize);
+        let l3 = l3_entry & ADDRESS_MASK;
+        let slot = ((vaddr >> 12) & 0x1ff) as usize;
+        let leaf = read_entry(l3, slot);
+        let paddr = leaf & ADDRESS_MASK;
+        write_entry(l3, slot, 0);
+        if cow_release_page(paddr) {
+            release_frame(paddr);
+        }
+        index += 1;
+    }
+    // SAFETY: the current user address space lost translations; flush the TLB.
+    unsafe {
+        asm!(
+            "dsb ish",
+            "tlbi vmalle1",
+            "dsb sy",
+            "isb",
+            options(nostack, preserves_flags),
+        );
+    }
+    true
+}
 
 #[cfg(feature = "user-smoke")]
 fn next_user_table(table: u64, index: usize) -> Option<u64> {

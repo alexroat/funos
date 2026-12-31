@@ -997,7 +997,7 @@ static int run_builtin(const char *name, const char *arguments,
             0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (second == MAP_FAILED || second == first || second[0] != 0 ||
             first[0] != 0x5a || first[8191] != 0xa5 ||
-            munmap(first, 8192) != 0 || mprotect(second, 4096, PROT_READ) != 0) {
+            mprotect(second, 4096, PROT_READ) != 0) {
             command_error("mmaptest");
             return 1;
         }
@@ -1015,7 +1015,15 @@ static int run_builtin(const char *name, const char *arguments,
         }
         int status = 0;
         if (child < 0 || waitpid(child, &status, 0) != child ||
-            !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            !WIFEXITED(status) || WEXITSTATUS(status) != 0 ||
+            munmap(first, 8192) != 0) {
+            command_error("mmaptest");
+            return 1;
+        }
+        unsigned char *reused = (unsigned char *)mmap(
+            0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (reused == MAP_FAILED || reused != first || reused[0] != 0 ||
+            reused[8191] != 0 || munmap(reused, 8192) != 0) {
             command_error("mmaptest");
             return 1;
         }

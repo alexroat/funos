@@ -706,3 +706,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0135: extended stdio (line/seek/getline/strerror/perror).
 - ADR-0136: common string/memory helpers and strdup.
 - ADR-0137: anonymous mmap through a kernel page mechanism (arm64).
+- ADR-0138: munmap and anonymous bitmap reuse.

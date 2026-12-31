@@ -1,6 +1,6 @@
 # ADR-0137: real anonymous `mmap` pages through a kernel mechanism
 
-- Status: Implemented (arm64, append-only anonymous private mappings)
+- Status: Implemented (arm64, append-only in this ADR; `munmap`/reuse added by ADR-0138)
 - Date: 2026-12-31
 - Related: ADR-0011, ADR-0102, ADR-0125
 

@@ -1584,3 +1584,13 @@ Observed markers (QEMU/TCG, one vCPU):
   native 304,568.
 - Limits: munmap/mprotect stubs, no brk, file/shared mappings, PROT_EXEC, reuse,
   ASLR, malloc integration; arm64-only mapping.
+
+## I37: real munmap and bitmap reuse (2026-12-31)
+
+- 256-bit anon bitmap, first-fit mmap, SYSCALL_ANON_UNMAP with CoW-aware frame
+  release, C munmap; mmaptest verifies exact address reuse.
+- CI: exit 0 in **375.45 s**, **159 smoke OK**, **0 warnings**, **107 host
+  tests**. Full initrd 539,256 bytes; H618 440,848 bytes (~83 KiB margin);
+  native 304,568.
+- Limits: partial ranges fail, mprotect stub, no brk/file/shared mappings,
+  ASLR/guard pages/huge pages/page-table reclaim/malloc integration; arm64 only.

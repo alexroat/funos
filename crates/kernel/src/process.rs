@@ -50,6 +50,7 @@ const NOTIFICATION_WAITERS: usize = 8;
 const MAX_SHARED_MEMORY: usize = 8;
 const MAX_SHARED_PAGES: usize = capax_abi::USER_SHARED_PAGES_MAX as usize;
 const MAX_ANON_PAGES: usize = capax_abi::USER_ANON_PAGES_MAX as usize;
+const ANON_BITSET_WORDS: usize = (MAX_ANON_PAGES + 63) / 64;
 const MAX_DMA_BUFFERS: usize = 8;
 const MAX_PROCESS_WAITERS: usize = MAX_PROCESSES;
 
@@ -205,7 +206,7 @@ struct ProcessMeta {
     exit_code: u32,
     process_object: Option<ObjectId>,
     shared: Option<usize>,
-    anon_pages: usize,
+    anon_used: [u64; ANON_BITSET_WORDS],
     dma: Option<usize>,
     surface: Option<usize>,
     waiters: WaitQueue<MAX_PROCESS_WAITERS>,
@@ -221,7 +222,7 @@ impl ProcessMeta {
             exit_code: 0,
             process_object: None,
             shared: None,
-            anon_pages: 0,
+            anon_used: [0; ANON_BITSET_WORDS],
             dma: None,
             surface: None,
             waiters: WaitQueue::new(),
@@ -492,7 +493,7 @@ pub fn create_process() -> Option<usize> {
             meta.exit_code = 0;
             meta.process_object = None;
             meta.shared = None;
-            meta.anon_pages = 0;
+            meta.anon_used = [0; ANON_BITSET_WORDS];
             meta.dma = None;
             meta.surface = None;
             meta.waiters = WaitQueue::new();
@@ -1626,6 +1627,36 @@ pub fn create_shared_memory(process: usize, pages: usize) -> SysResult<Handle> {
     result
 }
 
+fn anon_used(bits: &[u64; ANON_BITSET_WORDS], page: usize) -> bool {
+    (bits[page / 64] & (1u64 << (page % 64))) != 0
+}
+
+fn anon_set(bits: &mut [u64; ANON_BITSET_WORDS], page: usize, used: bool) {
+    let mask = 1u64 << (page % 64);
+    if used {
+        bits[page / 64] |= mask;
+    } else {
+        bits[page / 64] &= !mask;
+    }
+}
+
+fn anon_find_run(bits: &[u64; ANON_BITSET_WORDS], pages: usize) -> Option<usize> {
+    let mut run = 0usize;
+    let mut page = 0usize;
+    while page < MAX_ANON_PAGES {
+        if anon_used(bits, page) {
+            run = 0;
+        } else {
+            run += 1;
+            if run == pages {
+                return Some(page + 1 - pages);
+            }
+        }
+        page += 1;
+    }
+    None
+}
+
 pub fn map_anonymous_pages(process: usize, pages: usize) -> SysResult<u64> {
     if pages == 0 || pages > MAX_ANON_PAGES {
         return Err(Error::InvalidArgument);
@@ -1677,15 +1708,17 @@ pub fn map_anonymous_pages(process: usize, pages: usize) -> SysResult<u64> {
         }
         return Err(Error::NotFound);
     }
-    let first_page = meta.anon_pages;
-    if first_page + pages > MAX_ANON_PAGES {
-        let mut index = 0usize;
-        while index < allocated {
-            crate::memory::free_zeroed_pages(frames[index], 1);
-            index += 1;
+    let first_page = match anon_find_run(&meta.anon_used, pages) {
+        Some(page) => page,
+        None => {
+            let mut index = 0usize;
+            while index < allocated {
+                crate::memory::free_zeroed_pages(frames[index], 1);
+                index += 1;
+            }
+            return Err(Error::OutOfMemory);
         }
-        return Err(Error::OutOfMemory);
-    }
+    };
     let base = capax_abi::USER_ANON_BASE_64 + (first_page as u64) * capax_abi::USER_PAGE_SIZE;
     if !crate::arch::map_user_anon_pages_current(&frames[..pages], base, true) {
         let mut index = 0usize;
@@ -1695,21 +1728,66 @@ pub fn map_anonymous_pages(process: usize, pages: usize) -> SysResult<u64> {
         }
         return Err(Error::OutOfMemory);
     }
-    meta.anon_pages = first_page + pages;
+    let mut page = first_page;
+    while page < first_page + pages {
+        anon_set(&mut meta.anon_used, page, true);
+        page += 1;
+    }
     Ok(base)
+}
+
+pub fn unmap_anonymous_pages(process: usize, address: u64, pages: usize) -> SysResult<()> {
+    if pages == 0 || pages > MAX_ANON_PAGES {
+        return Err(Error::InvalidArgument);
+    }
+    if address < capax_abi::USER_ANON_BASE_64 || address % capax_abi::USER_PAGE_SIZE != 0 {
+        return Err(Error::InvalidArgument);
+    }
+    let start = ((address - capax_abi::USER_ANON_BASE_64) / capax_abi::USER_PAGE_SIZE) as usize;
+    if start + pages > MAX_ANON_PAGES {
+        return Err(Error::InvalidArgument);
+    }
+    let mut processes = PROCESSES.lock();
+    let table = match processes.as_mut() {
+        Some(table) => table,
+        None => return Err(Error::Internal),
+    };
+    let meta = match table.slots.get_mut(process) {
+        Some(meta) => meta,
+        None => return Err(Error::NotFound),
+    };
+    if !meta.active {
+        return Err(Error::NotFound);
+    }
+    let mut page = start;
+    while page < start + pages {
+        if !anon_used(&meta.anon_used, page) {
+            return Err(Error::InvalidArgument);
+        }
+        page += 1;
+    }
+    if !crate::arch::unmap_user_anon_pages_current(address, pages) {
+        return Err(Error::Internal);
+    }
+    let mut page = start;
+    while page < start + pages {
+        anon_set(&mut meta.anon_used, page, false);
+        page += 1;
+    }
+    Ok(())
 }
 
 pub fn inherit_anonymous_pages(parent: usize, child: usize) {
     let mut processes = PROCESSES.lock();
     if let Some(table) = processes.as_mut() {
-        let parent_pages = match table.slots.get(parent) {
-            Some(meta) if meta.active => meta.anon_pages,
-            _ => usize::MAX,
+        let parent_bits = match table.slots.get(parent) {
+            Some(meta) if meta.active => Some(meta.anon_used),
+            _ => None,
         };
-        if parent_pages != usize::MAX {
+        if let Some(bits) = parent_bits {
             if let Some(child_meta) = table.slots.get_mut(child) {
                 if child_meta.active {
-                    child_meta.anon_pages = parent_pages;
+                    child_meta.anon_used = bits;
                 }
             }
         }
@@ -1720,7 +1798,7 @@ pub fn reset_anonymous_pages(process: usize) {
     let mut processes = PROCESSES.lock();
     if let Some(table) = processes.as_mut() {
         if let Some(meta) = table.slots.get_mut(process) {
-            meta.anon_pages = 0;
+            meta.anon_used = [0; ANON_BITSET_WORDS];
         }
     }
 }
