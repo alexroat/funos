@@ -54,6 +54,31 @@ static pthread_cond_t thread_cond = PTHREAD_COND_INITIALIZER;
 static volatile unsigned long thread_counter = 0;
 static volatile int thread_cond_ready = 0;
 static volatile int thread_cond_seen = 0;
+static pthread_key_t pthread_test_key;
+static volatile int pthread_key_destructed = 0;
+static volatile int pthread_key_worker_ok = 0;
+static volatile int pthread_detach_done = 0;
+
+static void pthread_value_destructor(void *value) {
+    if (value == (void *)0x5678) {
+        pthread_key_destructed = 1;
+    }
+}
+
+static void *pthread_value_worker(void *argument) {
+    (void)argument;
+    if (pthread_setspecific(pthread_test_key, (void *)0x5678) == 0 &&
+        pthread_getspecific(pthread_test_key) == (void *)0x5678) {
+        pthread_key_worker_ok = 1;
+    }
+    return (void *)0x1111;
+}
+
+static void *pthread_detach_worker(void *argument) {
+    (void)argument;
+    pthread_detach_done = 1;
+    return (void *)0x2222;
+}
 
 static void *thread_mutex_worker(void *argument) {
     (void)argument;
@@ -1192,6 +1217,68 @@ static int run_builtin(const char *name, char *arguments,
         print_text("capax-thread: ok\n");
         return 0;
     }
+    if (strcmp(name, "pthreadtest") == 0) {
+        pthread_t self = pthread_self();
+        if (pthread_equal(self, 0) || !pthread_equal(self, self) ||
+            !pthread_equal(self, pthread_self())) {
+            command_error("pthreadtest");
+            return 1;
+        }
+        pthread_key_t key;
+        if (pthread_key_create(&key, pthread_value_destructor) != 0 ||
+            pthread_setspecific(key, (void *)0x1234) != 0 ||
+            pthread_getspecific(key) != (void *)0x1234) {
+            command_error("pthreadtest");
+            return 1;
+        }
+        pthread_test_key = key;
+        pthread_key_worker_ok = 0;
+        pthread_key_destructed = 0;
+        pthread_t worker;
+        void *worker_result = 0;
+        if (pthread_create(&worker, 0, pthread_value_worker, 0) != 0 ||
+            pthread_join(worker, &worker_result) != 0 ||
+            worker_result != (void *)0x1111 || !pthread_key_worker_ok ||
+            !pthread_key_destructed) {
+            command_error("pthreadtest");
+            return 1;
+        }
+        if (pthread_getspecific(key) != (void *)0x1234 ||
+            pthread_key_delete(key) != 0) {
+            command_error("pthreadtest");
+            return 1;
+        }
+        pthread_cond_t timeout_condition = PTHREAD_COND_INITIALIZER;
+        pthread_mutex_t timeout_mutex = PTHREAD_MUTEX_INITIALIZER;
+        struct timespec deadline;
+        if (pthread_mutex_lock(&timeout_mutex) != 0 ||
+            clock_gettime(CLOCK_REALTIME, &deadline) != 0) {
+            command_error("pthreadtest");
+            return 1;
+        }
+        deadline.tv_nsec += 20000000L;
+        if (deadline.tv_nsec >= 1000000000L) {
+            deadline.tv_sec++;
+            deadline.tv_nsec -= 1000000000L;
+        }
+        int timeout_result = pthread_cond_timedwait(&timeout_condition, &timeout_mutex, &deadline);
+        if (pthread_mutex_unlock(&timeout_mutex) != 0 || timeout_result != ETIMEDOUT) {
+            command_error("pthreadtest");
+            return 1;
+        }
+        pthread_detach_done = 0;
+        pthread_t detached;
+        if (pthread_create(&detached, 0, pthread_detach_worker, 0) != 0 ||
+            pthread_detach(detached) != 0 || pthread_join(detached, 0) == 0) {
+            command_error("pthreadtest");
+            return 1;
+        }
+        while (!pthread_detach_done) {
+            usleep(1000);
+        }
+        print_text("capax-pthread: ok\n");
+        return 0;
+    }
     if (strcmp(name, "polltest") == 0) {
         int fds[2];
         if (pipe(fds) != 0) {
@@ -2055,7 +2142,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;

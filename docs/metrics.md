@@ -1774,3 +1774,10 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **187.99 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
   601,936, H618 base 478,256 (~45 KiB margin), native 312,760; sh.elf 66,264,
   u.elf 25,160.
+
+## I56: pthread detach, keys and timed wait (2026-12-31)
+
+- pthread_detach/equal, eight TLS keys with destructors, cond_timedwait.
+- pthreadtest added to shell smoke.
+- CI (TCG): **199.97 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
+  unchanged (full 601,936, H618 478,256, native 312,760, sh.elf 66,264).

@@ -3804,12 +3804,21 @@ struct pthread_slot {
     int used;
     int errno_value;
     unsigned char pad[12];
+    void *key_values[PTHREAD_KEYS_MAX];
+    int detached;
+    int reserved;
 } __attribute__((aligned(16)));
 
 static struct pthread_slot thread_slots[PTHREAD_MAX];
 static unsigned char thread_stacks[PTHREAD_MAX][PTHREAD_STACK_SIZE]
     __attribute__((aligned(16)));
 static struct pthread_slot main_thread;
+
+struct pthread_key_slot {
+    int used;
+    void (*destructor)(void *);
+};
+static struct pthread_key_slot pthread_keys[PTHREAD_KEYS_MAX];
 
 static unsigned long pthread_read_tpidr(void) {
     unsigned long value;
@@ -3846,6 +3855,25 @@ static void tls_initialize(struct pthread_slot *slot) {
     }
 }
 
+static void pthread_run_key_destructors(struct pthread_slot *slot) {
+    for (int round = 0; round < 4; round++) {
+        int called = 0;
+        for (int key = 0; key < PTHREAD_KEYS_MAX; key++) {
+            if (!pthread_keys[key].used || pthread_keys[key].destructor == 0 ||
+                slot->key_values[key] == 0) {
+                continue;
+            }
+            void *value = slot->key_values[key];
+            slot->key_values[key] = 0;
+            pthread_keys[key].destructor(value);
+            called = 1;
+        }
+        if (!called) {
+            break;
+        }
+    }
+}
+
 static void *pthread_trampoline(void *unused) {
     (void)unused;
     struct pthread_slot *slot = (struct pthread_slot *)pthread_read_tpidr();
@@ -3854,6 +3882,7 @@ static void *pthread_trampoline(void *unused) {
     }
     void *result = slot->start(slot->arg);
     slot->result = result;
+    pthread_run_key_destructors(slot);
     slot->done = 1;
     capax_thread_exit(0);
     for (;;) {
@@ -3874,6 +3903,11 @@ int pthread_create(pthread_t *thread, const void *attr,
     if (thread == 0 || start_routine == 0) {
         return -1;
     }
+    for (int i = 0; i < PTHREAD_MAX; i++) {
+        if (thread_slots[i].used && thread_slots[i].detached && thread_slots[i].done) {
+            thread_slots[i].used = 0;
+        }
+    }
     int slot_index = -1;
     for (int i = 0; i < PTHREAD_MAX; i++) {
         if (!thread_slots[i].used) {
@@ -3891,6 +3925,10 @@ int pthread_create(pthread_t *thread, const void *attr,
     slot->done = 0;
     slot->used = 1;
     slot->errno_value = 0;
+    slot->detached = 0;
+    for (int i = 0; i < PTHREAD_KEYS_MAX; i++) {
+        slot->key_values[i] = 0;
+    }
     tls_initialize(slot);
     unsigned long stack_top =
         (unsigned long)&thread_stacks[slot_index][PTHREAD_STACK_SIZE];
@@ -3908,6 +3946,9 @@ int pthread_join(pthread_t thread, void **retval) {
         return -1;
     }
     struct pthread_slot *slot = (struct pthread_slot *)thread;
+    if (!slot->used || slot->detached) {
+        return -1;
+    }
     while (!slot->done) {
         usleep(1000);
     }
@@ -3918,10 +3959,27 @@ int pthread_join(pthread_t thread, void **retval) {
     return 0;
 }
 
+int pthread_detach(pthread_t thread) {
+    if (thread == 0) {
+        return -1;
+    }
+    struct pthread_slot *slot = (struct pthread_slot *)thread;
+    if (!slot->used || slot->detached) {
+        return -1;
+    }
+    slot->detached = 1;
+    return 0;
+}
+
+int pthread_equal(pthread_t first, pthread_t second) {
+    return first == second;
+}
+
 void pthread_exit(void *retval) {
     struct pthread_slot *slot = (struct pthread_slot *)pthread_read_tpidr();
     if (slot != 0) {
         slot->result = retval;
+        pthread_run_key_destructors(slot);
         slot->done = 1;
     }
     capax_thread_exit(0);
@@ -4003,6 +4061,83 @@ int pthread_cond_signal(pthread_cond_t *condition) {
 
 int pthread_cond_broadcast(pthread_cond_t *condition) {
     return pthread_cond_signal(condition);
+}
+
+int pthread_cond_timedwait(pthread_cond_t *condition, pthread_mutex_t *mutex,
+                           const struct timespec *abstime) {
+    if (condition == 0 || mutex == 0 || abstime == 0 || abstime->tv_sec < 0 ||
+        abstime->tv_nsec < 0 || abstime->tv_nsec >= 1000000000L) {
+        return -1;
+    }
+    unsigned int sequence = __atomic_load_n(&condition->sequence, __ATOMIC_ACQUIRE);
+    pthread_mutex_unlock(mutex);
+    int result = 0;
+    while (__atomic_load_n(&condition->sequence, __ATOMIC_ACQUIRE) == sequence) {
+        struct timespec now;
+        if (clock_gettime(CLOCK_REALTIME, &now) != 0) {
+            result = -1;
+            break;
+        }
+        if (now.tv_sec > abstime->tv_sec ||
+            (now.tv_sec == abstime->tv_sec && now.tv_nsec >= abstime->tv_nsec)) {
+            result = ETIMEDOUT;
+            break;
+        }
+        usleep(1000);
+    }
+    pthread_mutex_lock(mutex);
+    return result;
+}
+
+int pthread_key_create(pthread_key_t *key, void (*destructor)(void *)) {
+    if (key == 0) {
+        return -1;
+    }
+    for (int index = 0; index < PTHREAD_KEYS_MAX; index++) {
+        if (!pthread_keys[index].used) {
+            pthread_keys[index].used = 1;
+            pthread_keys[index].destructor = destructor;
+            for (int slot = 0; slot < PTHREAD_MAX; slot++) {
+                thread_slots[slot].key_values[index] = 0;
+            }
+            main_thread.key_values[index] = 0;
+            *key = (pthread_key_t)index;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+int pthread_key_delete(pthread_key_t key) {
+    if (key >= PTHREAD_KEYS_MAX || !pthread_keys[key].used) {
+        return -1;
+    }
+    pthread_keys[key].used = 0;
+    pthread_keys[key].destructor = 0;
+    return 0;
+}
+
+static struct pthread_slot *pthread_current_slot(void) {
+    unsigned long value = pthread_read_tpidr();
+    if (value == 0) {
+        return &main_thread;
+    }
+    return (struct pthread_slot *)value;
+}
+
+void *pthread_getspecific(pthread_key_t key) {
+    if (key >= PTHREAD_KEYS_MAX || !pthread_keys[key].used) {
+        return 0;
+    }
+    return pthread_current_slot()->key_values[key];
+}
+
+int pthread_setspecific(pthread_key_t key, const void *value) {
+    if (key >= PTHREAD_KEYS_MAX || !pthread_keys[key].used) {
+        return -1;
+    }
+    pthread_current_slot()->key_values[key] = (void *)value;
+    return 0;
 }
 
 void _exit(int status) {
