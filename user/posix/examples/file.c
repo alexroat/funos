@@ -1,5 +1,6 @@
 #include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 int main(void) {
@@ -60,5 +61,47 @@ int main(void) {
     }
     const char renamed_ok[] = "capax-rename: ok\n";
     write(1, renamed_ok, sizeof(renamed_ok) - 1);
+
+    const char replacement_source[] = "/rename-replace-source";
+    const char replacement_target[] = "/rename-replace-target";
+    const char source_contents[] = "new";
+    const char target_contents[] = "old";
+    fd = open(replacement_source, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd < 0) {
+        return 9;
+    }
+    if (write(fd, source_contents, sizeof(source_contents) - 1) != 3) {
+        return 9;
+    }
+    close(fd);
+    fd = open(replacement_target, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd < 0) {
+        return 10;
+    }
+    if (write(fd, target_contents, sizeof(target_contents) - 1) != 3) {
+        return 10;
+    }
+    close(fd);
+    if (rename(replacement_source, replacement_target) != 0) {
+        const char replace_error[] = "capax-rename-replace: failed\n";
+        write(2, replace_error, sizeof(replace_error) - 1);
+        return 11;
+    }
+    fd = open(replacement_source, O_RDONLY);
+    if (fd >= 0) {
+        close(fd);
+        return 12;
+    }
+    fd = open(replacement_target, O_RDONLY);
+    if (fd < 0) {
+        return 13;
+    }
+    length = read(fd, buffer, sizeof(buffer) - 1);
+    close(fd);
+    if (length != 3 || strncmp(buffer, source_contents, 3) != 0) {
+        return 14;
+    }
+    const char replace_ok[] = "capax-rename-replace: ok\n";
+    write(1, replace_ok, sizeof(replace_ok) - 1);
     return 0;
 }

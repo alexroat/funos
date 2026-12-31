@@ -1534,8 +1534,17 @@ fn fat_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
     if old_relative == new_relative {
         return lookup_entry(old_relative).is_some();
     }
-    if lookup_entry(old_relative).is_none() || lookup_entry(new_relative).is_some() {
-        return false;
+    let source = match lookup_entry(old_relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let destination = lookup_entry(new_relative);
+    if let Some((destination_is_dir, _)) = destination {
+        if source.0 || destination_is_dir {
+            // Directory replacement and replacing a directory with a file are
+            // not implemented yet.
+            return false;
+        }
     }
     let fs = match filesystem() {
         Some(fs) => fs,
@@ -1549,6 +1558,36 @@ fn fat_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
         Some(value) => value,
         None => return false,
     };
+    let first_attempt = {
+        let source_dir = if old_parent.is_empty() {
+            fs.root_dir()
+        } else {
+            match fs.root_dir().open_dir(old_parent) {
+                Ok(dir) => dir,
+                Err(_) => return false,
+            }
+        };
+        let destination_dir = if new_parent.is_empty() {
+            fs.root_dir()
+        } else {
+            match fs.root_dir().open_dir(new_parent) {
+                Ok(dir) => dir,
+                Err(_) => return false,
+            }
+        };
+        source_dir.rename(old_name, &destination_dir, new_name).is_ok()
+    };
+    if first_attempt {
+        return true;
+    }
+    if destination.is_none() {
+        return false;
+    }
+    // The first rename failed because the destination exists. Remove the
+    // replacement target and retry. This is intentionally not atomic.
+    if fs.root_dir().remove(new_relative).is_err() {
+        return false;
+    }
     let source_dir = if old_parent.is_empty() {
         fs.root_dir()
     } else {
@@ -1602,8 +1641,17 @@ fn ext4_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
             return false;
         }
     }
-    if ext4_resolve(new_relative).is_some() {
-        return false;
+    let destination = ext4_resolve(new_relative);
+    if destination.is_some() {
+        let destination_attr = match ext4_attr(new_relative) {
+            Some(value) => value,
+            None => return false,
+        };
+        if is_directory || destination_attr.kind == InodeFileType::S_IFDIR {
+            // Directory replacement and replacing a directory with a file are
+            // not implemented yet.
+            return false;
+        }
     }
     let (old_parent, old_name) = match ext4_parent_name(old_relative) {
         Some(value) => value,
@@ -1620,6 +1668,13 @@ fn ext4_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
     match fs.fuse_getattr(new_parent) {
         Ok(attr) if attr.kind == InodeFileType::S_IFDIR => {}
         _ => return false,
+    }
+    if destination.is_some() {
+        // Remove the existing target file before installing the new name.
+        // This is intentionally not atomic.
+        if fs.fuse_unlink(new_parent, new_name).is_err() {
+            return false;
+        }
     }
     let mut child = fs.get_inode_ref(source_inode);
     if old_parent == new_parent {

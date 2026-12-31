@@ -1749,3 +1749,10 @@ Observed markers (QEMU/TCG, one vCPU):
   u.elf 25,160.
 - Remaining: no cp recursion/multiple files, no tail -f/streaming memory bound,
   no seq step/negative forms, no fractional sleep.
+
+## I53: rename file replacement (2026-12-31)
+
+- File-to-file destination replacement on FAT32 and ext4 via non-atomic
+  remove-then-rename; directory/link semantics still unsupported.
+- CI (TCG): **195.75 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
+  unchanged (full 593,728, H618 474,144, native 312,760, fs.elf 128,704).

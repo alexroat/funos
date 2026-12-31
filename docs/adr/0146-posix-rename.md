@@ -83,3 +83,8 @@ run summary and image sizes.
   update the FS service's own cwd, which is irrelevant for the absolute paths
   sent by the POSIX service.
 - No crash-consistency/atomic replacement semantics and no ext4 journal.
+
+## Later change
+
+ADR-0154 adds non-atomic file-to-file destination replacement on FAT32 and
+ext4; directory replacement, hard links and symlinks remain unsupported.
