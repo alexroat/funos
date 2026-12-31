@@ -1901,6 +1901,17 @@ static int run_builtin(const char *name, char *arguments,
         print_text("capax-tcpserver: ok\n");
         return 0;
     }
+    if (strcmp(name, "putenvtest") == 0) {
+        static char entry[] = "CAPAX_PUTENV=ok";
+        if (putenv(entry) != 0 || getenv("CAPAX_PUTENV") == 0 ||
+            strcmp(getenv("CAPAX_PUTENV"), "ok") != 0 || clearenv() != 0 ||
+            getenv("CAPAX_PUTENV") != 0) {
+            command_error("putenvtest");
+            return 1;
+        }
+        print_text("capax-putenv: ok\n");
+        return 0;
+    }
     if (strcmp(name, "exit") == 0) {
         return 0;
     }
@@ -2044,7 +2055,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname printenv echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;

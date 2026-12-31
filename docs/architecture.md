@@ -724,3 +724,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0153: base utilities and shell `#` comments.
 - ADR-0154: file replacement in `rename`/`mv`.
 - ADR-0155: `O_APPEND`, `O_EXCL` and shell `>>`.
+- ADR-0156: `putenv`/`clearenv` and utility option polish.

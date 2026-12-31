@@ -1765,3 +1765,12 @@ Observed markers (QEMU/TCG, one vCPU):
   597,824, H618 base 474,144 (~49 KiB margin), native 312,760.
 - Remaining: no O_SYNC/directory/cloexec flags; append relies on serialized FS
   size, no atomic append protocol.
+
+## I55: putenv/clearenv and utility options (2026-12-31)
+
+- putenv/clearenv; env and all/multi-name printenv; multi-file cat; echo -n.
+- Shell test covers env|grep, printenv no-args, cat multi, echo -n/wc and
+  putenvtest/clearenv.
+- CI (TCG): **187.99 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  601,936, H618 base 478,256 (~45 KiB margin), native 312,760; sh.elf 66,264,
+  u.elf 25,160.

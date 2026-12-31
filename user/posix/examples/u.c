@@ -68,15 +68,23 @@ static int append_decimal(char *buffer, int length, int capacity, unsigned long 
 }
 
 static int utility_echo(int argc, char **argv) {
+    int first = 2;
+    int newline = 1;
+    if (argc > 2 && strcmp(argv[2], "-n") == 0) {
+        first = 3;
+        newline = 0;
+    }
     char line[256];
     int length = 0;
-    for (int i = 2; i < argc; i++) {
-        if (i > 2) {
+    for (int i = first; i < argc; i++) {
+        if (i > first) {
             length = append_text(line, length, (int)sizeof(line), " ");
         }
         length = append_text(line, length, (int)sizeof(line), argv[i]);
     }
-    length = append_text(line, length, (int)sizeof(line), "\n");
+    if (newline) {
+        length = append_text(line, length, (int)sizeof(line), "\n");
+    }
     write(1, line, (size_t)length);
     return 0;
 }
@@ -124,34 +132,44 @@ static int utility_ls(int argc, char **argv) {
     return 0;
 }
 
-static int utility_cat(int argc, char **argv) {
-    int fd;
-    if (argc < 3) {
-        fd = STDIN_FILENO;
-    } else {
-        fd = open(argv[2], O_RDONLY);
-        if (fd < 0) {
-            print_text("capax-u: cat failed\n");
-            return 1;
-        }
-    }
+static int cat_fd(int fd) {
     char buffer[64];
     for (;;) {
         ssize_t length = read(fd, buffer, sizeof(buffer));
         if (length < 0) {
-            if (fd != STDIN_FILENO) {
-                close(fd);
-            }
+            return -1;
+        }
+        if (length == 0) {
+            return 0;
+        }
+        if (write(1, buffer, (size_t)length) != length) {
+            return -1;
+        }
+    }
+}
+
+static int utility_cat(int argc, char **argv) {
+    if (argc < 3) {
+        if (cat_fd(STDIN_FILENO) != 0) {
             print_text("capax-u: cat failed\n");
             return 1;
         }
-        if (length == 0) {
-            break;
-        }
-        write(1, buffer, (size_t)length);
+        return 0;
     }
-    if (fd != STDIN_FILENO) {
-        close(fd);
+    for (int index = 2; index < argc; index++) {
+        int fd = open(argv[index], O_RDONLY);
+        if (fd < 0) {
+            print_text("capax-u: cat failed\n");
+            return 1;
+        }
+        int result = cat_fd(fd);
+        if (close(fd) != 0) {
+            result = -1;
+        }
+        if (result != 0) {
+            print_text("capax-u: cat failed\n");
+            return 1;
+        }
     }
     return 0;
 }
@@ -387,18 +405,31 @@ static int utility_mv(int argc, char **argv) {
     return 0;
 }
 
+static int utility_env(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    for (size_t index = 0; environ != 0 && environ[index] != 0; index++) {
+        print_text(environ[index]);
+        print_text("\n");
+    }
+    return 0;
+}
+
 static int utility_printenv(int argc, char **argv) {
     if (argc < 3) {
-        print_text("capax-u: printenv NAME\n");
-        return 2;
+        return utility_env(argc, argv);
     }
-    const char *value = getenv(argv[2]);
-    if (value == 0) {
-        return 1;
+    int result = 0;
+    for (int index = 2; index < argc; index++) {
+        const char *value = getenv(argv[index]);
+        if (value == 0) {
+            result = 1;
+            continue;
+        }
+        print_text(value);
+        print_text("\n");
     }
-    print_text(value);
-    print_text("\n");
-    return 0;
+    return result;
 }
 
 
@@ -672,6 +703,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(name, "mv") == 0) {
         return utility_mv(argc, argv);
+    }
+    if (strcmp(name, "env") == 0) {
+        return utility_env(argc, argv);
     }
     if (strcmp(name, "printenv") == 0) {
         return utility_printenv(argc, argv);

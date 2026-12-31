@@ -2342,6 +2342,49 @@ int unsetenv(const char *name) {
     return 0;
 }
 
+int putenv(char *string) {
+    if (string == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t name_length = 0;
+    while (string[name_length] != 0 && string[name_length] != '=') {
+        name_length++;
+    }
+    if (name_length == 0 || string[name_length] != '=') {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t count = 0;
+    if (environ != 0) {
+        while (environ[count] != 0) {
+            if (environment_entry_matches(environ[count], string, name_length)) {
+                environ[count] = string;
+                return 0;
+            }
+            count++;
+        }
+        if (count >= 32) {
+            errno = ENOMEM;
+            return -1;
+        }
+        environ[count] = string;
+        environ[count + 1] = 0;
+    }
+    return 0;
+}
+
+int clearenv(void) {
+    if (environ != 0) {
+        size_t index = 0;
+        while (index < 33 && environ[index] != 0) {
+            environ[index] = 0;
+            index++;
+        }
+    }
+    return 0;
+}
+
 long capax_spawn_caps(const char *name, const unsigned long *caps, unsigned long count) {
     if (name == 0 || caps == 0 || count == 0 || count > 8) {
         return -1;
