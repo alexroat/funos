@@ -58,3 +58,9 @@ filesystem and socket tests remained green.
 - `perfquick` and the full `perftest` baseline pass under HVF and TCG.
 - TCG CI: 209.21 s, 159 smoke OK, 0 warnings, 107 host tests; full initrd
   556,336 bytes, H618 base 444,944 bytes, native image 304,568 bytes.
+
+## Later measurement
+
+ADR-0145 adds immediate reschedule for IRQ wakes and an internal tick helper in
+the net service. The same HVF baseline then completed in 0.61 s with socket
+8.8 us and write 1.35 ms; see ADR-0145 for the full table.

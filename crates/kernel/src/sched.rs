@@ -600,6 +600,9 @@ pub fn wake_thread(id: ThreadId) -> bool {
         if !queue.enqueue(id, priority) {
             return false;
         }
+        if target == current_cpu() {
+            queue.mark_need_resched();
+        }
         target
     };
     kick_cpu(target);
@@ -802,6 +805,16 @@ pub fn on_timer_cpu(cpu: usize, context: usize) -> usize {
 /// Reschedule IPI hook: switch without advancing the timer tick.
 pub fn reschedule_cpu(cpu: usize, context: usize) -> usize {
     switch_cpu(cpu, context, false)
+}
+
+/// Whether the current CPU has a pending reschedule request.
+pub fn need_resched_current() -> bool {
+    runqueue(current_cpu()).lock().need_resched()
+}
+
+/// Reschedule the current CPU without advancing the timer tick.
+pub fn reschedule_current(context: usize) -> usize {
+    reschedule_cpu(current_cpu(), context)
 }
 
 fn switch_cpu(cpu: usize, context: usize, count_tick: bool) -> usize {

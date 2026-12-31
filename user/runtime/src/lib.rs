@@ -175,6 +175,8 @@ pub const MSG_NET_ACCEPT: u32 = 90;
 pub const MSG_NET_POLL: u32 = 91;
 pub const MSG_NET_NAME: u32 = 92;
 pub const MSG_NET_SHUTDOWN: u32 = 93;
+/// Internal wake message for a service-internal helper thread.
+pub const MSG_NET_TICK: u32 = 94;
 pub const MSG_POSIX_SOCKET: u32 = 90;
 pub const MSG_POSIX_CONNECT: u32 = 91;
 pub const MSG_POSIX_SEND: u32 = 92;
@@ -500,6 +502,12 @@ pub fn exit(code: u32) -> ! {
         syscall3(SYSCALL_EXIT, code as u64, 0, 0);
     }
     loop {}
+}
+
+/// Create a second user thread in the current process/address space.
+pub fn thread_create(entry: u64, stack_top: u64, tls: u64) -> SysResult<()> {
+    let value = unsafe { syscall3(SYSCALL_THREAD_CREATE, entry, stack_top, tls) };
+    decode(value).map(|_| ())
 }
 
 pub fn endpoint_create() -> SysResult<u32> {

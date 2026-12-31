@@ -256,6 +256,9 @@ pub fn timer_interrupt(frame: usize) -> usize {
             #[cfg(feature = "task-smoke")]
             {
                 crate::device_irq::handle_spi(intid);
+                if crate::sched::need_resched_current() {
+                    return crate::sched::reschedule_current(frame);
+                }
             }
             frame
         }

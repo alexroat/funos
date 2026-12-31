@@ -12,6 +12,7 @@ extern crate alloc;
 
 use alloc::vec;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use capax_runtime as rt;
 use capax_virtio::{Buffer, PciConfig, Transport, VirtQueue};
@@ -31,6 +32,29 @@ struct HeapStorage([u8; HEAP_SIZE]);
 
 static mut HEAP_STORAGE: HeapStorage = HeapStorage([0; HEAP_SIZE]);
 static mut HEAP_FREE: usize = 0;
+
+const TICK_STACK_SIZE: usize = 8192;
+#[repr(C, align(16))]
+struct TickStack([u8; TICK_STACK_SIZE]);
+static mut TICK_STACK: TickStack = TickStack([0; TICK_STACK_SIZE]);
+static TICK_REQUEST: AtomicU32 = AtomicU32::new(0);
+
+extern "C" fn tick_thread() -> ! {
+    loop {
+        let request = TICK_REQUEST.load(Ordering::Relaxed);
+        if request == 0 {
+            break;
+        }
+        let tick = rt::Message::new(rt::MSG_NET_TICK);
+        if rt::endpoint_send_blocking(request, &tick).is_err() {
+            break;
+        }
+        let _ = rt::sleep_millis(1);
+    }
+    loop {
+        let _ = rt::sleep_millis(1);
+    }
+}
 
 #[repr(C)]
 struct HeapBlock {
@@ -1323,6 +1347,40 @@ pub extern "C" fn _start() -> ! {
         fail();
     }
     let mut clients = [EMPTY_NET_SOCKET; MAX_NET_SOCKETS];
+    TICK_REQUEST.store(request, Ordering::Relaxed);
+    let mut event_driven = false;
+    if rt::endpoint_send(request, &rt::Message::new(rt::MSG_NET_TICK)).is_ok() {
+        let stack_top = unsafe {
+            core::ptr::addr_of_mut!(TICK_STACK) as u64 + TICK_STACK_SIZE as u64
+        };
+        if rt::thread_create(tick_thread as usize as u64, stack_top, 0).is_ok() {
+            event_driven = true;
+        }
+    }
+    if event_driven {
+        loop {
+            let message = match rt::endpoint_recv_blocking(request) {
+                Ok(message) => message,
+                Err(_) => fail(),
+            };
+            let now = Instant::from_millis(rt::monotonic_millis() as i64);
+            iface.poll(now, &mut device, &mut sockets);
+            if message.tag == rt::MSG_NET_TICK {
+                continue;
+            }
+            handle_net_request(
+                &message,
+                reply,
+                &mut iface,
+                &mut device,
+                &mut sockets,
+                &mut clients,
+            );
+            let now = Instant::from_millis(rt::monotonic_millis() as i64);
+            iface.poll(now, &mut device, &mut sockets);
+        }
+    }
+    TICK_REQUEST.store(0, Ordering::Relaxed);
     loop {
         let mut worked = false;
         let now = Instant::from_millis(rt::monotonic_millis() as i64);

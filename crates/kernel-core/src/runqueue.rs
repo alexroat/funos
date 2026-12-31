@@ -47,6 +47,10 @@ impl RunQueue {
         self.need_resched
     }
 
+    pub fn mark_need_resched(&mut self) {
+        self.need_resched = true;
+    }
+
     pub fn set_idle(&mut self, id: ThreadId) {
         self.idle = Some(id);
     }

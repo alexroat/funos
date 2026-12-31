@@ -1654,3 +1654,14 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **209.21 s, 159 smoke OK, 0 warnings, 107 host tests**.
 - Remaining: tick-based net/console wake, POSIX wait polling, disk write path,
   caches off, no automatic HVF gate.
+
+## I44: IRQ wake reschedule and event-driven net (2026-12-31)
+
+- Device IRQ wake sets `need_resched`; SPI return reschedules immediately. Net
+  helper thread sends a private tick to its own request endpoint; main blocks
+  for requests.
+- HVF baseline: full 0.61 s; open/read/close ~7-8 us, fork 0.54 ms, waitpid
+  5.2 us, socket 8.8 us, write 1.35 ms.
+- CI (TCG): **251.92 s, 159 smoke OK, 0 warnings, 107 host tests**.
+- Remaining: network/console/POSIX tick polling, caches off, no automatic HVF
+  gate.
