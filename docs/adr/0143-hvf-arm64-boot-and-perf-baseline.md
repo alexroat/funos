@@ -91,3 +91,8 @@ ADR-0144 removed idle polling in net/console services. The same HVF baseline
 then completed in 20.79 s with open/read/close/waitpid at 5.6–25.5 µs, fork
 0.56 ms, socket 13.9 ms and write 168.8 ms. The numbers in this ADR remain as
 the historical first baseline.
+
+## Later gate
+
+ADR-0151 formalises a conservative local HVF budget check around this
+baseline (`make perf-hvf-check`).

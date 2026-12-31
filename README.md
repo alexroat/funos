@@ -145,6 +145,7 @@ headless with `-display none`.
 | `make h618-sd` | assemble `out/h618/capax-h618-sd.img` (64 MiB, MBR + FAT16, U-Boot at 8 KiB, early kernel/DTBs/boot.scr) |
 | `make h618-serial-check` | build H618 init-smoke kernel + 512 KiB initrd and verify serial DTBs/boot script |
 | `make h618-serial-sd` | assemble `out/h618/capax-h618-serial-sd.img` (adds INITRD.BIN; serial-shell variant) |
+| `make perf-hvf-check` | local HVF (arm64/macOS) full perftest against explicit p50/p99/full-run budgets |
 | `make metrics` | five QEMU boots per target, median boot-to-`boot OK` and kernel sizes |
 | `make user-smoke` | all four feature images enter user mode, print `capax-user: hello`, and exit with code 42 |
 | `make user-fault-smoke` | all four feature images write to their read-only code page; the kernel handles the resulting fault |

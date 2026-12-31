@@ -719,3 +719,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0148: shell `$NAME`/`${NAME}` environment expansion.
 - ADR-0149: shell quoting and backslash escaping.
 - ADR-0150: shell `$?` and `source` scripts.
+- ADR-0151: HVF performance budget gate.

@@ -1,0 +1,17 @@
+{
+  "description": "Conservative HVF budgets for the arm64 full perftest. Budgets are intentionally much wider than the I44/I48 measurements to absorb host frequency, thermal and scheduler variance; a failure indicates an order-of-magnitude regression, not a small local change.",
+  "timer_overhead_ticks": 5,
+  "full_ms": 2000,
+  "metrics": {
+    "getpid": {"p50_ns": 500, "p99_ns": 2000},
+    "getppid": {"p50_ns": 500, "p99_ns": 2000},
+    "clock_gettime": {"p50_ns": 1000, "p99_ns": 2000},
+    "open": {"p50_ns": 50000, "p99_ns": 200000},
+    "read": {"p50_ns": 50000, "p99_ns": 200000},
+    "write": {"p50_ns": 10000000, "p99_ns": 50000000},
+    "close": {"p50_ns": 50000, "p99_ns": 200000},
+    "socket": {"p50_ns": 200000, "p99_ns": 1000000},
+    "fork": {"p50_ns": 3000000, "p99_ns": 10000000},
+    "waitpid": {"p50_ns": 100000, "p99_ns": 500000}
+  }
+}

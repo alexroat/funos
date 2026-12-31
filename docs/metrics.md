@@ -1719,3 +1719,13 @@ Observed markers (QEMU/TCG, one vCPU):
   unchanged (full 589,632, H618 470,048, native 312,760, sh.elf 62,152).
 - Remaining: no shebang/argv script execution, control flow, functions,
   comments, line continuation or positional parameters.
+
+## I50: HVF performance budget gate (2026-12-31)
+
+- `make perf-hvf-check` runs the full HVF perftest and checks p50/p99,
+  timer-overhead and full-duration budgets from `tools/perf-hvf-budgets.json`.
+- Final run: PASS; full 702 ms; open 9.2 us, read 9.7 us, close 7.9 us, socket
+  8.5 us, write 1.54 ms, fork 0.47 ms, waitpid 5.4 us; timer overhead 2 ticks.
+- CI (TCG): **200.36 s, 159 smoke OK, 0 warnings, 107 host tests**; sizes
+  unchanged (full 589,632, H618 470,048, native 312,760).
+- Limits: single run, wide budgets, HVF/macOS only, not part of TCG CI.

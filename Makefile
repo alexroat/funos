@@ -141,7 +141,7 @@ RUST_LD := $(RUSTC_SYSROOT)/lib/rustlib/$(HOST_TRIPLE)/bin/rust-lld
 CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
-.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-tcp-server-smoke posix-tcp-server-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64
+.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-tcp-server-smoke posix-tcp-server-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64 perf-hvf-check perf-hvf-check-arm64
 .PHONY: m4b-fs-ext4-smoke m4b-fs-ext4-smoke-arm64 posix-file-ext4-smoke posix-file-ext4-smoke-arm64 posix-dir-ext4-smoke posix-dir-ext4-smoke-arm64
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
@@ -1628,6 +1628,14 @@ perf-baseline-arm64: init-smoke-build-arm64 $(POSIX_PERF_ELF)
 	        --expect "capax-net: dhcp " --expect "capax-fs: mounted" \
 	        --expect "capax-posix: ready" --expect "capax-shell: ready" \
 	        --expect "capax-perf: getpid" --expect "capax-perf: done"
+
+perf-hvf-check: perf-hvf-check-arm64
+
+perf-hvf-check-arm64:
+	@mkdir -p $(ROOT)/out/arm64
+	@$(MAKE) perf-baseline-arm64 PERF_ACCEL=hvf > $(ROOT)/out/arm64/perf-hvf-latest.log 2>&1 || { tail -80 $(ROOT)/out/arm64/perf-hvf-latest.log; exit 1; }
+	@$(PYTHON) tools/perf-gate.py $(ROOT)/out/arm64/perf-hvf-latest.log $(ROOT)/tools/perf-hvf-budgets.json
+	@echo "capax-perf-gate: HVF performance budgets ok"
 
 posix-timer-smoke: posix-timer-smoke-arm64
 
