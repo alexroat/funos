@@ -77,6 +77,8 @@ struct message {
 #define MSG_POSIX_STAT_RESULT 122
 #define MSG_POSIX_DUP 123
 #define MSG_POSIX_LSEEK 124
+#define MSG_POSIX_RENAME 125
+#define MSG_POSIX_RENAME_PART 126
 #define MSG_POSIX_SENDTO 95
 #define MSG_POSIX_RECVFROM 96
 #define MSG_POSIX_DATA_FROM 97
@@ -149,7 +151,7 @@ static unsigned int posix_stdio_fd[3] = {0, 0, 0};
 static int posix_stdio_known = 0;
 static void capax_signal_dispatch(unsigned int bits);
 #define MAX_PATH 255
-#define MAX_INLINE_PATH 48
+#define MAX_INLINE_PATH 40
 #define MAX_NAME_CHUNK 44
 #define MAX_PATH_CHUNK 36
 #define MAX_WRITE 40
@@ -595,6 +597,39 @@ static int stage_path(const char *path, size_t length) {
     return 0;
 }
 
+static int stage_rename_path(unsigned int which, const char *path, size_t length) {
+    if (path == 0 || length == 0 || length > MAX_PATH) {
+        return -1;
+    }
+    size_t offset = 0;
+    while (offset < length) {
+        size_t chunk = length - offset;
+        if (chunk > 32) {
+            chunk = 32;
+        }
+        struct message request;
+        request.tag = MSG_POSIX_RENAME_PART;
+        request.len = 4 + (unsigned int)((chunk + 3) / 4);
+        for (unsigned int i = 0; i < 14; i++) {
+            request.words[i] = 0;
+        }
+        request.words[0] = which;
+        request.words[1] = (unsigned int)length;
+        request.words[2] = (unsigned int)offset;
+        request.words[3] = (unsigned int)chunk;
+        for (size_t i = 0; i < chunk; i++) {
+            request.words[4 + i / 4] |=
+                ((unsigned int)(unsigned char)path[offset + i]) << ((i % 4) * 8);
+        }
+        fill_client_ids(&request);
+        if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+            return -1;
+        }
+        offset += chunk;
+    }
+    return 0;
+}
+
 static int send_path_done(unsigned int tag, const char *path) {
     size_t length = string_length(path);
     if (length == 0 || length > MAX_PATH) {
@@ -715,6 +750,43 @@ int unlink(const char *path) {
 
 int rmdir(const char *path) {
     return send_path_done(MSG_POSIX_RMDIR, path);
+}
+
+int rename(const char *old_path, const char *new_path) {
+    if (old_path == 0 || new_path == 0) {
+        FAIL_ERRNO(EINVAL);
+    }
+    size_t old_length = string_length(old_path);
+    size_t new_length = string_length(new_path);
+    if (old_length == 0 || new_length == 0 || old_length > MAX_PATH ||
+        new_length > MAX_PATH) {
+        FAIL_ERRNO(EINVAL);
+    }
+    if (ensure_posix_client() != 0) {
+        FAIL_ERRNO(EIO);
+    }
+    if (stage_rename_path(0, old_path, old_length) != 0 ||
+        stage_rename_path(1, new_path, new_length) != 0) {
+        FAIL_ERRNO(EIO);
+    }
+    struct message request;
+    request.tag = MSG_POSIX_RENAME;
+    request.len = 0;
+    for (unsigned int i = 0; i < 14; i++) {
+        request.words[i] = 0;
+    }
+    fill_client_ids(&request);
+    if (endpoint_send_blocking(CAP_POSIX_REQUEST, &request) < 0) {
+        FAIL_ERRNO(EIO);
+    }
+    struct message reply;
+    if (endpoint_recv_blocking(posix_reply_handle, &reply) < 0) {
+        FAIL_ERRNO(EIO);
+    }
+    if (reply.tag != MSG_POSIX_DONE || reply.words[0] != 0) {
+        FAIL_ERRNO(EEXIST);
+    }
+    return 0;
 }
 
 int open(const char *path, int flags) {

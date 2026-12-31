@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdarg.h>
 
+typedef long ssize_t;
+
 #define EOF (-1)
 
 typedef struct capax_file {
@@ -41,5 +43,6 @@ int ferror(FILE *stream);
 void clearerr(FILE *stream);
 void perror(const char *prefix);
 ssize_t getline(char **lineptr, size_t *size, FILE *stream);
+int rename(const char *old_path, const char *new_path);
 
 #endif

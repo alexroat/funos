@@ -115,10 +115,10 @@ the C hello, `run cfiletest` when a filesystem is present for C file I/O,
 For the POSIX shell, click the **POSIX** desktop icon (below System) or type
 `posix` at the native prompt (equivalent to `run sh`). The prompt changes to
 `capax-sh>`; then `pwd`, `echoargs one two`, `mkdir`, `ls`, `cat`, `rmdir`,
-`rm`, `forktest`, `shmemtest` and `exectest` are available. `exit` returns to
-the native shell. `ls`, `cat`, `mkdir`, `pwd`, `rmdir`, `rm` in that shell are
-external `u` utilities. The demo disk is `out/arm64/fs-demo.img`; the filesystem is now
-hierarchical (CAPAXFS v2).
+`rm`, `mv`, `forktest`, `shmemtest` and `exectest` are available. `exit` returns to
+the native shell. `ls`, `cat`, `mkdir`, `pwd`, `rmdir`, `rm`, `mv` in that shell are
+external `u` utilities. The demo disk is `out/arm64/fs-demo.img`; the filesystem is standard
+FAT32 or ext4 (CAPAXFS retired).
 
 For the desktop demo, `make desktop-demo` opens a separate QEMU window (Cocoa on
 macOS); the serial boot logs remain in the host terminal. Smoke tests stay

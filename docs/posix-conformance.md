@@ -20,7 +20,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | Persistent hierarchical FS | I | Standard FAT32 and ext4 through the existing VFS protocol (ADR-0094/0096/0098): mount, directories, read/write, unlink/rmdir, persistence; LFN names, POSIX paths and CWD up to 255 bytes via chunked IPC; ext4 has no journal support. CAPAXFS retired. |
-| Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per client PID. |
+| Path operations | I | Absolute/relative paths, `.`/`..`; POSIX service cwd per client PID; cwd follows directory rename. |
 | open/read/write/close | P | C wrappers over `MSG_POSIX_*`; per-PID fd tables (16 clients, 16 fds, 3..18), chunks 40/52 bytes, ref-counted shared FS descriptors; general `dup`/`dup2` for files/pipes/devices; no `O_APPEND`/`O_EXCL`, socket dup, dup3/fcntl/cloexec, mode ignored (ADRs 0080/0088/0123). |
 | chdir/getcwd | P | C wrappers; cwd 255 bytes per PID with chunked getcwd, lazily cloned from parent at first POSIX request; not inherited from native shell (ADRs 0081/0088/0096). |
 | mkdir/unlink/rmdir | P | C wrappers; empty-directory check; mode ignored; no permissions. |
@@ -29,7 +29,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | lseek/dup/dup2/fcntl | P | C lseek (32-bit, files), dup/dup2 (files/pipes/specials), fcntl F_GETFL/F_SETFL O_NONBLOCK socket subset. Limits: no O_APPEND/O_EXCL, no 64-bit offsets, no socket dup, direct-console dup, dup3/cloexec or other fcntl (ADRs 0123/0124/0129). |
 | mmap/munmap/mprotect/brk | P | Real anonymous-private `mmap`/`munmap` via SYSCALL_ANON_MAP/ANON_UNMAP: fixed 384 MiB window, 256-page bitmap, first-fit reuse, CoW-aware unmap/free, fork/exec handling. `brk`/`sbrk` are libc-owned over a fixed 256 KiB mmap arena. `mprotect` enforces read/write (CoW-aware); limits: no PROT_EXEC/PROT_NONE, file/shared mappings, ASLR, malloc integration or dynamic brk growth (ADRs 0137/0138/0139). |
 | permissions/ownership/umask | N | Mode bits stored by FS but not enforced; POSIX process credentials absent. |
-| rename/link/symlink | N | FS has no such operations. |
+| rename/link/symlink | P | `rename()`/`mv` for files and directories on FAT32 and ext4 (same-parent and cross-parent; ext4 directory moves update `..` and parent link counts); renamed cwd is prefix-rewritten for `getcwd`. Limits: no destination overwrite, hard links, symlinks, cross-filesystem rename, or ext4 dir-into-itself; open FDs are path-based; FAT32 case-only renames rejected; generic EEXIST on failure (ADR-0146). |
 | /dev front-end | P | POSIX VFS special devices: `/dev/null` (EOF read, discarded write), `/dev/zero` (zero read, discarded write) and `/dev/console` (char device backed by native console out/in capabilities passed at spawn; output and one-byte input smoke-tested). Limits: only these three names; `/dev` listing via synthetic names and dir/char stat, no random/full/permissions, no device-manager bridge, no termios/line discipline/controlling tty; blocking console read is single-threaded (ADRs 0113/0132). |
 
 ## Processes, threads, signals, time, sockets
@@ -58,7 +58,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | libc I/O | P | console read/write, file open/read/write/close, stat/lstat/fstat, dup/dup2, lseek (32-bit, files), chdir/getcwd, mkdir/unlink/rmdir, string/memory helpers, static-heap malloc/free/calloc/realloc, unbuffered stdio/printf + fgets/fseek/getline, fcntl O_NONBLOCK, per-thread errno (common wrappers); no locale or scanf. |
 | Directories | P | `opendir/readdir/closedir` and stat by path/fd; no seek/tell on directories. |
 | sysroot/headers | P | Minimal own headers (`unistd.h`, `fcntl.h`, `dirent.h`, `string.h`, `sys/stat.h`, `capax.h`); not musl/POSIX-complete. |
-| Standard C library | P | Minimal own libc: static-heap + mmap-fallback malloc/free, stdio/printf plus fgets/fseek/getline, per-thread errno, string helpers, TLS, sockets; no scanf, locale, environment, dynamic libc or full POSIX. |
+| Standard C library | P | Minimal own libc: static-heap + mmap-fallback malloc/free, stdio/printf plus fgets/fseek/getline, rename, per-thread errno, string helpers, TLS, sockets; no scanf, locale, environment, dynamic libc or full POSIX. |
 | dynamic linking | N | Static ELF only. |
 
 ## Shell, utilities, tests and devices
@@ -66,7 +66,7 @@ bring-up bridge with listed limits; **N** not implemented.
 | Area / interface | Status | Evidence and limits |
 |---|---|---|
 | POSIX shell | P | C shell `run sh`: builtins help/cd/run/forktest/exit; non-builtins are external `u` commands with argv; no pipes, redirection, scripts, environment, options, job control (ADRs 0082/0083/0085). |
-| Base utilities | P | Multicall `u`: echo/pwd/ls/cat/wc/head/grep/touch/mkdir/rmdir/rm/echoargs/true/false; stdin and shell pipelines; `head -n` and plain substring grep only. No PATH, general options, multiple files, regex or `wc -l/-w/-c` (ADRs 0085/0131). |
+| Base utilities | P | Multicall `u`: echo/pwd/ls/cat/wc/head/grep/touch/mkdir/rmdir/rm/mv/echoargs/true/false; stdin and shell pipelines; `head -n` and plain substring grep only. No PATH, general options, multiple files, regex or `wc -l/-w/-c` (ADRs 0085/0131). |
 | Conformance/smoke tests | P | QEMU smokes for hello, cfile, stdin, dir, shell, FS persistence, shell/terminal/desktop, block/net/audio and H618 checks. |
 | Device handlers | P | Native user-space device-manager + display/input/block/net/audio services (ADRs 0050-0059, 0067, 0068); not exposed as POSIX devices. POSIX `/dev/null`, `/dev/zero` and `/dev/console` are VFS special devices (console backed by native console caps), not device-manager handlers (ADRs 0113/0132). |
 | Source-level compatibility | P | Applications must be compiled with `capax-cc` and adapted; no Linux binary/syscall ABI. |
@@ -77,10 +77,11 @@ bring-up bridge with listed limits; **N** not implemented.
 - `posix-file-smoke`: C `open/read/write/close` of `cfile`, persisted in host image.
 - `posix-stdin-smoke`: C `read(0)` from console.
 - `posix-dir-smoke`: C `mkdir`, `chdir`, `getcwd`, relative file, `unlink`, `rmdir`.
+- `posix-file-smoke` and `posix-dir-smoke`: file rename, directory rename, cross-parent directory move, renamed-cwd `getcwd`, and `mv` of files/directories on FAT32; the same C tests run on ext4 via `posix-file-ext4-smoke`/`posix-dir-ext4-smoke` (ADR-0146).
 - `posix-shell-smoke`: external `ls`/`mkdir`/`pwd`/`rmdir`, `run hello`, external `echoargs one two` argv, `shmemtest` shared-mapping inheritance, `exectest` (fork+execv `u` with argv), `forktest` using `fork`/`getpid`/`waitpid` with 64 concurrent POSIX calls, child marker=456, parent marker=123, status 7, cwd isolation (`cwd-ok`) and memory isolation (`memory-ok`).
 - `desktop-posix-smoke`: graphical terminal native `posix` command, `capax-sh: ready`, `pwd`, `echoargs` argv; `desktop-mouse-smoke` also clicks the POSIX launcher.
 - Full rebuild with FAT32 LFN/alloc and the H618 512 KiB serial initrd:
-  **251.92 s**, **159 smoke OK**, **0 warnings**, **105 host tests**. POSIX
+  **165.42 s**, **159 smoke OK**, **0 warnings**, **107 host tests**. POSIX
   file/dir/shell smokes use standard FAT32 images with long LFN names; C
   `open`/`read` and `opendir`/`readdir` are tested with 63/67-byte names; the
   native terminal test uses/reboots a 57-byte name; chdir/getcwd/rmdir use a

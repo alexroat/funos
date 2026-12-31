@@ -96,6 +96,30 @@ verified; it is not a roadmap promise. Milestones are in `docs/plan.md`.
   claimed from QEMU TCG.
 
 
+## I45: POSIX rename / mv over FAT32 and ext4 (2026-12-31)
+
+- Added the two-path FS/POSIX protocol (`MSG_FS_RENAME` 45,
+  `MSG_POSIX_RENAME` 125, `MSG_POSIX_RENAME_PART` 126, `FS_PATH2_OFFSET`) and
+  per-client two-path staging. No kernel syscall or ABI change.
+- FAT32 uses `fatfs::Dir::rename` for files and directories. ext4 uses the
+  low-level `dir_add_entry`/`dir_remove_entry` primitives; cross-parent
+  directory moves update `..` and old/new parent link counts. Renamed cwd is
+  prefix-updated in the POSIX service so `getcwd` follows a directory rename.
+- C `rename()` is declared in `<stdio.h>`; `u` gained `mv`; the C shell help
+  lists it. Destination replacement, hard links and symlinks remain unimplemented.
+- Fixed a real path-corruption bug: inline path messages had only 40 data bytes
+  before client IDs occupy words 12/13, so lengths 41-48 were corrupted;
+  `MAX_INLINE_PATH` is now 40. `<stdio.h>` now defines `ssize_t` itself.
+- Tests: C file rename on FAT32 and ext4 (old name gone, new content, host FAT32
+  verify), directory rename/cross-parent/cwd rename on both filesystems, and
+  shell `mv` of a file and a directory.
+- CI (TCG): **165.42 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  577,328 bytes, H618 base 461,840 bytes (~61 KiB margin), native image 312,760
+  bytes; fs.elf 128,704 bytes, u.elf 21,056 bytes, sh.elf 58,048 bytes.
+- Remaining limits: no destination overwrite, no link/symlink, no
+  cross-filesystem rename, open FDs are path-based, generic EEXIST on failure,
+  ext4 journaling absent.
+
 ## I44: immediate IRQ wake rescheduling + event-driven net service (2026-12-31)
 
 - Device IRQ wakes now set runqueue `need_resched`; the arm64 SPI path
@@ -2357,7 +2381,7 @@ Run on the Apple M1 development host with QEMU 9.2.1 (TCG), rustc 1.80.0.
 
 | Command | Observed result |
 | --- | --- |
-| `make ci` | exit 0 in 251.92 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept with peer address, two sequential connections, socket poll/select, names, TCP shutdown half-close, non-blocking accept/recv/send, socket SIGPIPE/EPIPE with MSG_NOSIGNAL and UDP bind/sendto/recvfrom), pipe/file/device poll, pthread mutex/cond, async SIGCHLD, stat/fstat, dup/dup2, lseek, malloc/free/stdio/errno, static __thread TLS, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero`/`/dev/console` POSIX devices (console via native capability), user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 107 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept, poll/select readiness, names, peer address and two sequential real host clients through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + async SIGCHLD + stdio/redirection + N-stage pipeline/stdin + thread/TLS/mutex/cond + poll + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
+| `make ci` | exit 0 in 165.42 s with Rust 1.80, FAT32/ext4, POSIX network sockets (TCP client + TCP server bind/listen/accept with peer address, two sequential connections, socket poll/select, names, TCP shutdown half-close, non-blocking accept/recv/send, socket SIGPIPE/EPIPE with MSG_NOSIGNAL and UDP bind/sendto/recvfrom), pipe/file/device poll, pthread mutex/cond, async SIGCHLD, stat/fstat, dup/dup2, lseek, malloc/free/stdio/errno, POSIX rename/mv on FAT32/ext4 files and directories, static __thread TLS, monotonic timers, process server, generic upcall mechanism, POSIX signal foundation (including pipe SIGPIPE and exec reset), stage-1 per-process stdio/redirection, user-space pipes and N-stage shell pipelines with stdin redirection, `/dev/null`/`/dev/zero`/`/dev/console` POSIX devices (console via native capability), user threads/TLS, native-only image and perf harness correctness (159 smoke, 0 warnings); fmt check, host clippy, 107 host tests, four baseline kernel builds, `h618-check` + `h618-serial-check` (H618 early + serial-initrd kernels/DTBs/boot scripts; no physical boot; optional `h618-firmware`/`h618-sd`/`h618-serial-sd` are not in CI), arm32 H3 QEMU target, real-DTB smoke assertions, four panic-smoke tests, all-target SMP/scheduler/TLB/IPC/user smokes, x86_64 and arm64 M4a visual QMP tests, `h3-smoke`, `m4b-block-smoke`, `m4b-fs-smoke` (save/cat/ls, screenshot, reboot, host image check), `m4b-fs-ext4-smoke` (ext4 save/cat/ls + reboot), `posix-file-ext4-smoke`, `posix-dir-ext4-smoke`, `m4c-net-smoke` (smoltcp DHCP/stack), `posix-net-smoke` (POSIX TCP client + UDP bind/sendto/recvfrom), `posix-tcp-server-smoke` (TCP bind/listen/accept, poll/select readiness, names, peer address and two sequential real host clients through QEMU hostfwd), `posix-timer-smoke` (clock_gettime/nanosleep), `native-smoke` (native shell without POSIX/C), `posix-shell-smoke` (fork/exec/wait through process server, upcall + POSIX signal + SIGPIPE/exec reset + async SIGCHLD + stdio/redirection + N-stage pipeline/stdin + thread/TLS/mutex/cond + poll + /dev test), `perf-harness-smoke` (counter/harness correctness under TCG), `m4c-audio-smoke` (virtio-snd tone + host WAV check), `desktop-smoke` (desktop shell + terminal window + QMP 4-pixel check), `desktop-mouse-smoke` (QMP mouse/click + shell output), all-target AP/user/scheduler/task smokes, init/shell/exec smokes, runner self-test, size check |
 
 | `make smoke` | x86_32, x86_64, arm32, arm64 all reach `capax: boot OK`; memory regions > 0; positive physical-frame counts; `capax: mmu=wx`; protocols: `multiboot1`, `pvh`, `device-tree`, `device-tree` |
 | `make smp-smoke` | all four targets boot with `-smp 2` and `-smp 4`, print `capax: cpus=2/4`, `start=apic`/`psci`, and CPU hardware ids `cpu[1] id=0x1` / `cpu[3] id=0x3` |
@@ -2693,4 +2717,5 @@ boundary
 - 2026-12-31: I41 POSIX C shell as arm64 terminal default via poshell + posix-shell feature with native fallback (ADR-0142); tests/scripts updated; CI 235.08 s, 159 smokes, 0 warnings, 107 host tests; full initrd 556,336, desktop 513,352, H618 444,944, native 304,568.
 - 2026-12-31: I42 HVF arm64 boot fix (early Normal identity map, CNTV/PPI27, per-root ASIDs) + first full perf baseline (105 s; syscalls <100 ns, service ops tick-dominated); ADR-0143; CI 265.27 s, 159 smokes, 0 warnings, 107 host tests; full initrd 556,336, H618 444,944, native 304,568.
 - 2026-12-31: I43 removed idle busy-polling in net/console services; HVF baseline 104.93 s -> 20.79 s (open/read/close/waitpid 5.6-25.5 us, fork 0.56 ms, socket 13.9 ms, write 168.8 ms); CI 209.21 s, 159 smokes, 0 warnings, 107 host tests.
+- 2026-12-31: I45 POSIX rename/mv on FAT32 and ext4 (files/dirs, cross-parent, cwd tracking), stdio.h/MAX_INLINE_PATH fixes; CI 165.42 s, 159 smokes, 0 warnings, 107 host tests; full initrd 577,328, H618 461,840, native 312,760.
 - 2026-12-31: I44 IRQ wake reschedule + event-driven net helper; HVF baseline 20.79 s -> 0.61 s (socket 13.9 ms -> 8.8 us, write 168.8 ms -> 1.35 ms); CI 251.92 s, 159 smokes, 0 warnings, 107 host tests; full initrd 560,432, H618 449,040, native 308,664.

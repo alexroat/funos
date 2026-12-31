@@ -1,5 +1,6 @@
 #include <dirent.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -70,6 +71,78 @@ int main(void) {
     if (rmdir("this-is-a-long-directory-name-that-exceeds-fifty-two-bytes") != 0) {
         write(2, rmdir_error, sizeof(rmdir_error) - 1);
         return 7;
+    }
+    if (mkdir("rename-src-dir", 0755) != 0) {
+        write(2, mkdir_error, sizeof(mkdir_error) - 1);
+        return 8;
+    }
+    if (rename("rename-src-dir", "rename-dst-dir") != 0) {
+        const char rename_error[] = "capax-dir: rename failed\n";
+        write(2, rename_error, sizeof(rename_error) - 1);
+        return 9;
+    }
+    if (chdir("rename-dst-dir") != 0) {
+        write(2, chdir_error, sizeof(chdir_error) - 1);
+        return 10;
+    }
+    if (chdir("..") != 0) {
+        write(2, chdir_error, sizeof(chdir_error) - 1);
+        return 11;
+    }
+    if (rmdir("rename-dst-dir") != 0) {
+        write(2, rmdir_error, sizeof(rmdir_error) - 1);
+        return 12;
+    }
+    if (mkdir("rename-parent-a", 0755) != 0) {
+        write(2, mkdir_error, sizeof(mkdir_error) - 1);
+        return 13;
+    }
+    if (mkdir("rename-parent-a/child", 0755) != 0) {
+        write(2, mkdir_error, sizeof(mkdir_error) - 1);
+        return 14;
+    }
+    if (rename("rename-parent-a/child", "rename-parent-b") != 0) {
+        const char rename_error[] = "capax-dir: cross-parent rename failed\n";
+        write(2, rename_error, sizeof(rename_error) - 1);
+        return 15;
+    }
+    if (chdir("rename-parent-b") != 0) {
+        write(2, chdir_error, sizeof(chdir_error) - 1);
+        return 16;
+    }
+    if (chdir("..") != 0) {
+        write(2, chdir_error, sizeof(chdir_error) - 1);
+        return 17;
+    }
+    if (rmdir("rename-parent-b") != 0 || rmdir("rename-parent-a") != 0) {
+        write(2, rmdir_error, sizeof(rmdir_error) - 1);
+        return 18;
+    }
+    if (mkdir("cwd-src-dir", 0755) != 0) {
+        write(2, mkdir_error, sizeof(mkdir_error) - 1);
+        return 19;
+    }
+    if (chdir("cwd-src-dir") != 0) {
+        write(2, chdir_error, sizeof(chdir_error) - 1);
+        return 20;
+    }
+    if (rename("/cwd-src-dir", "/cwd-dst-dir") != 0) {
+        const char rename_error[] = "capax-dir: cwd rename failed\n";
+        write(2, rename_error, sizeof(rename_error) - 1);
+        return 21;
+    }
+    if (getcwd(cwd, sizeof(cwd)) == 0 || strcmp(cwd, "/cwd-dst-dir") != 0) {
+        const char cwd_rename_error[] = "capax-dir: cwd not renamed\n";
+        write(2, cwd_rename_error, sizeof(cwd_rename_error) - 1);
+        return 22;
+    }
+    if (chdir("..") != 0) {
+        write(2, chdir_error, sizeof(chdir_error) - 1);
+        return 23;
+    }
+    if (rmdir("cwd-dst-dir") != 0) {
+        write(2, rmdir_error, sizeof(rmdir_error) - 1);
+        return 24;
     }
     write(1, ok, sizeof(ok) - 1);
     return 0;

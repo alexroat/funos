@@ -1665,3 +1665,17 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **251.92 s, 159 smoke OK, 0 warnings, 107 host tests**.
 - Remaining: network/console/POSIX tick polling, caches off, no automatic HVF
   gate.
+
+## I45: POSIX rename/mv (2026-12-31)
+
+- Files and directories can be renamed on FAT32 and ext4; ext4 cross-parent
+  directory moves update `..` and parent link counts; the POSIX cwd follows a
+  directory rename.
+- C `rename()` and `u mv`; no destination overwrite, links or symlinks.
+- Fixed inline-path truncation for path lengths 41-48 and made `stdio.h`
+  self-contained.
+- CI (TCG): **165.42 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  577,328, H618 base 461,840, native image 312,760; fs.elf 128,704, u.elf
+  21,056.
+- Remaining: no destination overwrite, links/symlinks, cross-filesystem rename,
+  environment, dynamic linking, caches, full /dev bridge.

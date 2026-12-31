@@ -1,5 +1,6 @@
 #include <dirent.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -376,6 +377,14 @@ static int utility_rm(int argc, char **argv) {
     return 0;
 }
 
+static int utility_mv(int argc, char **argv) {
+    if (argc < 4 || rename(argv[2], argv[3]) != 0) {
+        print_text("capax-u: mv failed\n");
+        return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         print_text("capax-u: utility name required\n");
@@ -417,6 +426,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(name, "rm") == 0) {
         return utility_rm(argc, argv);
+    }
+    if (strcmp(name, "mv") == 0) {
+        return utility_mv(argc, argv);
     }
     if (strcmp(name, "true") == 0) {
         return 0;

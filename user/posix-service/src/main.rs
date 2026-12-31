@@ -60,6 +60,9 @@ struct Client {
     staged_path: [u8; MAX_APP_PATH],
     staged_len: usize,
     staged_total: usize,
+    rename_paths: [[u8; MAX_APP_PATH]; 2],
+    rename_len: [usize; 2],
+    rename_total: [usize; 2],
     reply: u32,
     stdio_fd: [u32; 3],
 }
@@ -112,6 +115,9 @@ const EMPTY_CLIENT: Client = Client {
     staged_path: [0; MAX_APP_PATH],
     staged_len: 0,
     staged_total: 0,
+    rename_paths: [[0; MAX_APP_PATH]; 2],
+    rename_len: [0; 2],
+    rename_total: [0; 2],
     reply: 0,
     stdio_fd: [0; 3],
 };
@@ -193,6 +199,9 @@ static mut CWD_LEN: usize = 1;
 static mut STAGED_PATH: [u8; MAX_APP_PATH] = [0; MAX_APP_PATH];
 static mut STAGED_LEN: usize = 0;
 static mut STAGED_TOTAL: usize = 0;
+static mut RENAME_PATH: [[u8; MAX_APP_PATH]; 2] = [[0; MAX_APP_PATH]; 2];
+static mut RENAME_LEN: [usize; 2] = [0; 2];
+static mut RENAME_TOTAL: [usize; 2] = [0; 2];
 static mut STDIO_FD: [u32; 3] = [0; 3];
 
 fn fail() -> ! {
@@ -515,6 +524,35 @@ fn fs_mkdir(path: &[u8]) -> bool {
 
 fn fs_remove(path: &[u8]) -> bool {
     fs_path_done(rt::MSG_FS_REMOVE_PATH, path)
+}
+
+fn fs_rename(old_path: &[u8], new_path: &[u8]) -> bool {
+    if old_path.is_empty()
+        || new_path.is_empty()
+        || old_path.len() > 255
+        || new_path.len() > 255
+    {
+        return false;
+    }
+    let sh = shared();
+    let mut index = 0usize;
+    while index < old_path.len() {
+        sh[rt::FS_PATH_OFFSET + index] = old_path[index];
+        index += 1;
+    }
+    index = 0;
+    while index < new_path.len() {
+        sh[rt::FS_PATH2_OFFSET + index] = new_path[index];
+        index += 1;
+    }
+    let mut message = rt::Message::new(rt::MSG_FS_RENAME);
+    message.words[0] = old_path.len() as u32;
+    message.words[1] = new_path.len() as u32;
+    message.len = 2;
+    match fs_request(0, &message) {
+        Some(reply) => reply.tag == rt::MSG_FS_DONE && reply.words[0] == 0,
+        None => false,
+    }
 }
 
 fn fs_close(service_fd: u32) -> bool {
@@ -1387,6 +1425,17 @@ fn load_client(index: usize) {
             STAGED_PATH[staged_index] = CLIENTS[index].staged_path[staged_index];
             staged_index += 1;
         }
+        let mut which = 0usize;
+        while which < 2 {
+            RENAME_LEN[which] = CLIENTS[index].rename_len[which];
+            RENAME_TOTAL[which] = CLIENTS[index].rename_total[which];
+            let mut rename_index = 0usize;
+            while rename_index < MAX_APP_PATH {
+                RENAME_PATH[which][rename_index] = CLIENTS[index].rename_paths[which][rename_index];
+                rename_index += 1;
+            }
+            which += 1;
+        }
     }
 }
 
@@ -1410,6 +1459,17 @@ fn save_client(index: usize) {
         while staged_index < MAX_APP_PATH {
             CLIENTS[index].staged_path[staged_index] = STAGED_PATH[staged_index];
             staged_index += 1;
+        }
+        let mut which = 0usize;
+        while which < 2 {
+            CLIENTS[index].rename_len[which] = RENAME_LEN[which];
+            CLIENTS[index].rename_total[which] = RENAME_TOTAL[which];
+            let mut rename_index = 0usize;
+            while rename_index < MAX_APP_PATH {
+                CLIENTS[index].rename_paths[which][rename_index] = RENAME_PATH[which][rename_index];
+                rename_index += 1;
+            }
+            which += 1;
         }
     }
 }
@@ -1957,6 +2017,85 @@ fn handle_rmdir(reply_endpoint: u32, message: &rt::Message) {
         reply_endpoint,
         if fs_remove(&path[..length]) { 0 } else { 1 },
     );
+}
+
+fn update_cwd_after_rename(old_path: &[u8], new_path: &[u8]) {
+    let old_length = old_path.len();
+    let new_length = new_path.len();
+    if old_length == 0 || new_length == 0 {
+        return;
+    }
+    unsafe {
+        let cwd_length = CWD_LEN;
+        if cwd_length < old_length
+            || &CWD[..old_length] != old_path
+            || (cwd_length > old_length && CWD[old_length] != b'/')
+        {
+            return;
+        }
+        let suffix_length = cwd_length - old_length;
+        let updated_length = new_length + suffix_length;
+        if updated_length > MAX_CWD {
+            return;
+        }
+        let mut updated = [0u8; MAX_CWD];
+        let mut index = 0usize;
+        while index < new_length {
+            updated[index] = new_path[index];
+            index += 1;
+        }
+        let mut suffix = 0usize;
+        while suffix < suffix_length {
+            updated[new_length + suffix] = CWD[old_length + suffix];
+            suffix += 1;
+        }
+        let mut index = 0usize;
+        while index < updated_length {
+            CWD[index] = updated[index];
+            index += 1;
+        }
+        CWD_LEN = updated_length;
+    }
+}
+
+fn handle_rename(reply_endpoint: u32) {
+    let old_len = unsafe { RENAME_LEN[0] };
+    let new_len = unsafe { RENAME_LEN[1] };
+    if old_len == 0 || old_len > MAX_APP_PATH || new_len == 0 || new_len > MAX_APP_PATH {
+        send_done(reply_endpoint, 1);
+        unsafe {
+            RENAME_LEN = [0; 2];
+            RENAME_TOTAL = [0; 2];
+        }
+        return;
+    }
+    let mut old_absolute = [0u8; 256];
+    let mut new_absolute = [0u8; 256];
+    let old_absolute_len =
+        app_absolute(unsafe { &RENAME_PATH[0][..old_len] }, &mut old_absolute);
+    let new_absolute_len =
+        app_absolute(unsafe { &RENAME_PATH[1][..new_len] }, &mut new_absolute);
+    let ok = match (old_absolute_len, new_absolute_len) {
+        (Some(old_length), Some(new_length)) => {
+            let ok = fs_rename(
+                &old_absolute[..old_length],
+                &new_absolute[..new_length],
+            );
+            if ok {
+                update_cwd_after_rename(
+                    &old_absolute[..old_length],
+                    &new_absolute[..new_length],
+                );
+            }
+            ok
+        }
+        _ => false,
+    };
+    send_done(reply_endpoint, if ok { 0 } else { 1 });
+    unsafe {
+        RENAME_LEN = [0; 2];
+        RENAME_TOTAL = [0; 2];
+    }
 }
 
 fn handle_bind(reply: u32, message: &rt::Message) {
@@ -2900,6 +3039,43 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         save_client(index);
         return;
     }
+    if message.tag == rt::MSG_POSIX_RENAME_PART {
+        let which = message.words[0] as usize;
+        let total = message.words[1] as usize;
+        let offset = message.words[2] as usize;
+        let chunk = message.words[3] as usize;
+        if which < 2
+            && total > 0
+            && total <= MAX_APP_PATH
+            && chunk > 0
+            && chunk <= 32
+            && offset + chunk <= total
+        {
+            if offset == 0 {
+                unsafe {
+                    RENAME_LEN[which] = 0;
+                    RENAME_TOTAL[which] = total;
+                }
+            }
+            let mut bytes = [0u8; 32];
+            if unsafe { RENAME_TOTAL[which] } == total
+                && message_bytes(&message, 4, chunk, &mut bytes[..chunk])
+            {
+                let mut byte_index = 0usize;
+                while byte_index < chunk {
+                    unsafe {
+                        RENAME_PATH[which][offset + byte_index] = bytes[byte_index];
+                    }
+                    byte_index += 1;
+                }
+                unsafe {
+                    RENAME_LEN[which] = offset + chunk;
+                }
+            }
+        }
+        save_client(index);
+        return;
+    }
     match message.tag {
         rt::MSG_POSIX_OPEN => handle_open(reply, message),
         rt::MSG_POSIX_PIPE => handle_pipe(reply),
@@ -2914,6 +3090,7 @@ fn handle_message(reply_endpoint: u32, message: &rt::Message, capability: u32) {
         rt::MSG_POSIX_MKDIR => handle_mkdir(reply, message),
         rt::MSG_POSIX_UNLINK => handle_unlink(reply, message),
         rt::MSG_POSIX_RMDIR => handle_rmdir(reply, message),
+        rt::MSG_POSIX_RENAME => handle_rename(reply),
         rt::MSG_POSIX_LIST => handle_list(reply, message),
         rt::MSG_POSIX_SOCKET => handle_socket(reply, message),
         rt::MSG_POSIX_CONNECT => handle_connect(reply, message),

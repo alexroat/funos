@@ -858,18 +858,25 @@ fn mount() -> bool {
     }
 }
 
-fn copy_path_from_shared(message: &rt::Message, out: &mut [u8; MAX_PATH + 1]) -> Option<usize> {
-    let length = message.words[0] as usize;
+fn copy_path_from_shared_at(
+    length: usize,
+    offset: usize,
+    out: &mut [u8; MAX_PATH + 1],
+) -> Option<usize> {
     if length == 0 || length > MAX_PATH {
         return None;
     }
     let sh = shared();
     let mut index = 0usize;
     while index < length {
-        out[index] = sh[rt::FS_PATH_OFFSET + index];
+        out[index] = sh[offset + index];
         index += 1;
     }
     Some(length)
+}
+
+fn copy_path_from_shared(message: &rt::Message, out: &mut [u8; MAX_PATH + 1]) -> Option<usize> {
+    copy_path_from_shared_at(message.words[0] as usize, rt::FS_PATH_OFFSET, out)
 }
 
 fn valid_component(component: &[u8]) -> bool {
@@ -1494,6 +1501,178 @@ fn save_path(absolute: &[u8], length: usize) -> bool {
     file.write_all(&data_buf()[..length]).is_ok()
 }
 
+fn split_parent_name(relative: &str) -> Option<(&str, &str)> {
+    let bytes = relative.as_bytes();
+    let mut split = bytes.len();
+    while split > 0 && bytes[split - 1] != b'/' {
+        split -= 1;
+    }
+    let name = &relative[split..];
+    if name.is_empty() {
+        return None;
+    }
+    let parent = if split == 0 {
+        ""
+    } else {
+        &relative[..split - 1]
+    };
+    Some((parent, name))
+}
+
+fn fat_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
+    let old_relative = match relative_str(old_absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    let new_relative = match relative_str(new_absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    if old_relative.is_empty() || new_relative.is_empty() {
+        return false;
+    }
+    if old_relative == new_relative {
+        return lookup_entry(old_relative).is_some();
+    }
+    if lookup_entry(old_relative).is_none() || lookup_entry(new_relative).is_some() {
+        return false;
+    }
+    let fs = match filesystem() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    let (old_parent, old_name) = match split_parent_name(old_relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let (new_parent, new_name) = match split_parent_name(new_relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let source_dir = if old_parent.is_empty() {
+        fs.root_dir()
+    } else {
+        match fs.root_dir().open_dir(old_parent) {
+            Ok(dir) => dir,
+            Err(_) => return false,
+        }
+    };
+    let destination_dir = if new_parent.is_empty() {
+        fs.root_dir()
+    } else {
+        match fs.root_dir().open_dir(new_parent) {
+            Ok(dir) => dir,
+            Err(_) => return false,
+        }
+    };
+    source_dir.rename(old_name, &destination_dir, new_name).is_ok()
+}
+
+fn ext4_rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
+    let old_relative = match relative_str(old_absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    let new_relative = match relative_str(new_absolute) {
+        Some(value) => value,
+        None => return false,
+    };
+    if old_relative.is_empty() || new_relative.is_empty() {
+        return false;
+    }
+    if old_relative == new_relative {
+        return ext4_resolve(old_relative).is_some();
+    }
+    let source_inode = match ext4_resolve(old_relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let source_attr = match ext4_attr(old_relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let is_directory = source_attr.kind == InodeFileType::S_IFDIR;
+    if is_directory {
+        let old_bytes = old_relative.as_bytes();
+        let new_bytes = new_relative.as_bytes();
+        if new_bytes.len() > old_bytes.len()
+            && &new_bytes[..old_bytes.len()] == old_bytes
+            && new_bytes[old_bytes.len()] == b'/'
+        {
+            return false;
+        }
+    }
+    if ext4_resolve(new_relative).is_some() {
+        return false;
+    }
+    let (old_parent, old_name) = match ext4_parent_name(old_relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let (new_parent, new_name) = match ext4_parent_name(new_relative) {
+        Some(value) => value,
+        None => return false,
+    };
+    let fs = match ext4fs() {
+        Some(fs) => fs,
+        None => return false,
+    };
+    match fs.fuse_getattr(new_parent) {
+        Ok(attr) if attr.kind == InodeFileType::S_IFDIR => {}
+        _ => return false,
+    }
+    let mut child = fs.get_inode_ref(source_inode);
+    if old_parent == new_parent {
+        let mut parent = fs.get_inode_ref(old_parent as u32);
+        if fs.dir_add_entry(&mut parent, &child, new_name).is_err() {
+            return false;
+        }
+        if fs.dir_remove_entry(&mut parent, old_name).is_err() {
+            return false;
+        }
+        fs.write_back_inode(&mut parent);
+        return true;
+    }
+    let mut old_parent_ref = fs.get_inode_ref(old_parent as u32);
+    let mut new_parent_ref = fs.get_inode_ref(new_parent as u32);
+    if is_directory && old_parent_ref.inode.links_count() <= 1 {
+        return false;
+    }
+    if fs
+        .dir_add_entry(&mut new_parent_ref, &child, new_name)
+        .is_err()
+    {
+        return false;
+    }
+    if fs.dir_remove_entry(&mut old_parent_ref, old_name).is_err() {
+        return false;
+    }
+    if is_directory {
+        if fs.dir_remove_entry(&mut child, "..").is_err() {
+            return false;
+        }
+        if fs.dir_add_entry(&mut child, &new_parent_ref, "..").is_err() {
+            return false;
+        }
+        let old_links = old_parent_ref.inode.links_count();
+        let new_links = new_parent_ref.inode.links_count();
+        old_parent_ref.inode.set_links_count(old_links - 1);
+        new_parent_ref.inode.set_links_count(new_links + 1);
+        fs.write_back_inode(&mut child);
+    }
+    fs.write_back_inode(&mut new_parent_ref);
+    fs.write_back_inode(&mut old_parent_ref);
+    true
+}
+
+fn rename_path(old_absolute: &[u8], new_absolute: &[u8]) -> bool {
+    if is_ext4() {
+        ext4_rename_path(old_absolute, new_absolute)
+    } else {
+        fat_rename_path(old_absolute, new_absolute)
+    }
+}
+
 fn mkdir_path(absolute: &[u8]) -> bool {
     if is_ext4() {
         return ext4_mkdir_path(absolute);
@@ -1620,6 +1799,57 @@ pub extern "C" fn _start() -> ! {
             }
             send_data(fs_reply, cwd.len());
             send_done(fs_reply, 0);
+            continue;
+        }
+        if message.tag == rt::MSG_FS_RENAME {
+            let mut old_input = [0u8; MAX_PATH + 1];
+            let mut new_input = [0u8; MAX_PATH + 1];
+            let old_length = match copy_path_from_shared_at(
+                message.words[0] as usize,
+                rt::FS_PATH_OFFSET,
+                &mut old_input,
+            ) {
+                Some(value) => value,
+                None => {
+                    send_done(fs_reply, 1);
+                    continue;
+                }
+            };
+            let new_length = match copy_path_from_shared_at(
+                message.words[1] as usize,
+                rt::FS_PATH2_OFFSET,
+                &mut new_input,
+            ) {
+                Some(value) => value,
+                None => {
+                    send_done(fs_reply, 1);
+                    continue;
+                }
+            };
+            let base = cwd_bytes();
+            let mut old_absolute = [0u8; MAX_PATH + 1];
+            let mut new_absolute = [0u8; MAX_PATH + 1];
+            let old_absolute_length =
+                match absolute_path(base, &old_input[..old_length], &mut old_absolute) {
+                    Some(value) => value,
+                    None => {
+                        send_done(fs_reply, 1);
+                        continue;
+                    }
+                };
+            let new_absolute_length =
+                match absolute_path(base, &new_input[..new_length], &mut new_absolute) {
+                    Some(value) => value,
+                    None => {
+                        send_done(fs_reply, 1);
+                        continue;
+                    }
+                };
+            let ok = rename_path(
+                &old_absolute[..old_absolute_length],
+                &new_absolute[..new_absolute_length],
+            );
+            send_done(fs_reply, if ok { 0 } else { 1 });
             continue;
         }
         if message.tag == rt::MSG_FS_STAT_PATH {

@@ -49,5 +49,15 @@
   {"expect": "capax-sh> ", "send": "consoletest\r"},
   {"expect": "capax-console: ok", "send": "consoleinputtest\rQ"},
   {"expect": "capax-console-input: Q", "send": "devtest\r"},
-  {"expect": "capax-dev: ok\ncapax-sh> ", "send": "exit\r"}
+  {"expect": "capax-dev: ok\ncapax-sh> ", "send": "echo mv-data > /mv-old.txt\r"},
+  {"expect": "capax-sh> ", "send": "mv /mv-old.txt /mv-new.txt\r"},
+  {"expect": "capax-sh> ", "send": "cat /mv-new.txt\r"},
+  {"expect": "mv-data", "send": "rm /mv-new.txt\r"},
+  {"expect": "capax-sh> ", "send": "mkdir mvdir\r"},
+  {"expect": "capax-sh> ", "send": "touch mvdir/file\r"},
+  {"expect": "capax-sh> ", "send": "mv mvdir mvdir2\r"},
+  {"expect": "capax-sh> ", "send": "ls mvdir2\r"},
+  {"expect": "file", "send": "rm mvdir2/file\r"},
+  {"expect": "capax-sh> ", "send": "rmdir mvdir2\r"},
+  {"expect": "capax-sh> ", "send": "exit\r"}
 ]
