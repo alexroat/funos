@@ -432,7 +432,26 @@ pub extern "C" fn arm64_irq_dispatch(frame: *mut u64) -> *mut u64 {
 /// Unhandled vectors (current EL, IRQ, FIQ, SError, AArch32 lower EL).
 #[no_mangle]
 pub extern "C" fn arm64_unhandled_dispatch() -> ! {
-    crate::console::print(format_args!("capax: unhandled exception\n"));
+    let esr: u64;
+    let elr: u64;
+    let far: u64;
+    let spsr: u64;
+    let current_el: u64;
+    unsafe {
+        core::arch::asm!("mrs {0}, esr_el1", out(reg) esr, options(nomem, nostack));
+        core::arch::asm!("mrs {0}, elr_el1", out(reg) elr, options(nomem, nostack));
+        core::arch::asm!("mrs {0}, far_el1", out(reg) far, options(nomem, nostack));
+        core::arch::asm!("mrs {0}, spsr_el1", out(reg) spsr, options(nomem, nostack));
+        core::arch::asm!("mrs {0}, CurrentEL", out(reg) current_el, options(nomem, nostack));
+    }
+    crate::console::print(format_args!(
+        "capax: unhandled exception esr={:#x} elr={:#x} far={:#x} spsr={:#x} el={}\n",
+        esr,
+        elr,
+        far,
+        spsr,
+        (current_el >> 2) & 3
+    ));
     crate::arch::halt_forever()
 }
 

@@ -15,7 +15,7 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-#[cfg(all(feature = "user-smoke", feature = "task-smoke"))]
+#[cfg(feature = "user-smoke")]
 use crate::sync::IrqLock;
 use capax_abi::{BootInfo, MemoryKind};
 use capax_kernel_core::alloc::MAX_PHYS_BYTES;
@@ -86,6 +86,65 @@ const EMPTY_COW: CowEntry = CowEntry {
 static COW_PAGES: IrqLock<[CowEntry; COW_PAGES_MAX]> = IrqLock::new([EMPTY_COW; COW_PAGES_MAX]);
 
 static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(feature = "user-smoke")]
+const ASID_SLOTS: usize = 64;
+#[cfg(feature = "user-smoke")]
+#[derive(Clone, Copy)]
+struct AsidSlot {
+    root: u64,
+    asid: u8,
+}
+#[cfg(feature = "user-smoke")]
+const EMPTY_ASID: AsidSlot = AsidSlot { root: 0, asid: 0 };
+#[cfg(feature = "user-smoke")]
+static ASID_TABLE: IrqLock<[AsidSlot; ASID_SLOTS]> = IrqLock::new([EMPTY_ASID; ASID_SLOTS]);
+
+#[cfg(feature = "user-smoke")]
+fn asid_register(root: u64) -> Option<u8> {
+    let mut table = ASID_TABLE.lock();
+    let slot = table.iter().position(|entry| entry.root == 0)?;
+    let mut candidate = 1u16;
+    while candidate <= 255 {
+        if !table.iter().any(|entry| entry.asid as u16 == candidate) {
+            table[slot] = AsidSlot {
+                root,
+                asid: candidate as u8,
+            };
+            return Some(candidate as u8);
+        }
+        candidate += 1;
+    }
+    None
+}
+
+#[cfg(feature = "user-smoke")]
+#[cfg(feature = "task-smoke")]
+fn asid_lookup(root: u64) -> u8 {
+    let table = ASID_TABLE.lock();
+    let mut index = 0usize;
+    while index < ASID_SLOTS {
+        if table[index].root == root {
+            return table[index].asid;
+        }
+        index += 1;
+    }
+    0
+}
+
+#[cfg(feature = "user-smoke")]
+#[cfg(feature = "task-smoke")]
+fn asid_release(root: u64) {
+    let mut table = ASID_TABLE.lock();
+    let mut index = 0usize;
+    while index < ASID_SLOTS {
+        if table[index].root == root {
+            table[index] = EMPTY_ASID;
+            return;
+        }
+        index += 1;
+    }
+}
 
 // TCR_EL1: 48-bit TTBR0 VA, 4 KiB granule, inner-shareable WB/WA walks,
 // TTBR1 walks disabled (EPD1=1). IPS is filled from ID_AA64MMFR0_EL1.
@@ -377,6 +436,61 @@ fn check_direct_map(page_directories: &[u64; 4]) {
     }
 }
 
+#[repr(C, align(4096))]
+struct EarlyPageTables {
+    l0: [u64; 512],
+    l1: [u64; 512],
+    l2_low: [u64; 512],
+    l2_ram: [u64; 512],
+}
+
+static mut EARLY_PAGE_TABLES: EarlyPageTables = EarlyPageTables {
+    l0: [0; 512],
+    l1: [0; 512],
+    l2_low: [0; 512],
+    l2_ram: [0; 512],
+};
+
+/// Install a temporary identity map before any atomic operation or lock is
+/// used. With the MMU off, ARM memory defaults to Device and exclusive
+/// accesses (spinlocks) are not reliable on real hardware. The final W^X
+/// kernel tables replace this map after BootInfo parsing and allocator setup.
+pub fn enable_early_identity_map() {
+    // SAFETY: called once on the boot CPU with the MMU off; the BSS was cleared
+    // by the boot stub. No allocator or lock is touched.
+    unsafe {
+        let tables = &mut *core::ptr::addr_of_mut!(EARLY_PAGE_TABLES);
+        let l0 = tables.l0.as_mut_ptr();
+        let l1 = tables.l1.as_mut_ptr();
+        let l2_low = tables.l2_low.as_mut_ptr();
+        let l2_ram = tables.l2_ram.as_mut_ptr();
+        let l1_addr = l1 as u64;
+        let l2_low_addr = l2_low as u64;
+        let l2_ram_addr = l2_ram as u64;
+        core::ptr::write_volatile(l0, l1_addr | DESC_TABLE);
+        core::ptr::write_volatile(l1, l2_low_addr | DESC_TABLE);
+        core::ptr::write_volatile(l1.add(1), l2_ram_addr | DESC_TABLE);
+        // 0..160 MiB is Device memory (UART, GIC and other virtio-mmio).
+        let device_flags = DESC_BLOCK | SH_INNER | AF | PXN | UXN;
+        let mut index = 0usize;
+        while index < 512 {
+            core::ptr::write_volatile(l2_low.add(index), (index as u64) * TWO_MIB | device_flags);
+            index += 1;
+        }
+        // Map the first 1 GiB of RAM at 0x40000000 as Normal, EL1-executable.
+        let ram_flags = DESC_BLOCK | ATTR_NORMAL | SH_INNER | AF | UXN;
+        index = 0;
+        while index < 512 {
+            core::ptr::write_volatile(
+                l2_ram.add(index),
+                0x4000_0000u64 + (index as u64) * TWO_MIB | ram_flags,
+            );
+            index += 1;
+        }
+        enable_mmu(l0 as u64, physical_address_limit());
+    }
+}
+
 fn enable_mmu(page_table_root: u64, ips: u64) {
     let tcr = TCR_T0SZ_48BIT
         | (TCR_T0SZ_48BIT << 16)
@@ -590,6 +704,9 @@ impl UserAddressSpace {
             index += 1;
         }
         write_entry(root, USER_L0_INDEX, 0);
+        if asid_register(root).is_none() {
+            return None;
+        }
         Some(UserAddressSpace { root })
     }
 
@@ -1095,6 +1212,17 @@ pub(crate) fn switch_root(root: u64) {
     }
     // SAFETY: the target root maps the shared supervisor kernel and the proc's
     // user pages; the current kernel code/stack remain mapped.
+    let asid = if root == KERNEL_ROOT.load(Ordering::Acquire) {
+        0u64
+    } else {
+        let value = asid_lookup(root) as u64;
+        if value == 0 {
+            ((root >> 12) & 0xff).max(1)
+        } else {
+            value
+        }
+    };
+    let ttbr = root | (asid << 48) | (asid << 56);
     unsafe {
         asm!(
             "msr ttbr0_el1, {0}",
@@ -1102,7 +1230,7 @@ pub(crate) fn switch_root(root: u64) {
             "tlbi vmalle1",
             "dsb sy",
             "isb",
-            in(reg) root,
+            in(reg) ttbr,
             options(nostack, preserves_flags),
         );
     }
@@ -1634,5 +1762,6 @@ pub(crate) fn destroy_user_address_space(root: usize) {
         }
         release_frame(l1);
     }
+    asid_release(l0);
     release_frame(l0);
 }

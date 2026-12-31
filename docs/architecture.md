@@ -711,3 +711,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0140: malloc large-allocation mmap fallback.
 - ADR-0141: real read/write mprotect for anonymous pages.
 - ADR-0142: POSIX shell as the arm64 terminal default with native fallback.
+- ADR-0143: HVF arm64 boot (early identity map, virtual timer, ASIDs) and first performance baseline.

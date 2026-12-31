@@ -81,3 +81,11 @@ a QEMU/load-layout that boots the ELF under HVF, KVM, or physical H618.
   513,016 bytes; H618 base 386,944 bytes; native image 296,376 bytes.
 - `--accel hvf` failure reproduced with the current runner; raw probe prints
   `HVF`.
+
+## Update 2026-12-31
+
+HVF arm64 boot is fixed by ADR-0143 (early identity MMU, virtual timer, per-root
+ASIDs). `perf-baseline-arm64 PERF_ACCEL=hvf` now completes and produced the
+first numeric baseline in that ADR. The earlier blocker note above is kept as
+history. Service-mediated latency is still tick-dominated and caches remain
+off; the performance acceptance is not complete.

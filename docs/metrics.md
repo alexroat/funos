@@ -1633,3 +1633,15 @@ Observed markers (QEMU/TCG, one vCPU):
   margin); native 304,568; poshell 12,960.
 - Limits: UI services native; x86_64 terminal native; POSIX shell needs mounted
   filesystem (native fallback otherwise).
+
+## I42: HVF arm64 boot and first measured baseline (2026-12-31)
+
+- Early Normal identity map for atomics; virtual timer CNTV/PPI 27; per-root
+  ASID table.
+- HVF baseline (24 MHz counter, 1-tick overhead): getpid/getppid p99 83/41 ns,
+  clock p99 83 ns; open/read/close/socket/fork p50 ~40.02 ms; write p50 560.35
+  ms; waitpid p50 20.01 ms. Full run 104.93 s.
+- CI (TCG): **265.27 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  556,336 bytes, H618 444,944, native 304,568, init-smoke kernel 233,968.
+- Limits: caches off (SCTLR C/I=0), service wakeups tick-dominated, no automated
+  HVF gate, no KVM/physical H618. Not an efficiency sign-off.

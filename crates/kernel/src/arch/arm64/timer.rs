@@ -3,7 +3,7 @@
 
 use core::arch::asm;
 
-pub const TIMER_IRQ: u32 = 30;
+pub const TIMER_IRQ: u32 = 27;
 pub const RESCHEDULE_SGI: u32 = 0;
 const GIC_SPURIOUS: u32 = 1023;
 
@@ -169,24 +169,26 @@ fn timer_interval() -> u64 {
 
 fn timer_rearm() {
     let interval = timer_interval();
-    // SAFETY: CNTP_TVAL_EL0 programs the non-secure physical timer. Writing it
-    // reloads the down-counter and clears the interrupt condition.
+    // SAFETY: CNTV_TVAL_EL0 programs the virtual timer visible to this EL1
+    // guest. Writing it reloads the down-counter and clears the interrupt
+    // condition. The virtual timer is the portable guest timer under HVF/KVM;
+    // the physical timer may be trapped for the host.
     unsafe {
         asm!(
-            "msr cntp_tval_el0, {0}",
+            "msr cntv_tval_el0, {0}",
             in(reg) interval,
             options(nomem, nostack, preserves_flags),
         );
     }
 }
 
-/// Start this CPU's 100 Hz EL1 physical timer with interrupts unmasked at the
-/// timer device level. The caller must unmask IRQs in DAIF to receive the PPI.
+/// Start this CPU's 100 Hz EL1 virtual timer with interrupts unmasked at the
+/// timer device level. The caller must unmask IRQs in DAIF to receive PPI 27.
 pub fn start_local_timer() {
-    // SAFETY: CNTP_CTL_EL0 controls the non-secure physical timer for EL1.
+    // SAFETY: CNTV_CTL_EL0 controls the EL1 virtual timer.
     unsafe {
         asm!(
-            "msr cntp_ctl_el0, xzr",
+            "msr cntv_ctl_el0, xzr",
             options(nomem, nostack, preserves_flags)
         );
     }
@@ -195,7 +197,7 @@ pub fn start_local_timer() {
     unsafe {
         asm!(
             "mov x0, #1",
-            "msr cntp_ctl_el0, x0",
+            "msr cntv_ctl_el0, x0",
             out("x0") _,
             options(nomem, nostack, preserves_flags),
         );

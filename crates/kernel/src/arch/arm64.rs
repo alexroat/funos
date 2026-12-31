@@ -246,6 +246,7 @@ fn valid_fdt(address: u64) -> bool {
 
 #[no_mangle]
 pub extern "C" fn capax_boot(dtb: u64) -> ! {
+    mmu::enable_early_identity_map();
     super::arm_serial::serial_init();
     // Real ARM bootloaders pass the DTB pointer in x0. QEMU's ELF direct boot
     // does not populate that register, and U-Boot's bootelf may pass argc
