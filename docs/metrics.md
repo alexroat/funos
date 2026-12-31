@@ -1603,3 +1603,13 @@ Observed markers (QEMU/TCG, one vCPU):
   native 304,568.
 - Limits: libc-owned fixed arena, not ELF/kernel break, no dynamic growth/unmap
   on shrink/malloc integration/ASLR.
+
+## I39: malloc mmap fallback (2026-12-31)
+
+- >8 KiB and static-exhausted malloc uses anonymous mmap + magic header;
+  free munmaps; realloc across kinds; large/realloc test.
+- CI: exit 0 in **234.96 s**, **159 smoke OK**, **0 warnings**, **107 host
+  tests**. Full initrd 543,352 bytes; H618 444,944 bytes (~79 KiB margin);
+  native 304,568.
+- Limits: per-allocation mapping, no pooling/threshold tuning, no mremap/
+  aligned_alloc/stats; static heap fixed.

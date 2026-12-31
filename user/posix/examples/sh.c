@@ -1217,6 +1217,19 @@ static int run_builtin(const char *name, const char *arguments,
         free(third);
         free(zeroed);
         free(grown);
+        unsigned char *large = (unsigned char *)malloc(40000);
+        if (large == 0) {
+            command_error("malloctest");
+            return 1;
+        }
+        large[0] = 0x11;
+        large[39999] = 0x22;
+        large = (unsigned char *)realloc(large, 50000);
+        if (large == 0 || large[0] != 0x11 || large[39999] != 0x22) {
+            command_error("malloctest");
+            return 1;
+        }
+        free(large);
         print_text("capax-malloc: ok\n");
         return 0;
     }

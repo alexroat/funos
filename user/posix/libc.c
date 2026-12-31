@@ -2725,6 +2725,10 @@ int dup2(int oldfd, int newfd) {
     return newfd;
 }
 
+#define MALLOC_STATIC_MAGIC 0x53544154UL
+#define MALLOC_MMAP_MAGIC 0x4d4d4150UL
+#define MALLOC_MMAP_THRESHOLD 8192UL
+
 struct malloc_block {
     unsigned long size;
     struct malloc_block *next;
@@ -2753,17 +2757,47 @@ static void malloc_init(void) {
     malloc_head->size = sizeof(malloc_heap) - sizeof(struct malloc_block);
     malloc_head->next = 0;
     malloc_head->free = 1;
+    malloc_head->pad = MALLOC_STATIC_MAGIC;
+}
+
+static void *malloc_mmap_block(size_t size) {
+    if (size > (size_t)-1 - sizeof(struct malloc_block)) {
+        errno = ENOMEM;
+        return 0;
+    }
+    size_t payload = (size + 15UL) & ~15UL;
+    size_t total = payload + sizeof(struct malloc_block);
+    size_t pages = (total + 4095UL) / 4096UL;
+    if (pages == 0 || pages > 256) {
+        errno = ENOMEM;
+        return 0;
+    }
+    void *region = mmap(0, pages * 4096UL, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (region == MAP_FAILED) {
+        errno = ENOMEM;
+        return 0;
+    }
+    struct malloc_block *block = (struct malloc_block *)region;
+    block->size = payload;
+    block->next = 0;
+    block->free = 0;
+    block->pad = MALLOC_MMAP_MAGIC;
+    return (void *)(block + 1);
 }
 
 void *malloc(size_t size) {
     if (size == 0) {
         size = 1;
     }
-    if (size > sizeof(malloc_heap)) {
+    if (size > (size_t)-1 - 16) {
         errno = ENOMEM;
         return 0;
     }
     size = (size + 15UL) & ~15UL;
+    if (size > MALLOC_MMAP_THRESHOLD) {
+        return malloc_mmap_block(size);
+    }
     malloc_lock_acquire();
     malloc_init();
     struct malloc_block *block = malloc_head;
@@ -2775,6 +2809,7 @@ void *malloc(size_t size) {
                 remainder->size = block->size - size - sizeof(struct malloc_block);
                 remainder->next = block->next;
                 remainder->free = 1;
+                remainder->pad = MALLOC_STATIC_MAGIC;
                 block->size = size;
                 block->next = remainder;
             }
@@ -2785,8 +2820,7 @@ void *malloc(size_t size) {
         block = block->next;
     }
     malloc_lock_release();
-    errno = ENOMEM;
-    return 0;
+    return malloc_mmap_block(size);
 }
 
 void free(void *pointer) {
@@ -2795,6 +2829,12 @@ void free(void *pointer) {
     }
     struct malloc_block *block =
         ((struct malloc_block *)pointer) - 1;
+    if (block->pad == MALLOC_MMAP_MAGIC) {
+        size_t total = (size_t)block->size + sizeof(struct malloc_block);
+        size_t bytes = (total + 4095UL) & ~4095UL;
+        (void)munmap(block, bytes);
+        return;
+    }
     malloc_lock_acquire();
     block->free = 1;
     struct malloc_block *cursor = malloc_head;
