@@ -164,7 +164,8 @@ static int shell_name_character(char character) {
 
 static int shell_syntax_character(unsigned char character) {
     return character == SHELL_ESCAPE || character == SHELL_EMPTY || character == '|' ||
-           character == '>' || character == '<';
+           character == '>' || character == '<' || character == ';' ||
+           character == '&';
 }
 
 static int shell_special_character(unsigned char character) {
@@ -564,6 +565,7 @@ static int build_utility_stream(char *segment, char *stream, size_t *length) {
 }
 
 #define MAX_PIPELINE_STAGES 4
+#define MAX_COMMAND_SEGMENTS 16
 
 static pid_t spawn_pipeline_child(char *stream, size_t length, int stage,
                                   int stages, int fds[MAX_PIPELINE_STAGES - 1][2]) {
@@ -2083,7 +2085,8 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
                 continue;
             }
             if (character == ' ' || character == '\t' || character == '|' ||
-                character == '>' || character == '<') {
+                character == '>' || character == '<' || character == ';' ||
+                character == '&') {
                 at_word_start = 1;
             } else {
                 at_word_start = 0;
@@ -2162,7 +2165,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest pthreadtest exit; utilities: echo pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;
@@ -2234,6 +2237,76 @@ static int execute_line(char *line) {
     return shell_last_status;
 }
 
+static int execute_expanded_list(char *line) {
+    char *segments[MAX_COMMAND_SEGMENTS];
+    unsigned char operators[MAX_COMMAND_SEGMENTS];
+    int count = 0;
+    char *start = line;
+    char *cursor = line;
+    while (*cursor != 0) {
+        if (*cursor == SHELL_ESCAPE) {
+            cursor += cursor[1] != 0 ? 2 : 1;
+            continue;
+        }
+        if (*cursor == SHELL_EMPTY) {
+            cursor++;
+            continue;
+        }
+        unsigned char operator = 0;
+        int width = 1;
+        if (*cursor == ';') {
+            operator = ';';
+        } else if (*cursor == '&' && cursor[1] == '&') {
+            operator = '&';
+            width = 2;
+        } else if (*cursor == '|' && cursor[1] == '|') {
+            operator = '|';
+            width = 2;
+        }
+        if (operator != 0) {
+            if (count >= MAX_COMMAND_SEGMENTS) {
+                command_error("commands");
+                shell_last_status = 1;
+                return 1;
+            }
+            *cursor = 0;
+            segments[count] = start;
+            operators[count] = operator;
+            count++;
+            start = cursor + width;
+            cursor += width;
+            continue;
+        }
+        cursor++;
+    }
+    if (count >= MAX_COMMAND_SEGMENTS) {
+        command_error("commands");
+        shell_last_status = 1;
+        return 1;
+    }
+    segments[count] = start;
+    operators[count] = 0;
+    count++;
+    int status = shell_last_status;
+    unsigned char previous = 0;
+    for (int index = 0; index < count; index++) {
+        char *segment = shell_skip_separators(segments[index]);
+        shell_trim_trailing_separators(segment);
+        int should_run = index == 0 || previous == ';' ||
+                         (previous == '&' && status == 0) ||
+                         (previous == '|' && status != 0);
+        if (should_run && *segment != 0) {
+            status = execute_line(segment);
+        }
+        previous = operators[index];
+        if (shell_exit_requested) {
+            break;
+        }
+    }
+    shell_last_status = status & 0xff;
+    return shell_last_status;
+}
+
 static int execute_text(const char *text) {
     char line[512];
     if (!expand_environment(text, line, sizeof(line))) {
@@ -2241,7 +2314,7 @@ static int execute_text(const char *text) {
         shell_last_status = 1;
         return 1;
     }
-    return execute_line(line);
+    return execute_expanded_list(line);
 }
 
 static int shell_run_file(const char *path, const char *label) {

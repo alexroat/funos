@@ -1750,7 +1750,7 @@ posix-shell-smoke-arm64: init-smoke-build-arm64 $(POSIX_SHELL_ELF)
 	@$(FAT32) format --output $(ROOT)/out/arm64/posix-shell.img --size-mb $(FAT32_SIZE_MB)
 	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
 	        --smoke --initrd out/arm64/initrd.img --block out/arm64/posix-shell.img \
-	        --timeout 90 --script tools/posix-shell-smoke.json \
+	        --timeout 90 --strip-task-exit --script tools/posix-shell-smoke.json \
 	        --expect "capax-posix: ready" --expect "capax-shell: ready" \
 	        --expect "capax-sh: ready" --expect "capax-hello: hello from C" \
 	        --expect "capax-args: 3 echoargs one two" \

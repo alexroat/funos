@@ -659,6 +659,81 @@ static int utility_dirname(int argc, char **argv) {
     return 0;
 }
 
+
+static int utility_test(int argc, char **argv) {
+    int first = 2;
+    int last = argc;
+    if (strcmp(argv[1], "[") == 0) {
+        if (argc < 4 || strcmp(argv[argc - 1], "]") != 0) {
+            print_text("capax-u: test failed\n");
+            return 2;
+        }
+        last = argc - 1;
+    }
+    int negate = 0;
+    if (first < last && strcmp(argv[first], "!") == 0) {
+        negate = 1;
+        first++;
+    }
+    int count = last - first;
+    int result = 2;
+    if (count == 0) {
+        result = 1;
+    } else if (count == 1) {
+        result = argv[first][0] != 0 ? 0 : 1;
+    } else if (count == 2) {
+        const char *operation = argv[first];
+        const char *value = argv[first + 1];
+        struct stat info;
+        if (strcmp(operation, "-e") == 0 || strcmp(operation, "-r") == 0 ||
+            strcmp(operation, "-w") == 0) {
+            result = stat(value, &info) == 0 ? 0 : 1;
+        } else if (strcmp(operation, "-f") == 0) {
+            result = stat(value, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG ? 0 : 1;
+        } else if (strcmp(operation, "-d") == 0) {
+            result = stat(value, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR ? 0 : 1;
+        } else if (strcmp(operation, "-z") == 0) {
+            result = value[0] == 0 ? 0 : 1;
+        } else if (strcmp(operation, "-n") == 0) {
+            result = value[0] != 0 ? 0 : 1;
+        }
+    } else if (count == 3) {
+        const char *left = argv[first];
+        const char *operation = argv[first + 1];
+        const char *right = argv[first + 2];
+        int left_number = 0;
+        int right_number = 0;
+        if (strcmp(operation, "=") == 0) {
+            result = strcmp(left, right) == 0 ? 0 : 1;
+        } else if (strcmp(operation, "!=") == 0) {
+            result = strcmp(left, right) != 0 ? 0 : 1;
+        } else if (parse_decimal(left, &left_number) == 0 &&
+                   parse_decimal(right, &right_number) == 0) {
+            if (strcmp(operation, "-eq") == 0) {
+                result = left_number == right_number ? 0 : 1;
+            } else if (strcmp(operation, "-ne") == 0) {
+                result = left_number != right_number ? 0 : 1;
+            } else if (strcmp(operation, "-lt") == 0) {
+                result = left_number < right_number ? 0 : 1;
+            } else if (strcmp(operation, "-le") == 0) {
+                result = left_number <= right_number ? 0 : 1;
+            } else if (strcmp(operation, "-gt") == 0) {
+                result = left_number > right_number ? 0 : 1;
+            } else if (strcmp(operation, "-ge") == 0) {
+                result = left_number >= right_number ? 0 : 1;
+            }
+        }
+    }
+    if (result == 2) {
+        print_text("capax-u: test failed\n");
+        return 2;
+    }
+    if (negate) {
+        result = result == 0 ? 1 : 0;
+    }
+    return result;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         print_text("capax-u: utility name required\n");
@@ -703,6 +778,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(name, "mv") == 0) {
         return utility_mv(argc, argv);
+    }
+    if (strcmp(name, "test") == 0 || strcmp(name, "[") == 0) {
+        return utility_test(argc, argv);
     }
     if (strcmp(name, "env") == 0) {
         return utility_env(argc, argv);

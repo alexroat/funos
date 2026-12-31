@@ -1797,3 +1797,14 @@ Observed markers (QEMU/TCG, one vCPU):
 - dir.c tests both success and rejection.
 - CI (TCG): **238.63 s** under host load, 159 smoke OK, 0 warnings, 107 host
   tests; image sizes unchanged (full 601,936, H618 478,256, native 312,760).
+
+## I59: shell command lists and test/[ (2026-12-31)
+
+- `;`, `&&`, `||` command lists; `test`/`[`; prototyped semicolon/ampersand
+  protection; qemu `--strip-task-exit` for shell smoke.
+- CI initially failed on a task-exit line interleaving with multi-file cat; the
+  test now counts via `| wc`, and the runner ignores exit-code lines for script
+  matching.
+- CI (TCG): **227.34 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  606,032, H618 482,352 (~41 KiB margin), native 312,760; u.elf 29,256,
+  sh.elf 66,264.

@@ -549,6 +549,7 @@ def run_checked(
     audio=False,
     audio_backend="none",
     mouse=False,
+    strip_task_exit=False,
 ):
     if not os.path.exists(kernel):
         print("capax: kernel image not found: {}".format(kernel), file=sys.stderr)
@@ -608,10 +609,13 @@ def run_checked(
     failure_reason = ""
 
     while True:
+        text = output.decode("utf-8", errors="replace")
+        if strip_task_exit:
+            text = re.sub(r"capax: task exit code=\d+\r?\n", "", text)
         if script:
             while script_index < len(script):
-                expected = script[script_index]["expect"].encode("utf-8")
-                index = output.find(expected, script_offset)
+                expected = script[script_index]["expect"]
+                index = text.find(expected, script_offset)
                 if index < 0:
                     break
                 script_offset = index + len(expected)
@@ -840,6 +844,11 @@ def main():
         help="expected QMP screendump pixel X,Y,RRGGBB (repeatable)",
     )
     parser.add_argument(
+        "--strip-task-exit",
+        action="store_true",
+        help="ignore asynchronous 'capax: task exit code=N' lines during script matching",
+    )
+    parser.add_argument(
         "--script",
         help="JSON list of {expect, send?, qmp?} interactions for serial/QMP input",
     )
@@ -1001,6 +1010,7 @@ def main():
         args.audio,
         args.audio_backend,
         args.mouse,
+        args.strip_task_exit,
     )
 
     if args.metrics_file:

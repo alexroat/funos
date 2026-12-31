@@ -33,7 +33,8 @@ The environment API had getenv/setenv/unsetenv/environ but not the common
 
 - `env | grep CAPAX_ENV` -> `CAPAX_ENV=second-env`;
 - `printenv | grep QUOTED` -> `QUOTED=two words`;
-- `cat /lines.txt /lines2.txt` (six lines);
+- `cat /lines.txt /lines2.txt` (six lines; later counted via `wc` for
+  interleaving resilience).
 - `echo -n nonl > /nonl.txt` + `wc` -> `0 1 4`;
 - `putenvtest` -> `capax-putenv: ok`.
 

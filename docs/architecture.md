@@ -728,3 +728,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0157: pthread detach, TLS keys and timed wait.
 - ADR-0158: read-only `/dev/block0` POSIX device bridge.
 - ADR-0159: directory replacement in `rename`/`mv`.
+- ADR-0160: shell command lists and `test`/`[`.
