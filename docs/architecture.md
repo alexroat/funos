@@ -734,3 +734,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0163: nested shell control blocks.
 - ADR-0164: per-command shell expansion.
 - ADR-0165: shell `for` loops.
+- ADR-0166: shell `break`, `continue` and `until`.

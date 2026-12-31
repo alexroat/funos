@@ -53,3 +53,7 @@ Shell smoke now checks:
 - `fi`/`done` cannot carry trailing commands; use a following `;` segment.
 - No arithmetic, positional parameters, or `$0`; loops must terminate through
   external state such as files or exit statuses.
+
+## Later change
+
+ADR-0165/0166 add for loops and until; ADR-0164 moved expansion to execution time.

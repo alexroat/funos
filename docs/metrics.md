@@ -1849,3 +1849,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - Tests via files + wc/grep: simple, nested, quoted-space values.
 - CI (TCG): **260.21 s, 159 smoke OK, 0 warnings, 107 host tests**; image sizes
   unchanged (full 614,224, H618 490,544, native 312,760, sh.elf 74,456).
+
+## I65: break, continue and until (2026-12-31)
+
+- Loop-depth break/continue builtins with body-range/flag handling; until
+  control kind using the while scanner with inverted condition.
+- Tests via files/wc/grep for break/continue and a one-iteration until.
+- CI (TCG): **264.03 s, 159 smoke OK, 0 warnings, 107 host tests**; full initrd
+  618,320, H618 494,640 (~29 KiB margin), native 312,760; sh.elf 78,552.

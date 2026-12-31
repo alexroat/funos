@@ -52,3 +52,7 @@ shell tests; full CI is green.
 - Header/word-list buffer 1024 bytes; body still subject to the 4096-byte
   block, 32-segment and 2048-byte single-command expansion caps.
 - No `for ((...))` arithmetic form or `select`.
+
+## Later change
+
+ADR-0166 adds break/continue (and until) with innermost-loop consumption.
