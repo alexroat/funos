@@ -1594,3 +1594,12 @@ Observed markers (QEMU/TCG, one vCPU):
   native 304,568.
 - Limits: partial ranges fail, mprotect stub, no brk/file/shared mappings,
   ASLR/guard pages/huge pages/page-table reclaim/malloc integration; arm64 only.
+
+## I38: brk/sbrk over anon mmap arena (2026-12-31)
+
+- 64-page libc arena on first use, break offset + spinlock, sbrk/brk tests.
+- CI: exit 0 in **239.04 s**, **159 smoke OK**, **0 warnings**, **107 host
+  tests**. Full initrd 543,352 bytes; H618 444,944 bytes (~79 KiB margin);
+  native 304,568.
+- Limits: libc-owned fixed arena, not ELF/kernel break, no dynamic growth/unmap
+  on shrink/malloc integration/ASLR.

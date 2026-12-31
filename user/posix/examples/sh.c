@@ -983,6 +983,29 @@ static int run_builtin(const char *name, const char *arguments,
         print_text("capax-errno: ok\n");
         return 0;
     }
+    if (strcmp(name, "brktest") == 0) {
+        void *initial = sbrk(0);
+        if (initial == (void *)-1) {
+            command_error("brktest");
+            return 1;
+        }
+        void *first = sbrk(4096);
+        if (first != initial || first == (void *)-1) {
+            command_error("brktest");
+            return 1;
+        }
+        unsigned char *bytes = (unsigned char *)first;
+        bytes[0] = 0x5a;
+        bytes[4095] = 0xa5;
+        if (sbrk(0) != (void *)(bytes + 4096) ||
+            brk(first) != 0 || sbrk(0) != initial ||
+            bytes[0] != 0x5a || bytes[4095] != 0xa5) {
+            command_error("brktest");
+            return 1;
+        }
+        print_text("capax-brk: ok\n");
+        return 0;
+    }
     if (strcmp(name, "mmaptest") == 0) {
         unsigned char *first = (unsigned char *)mmap(
             0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -1507,7 +1530,7 @@ static int shell_exit(const char *name) {
 
 int main(void) {
     const char help[] =
-        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
+        "capax-sh builtins: help cd run shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest exit; utilities: echo pwd ls cat wc head grep touch mkdir rmdir rm echoargs true false; redirection: run <image> > <path>, <utility> > <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]\n";
     print_text("capax-sh: ready\n");
     char line[128];
     for (;;) {

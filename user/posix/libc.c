@@ -1162,6 +1162,76 @@ int fstat(int fd, struct stat *buffer) {
     return 0;
 }
 
+#define CAPAX_BRK_PAGES 64
+static unsigned char *capax_brk_base = 0;
+static size_t capax_brk_size = 0;
+static size_t capax_brk_offset = 0;
+static volatile int capax_brk_lock = 0;
+
+static void capax_brk_lock_acquire(void) {
+    while (__atomic_test_and_set(&capax_brk_lock, __ATOMIC_ACQUIRE)) {
+    }
+}
+
+static void capax_brk_lock_release(void) {
+    __atomic_clear(&capax_brk_lock, __ATOMIC_RELEASE);
+}
+
+int brk(void *address) {
+    capax_brk_lock_acquire();
+    if (capax_brk_base == 0) {
+        capax_brk_base = (unsigned char *)mmap(
+            0, CAPAX_BRK_PAGES * 4096UL, PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (capax_brk_base == MAP_FAILED) {
+            capax_brk_base = 0;
+            capax_brk_lock_release();
+            errno = ENOMEM;
+            return -1;
+        }
+        capax_brk_size = CAPAX_BRK_PAGES * 4096UL;
+        capax_brk_offset = 0;
+    }
+    unsigned long base = (unsigned long)capax_brk_base;
+    unsigned long target = (unsigned long)address;
+    if (target < base || target > base + capax_brk_size) {
+        capax_brk_lock_release();
+        errno = ENOMEM;
+        return -1;
+    }
+    capax_brk_offset = (size_t)(target - base);
+    capax_brk_lock_release();
+    return 0;
+}
+
+void *sbrk(long increment) {
+    capax_brk_lock_acquire();
+    if (capax_brk_base == 0) {
+        capax_brk_base = (unsigned char *)mmap(
+            0, CAPAX_BRK_PAGES * 4096UL, PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (capax_brk_base == MAP_FAILED) {
+            capax_brk_base = 0;
+            capax_brk_lock_release();
+            errno = ENOMEM;
+            return (void *)-1;
+        }
+        capax_brk_size = CAPAX_BRK_PAGES * 4096UL;
+        capax_brk_offset = 0;
+    }
+    long old_offset = (long)capax_brk_offset;
+    long new_offset = old_offset + increment;
+    if (new_offset < 0 || (unsigned long)new_offset > (unsigned long)capax_brk_size) {
+        capax_brk_lock_release();
+        errno = ENOMEM;
+        return (void *)-1;
+    }
+    capax_brk_offset = (size_t)new_offset;
+    unsigned char *old_break = capax_brk_base + old_offset;
+    capax_brk_lock_release();
+    return (void *)old_break;
+}
+
 void *mmap(void *address, size_t length, int protection, int flags,
            int fd, off_t offset) {
     if (length == 0) {

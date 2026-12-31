@@ -31,5 +31,7 @@ int unlink(const char *path);
 int rmdir(const char *path);
 void _exit(int status) __attribute__((noreturn));
 int usleep(unsigned long microseconds);
+int brk(void *address);
+void *sbrk(long increment);
 
 #endif
