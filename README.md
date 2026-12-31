@@ -10,7 +10,8 @@ audio, and the optional POSIX personality are user-space services.
 Recent POSIX increments add shell functions with `return` (ADR-0169) and
 COW-aware syscall user writes plus a fork registration barrier (ADR-0170), and
 shell function-call redirection, `eval` and restorable stdio (ADR-0171), and
-`elif` branches with control-flow `$?` (ADR-0172).
+`elif` branches with control-flow `$?` (ADR-0172), plus `printf`, `set --` and
+`$*`/`$@` positional lists (ADR-0173).
 
 The userland/UI direction is
 POSIX-first: the kernel remains minimal, system services stay in user space,

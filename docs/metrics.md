@@ -1898,3 +1898,12 @@ Observed markers (QEMU/TCG, one vCPU):
   false body 1; tests for chains, else, nested, multi-line script.
 - CI (TCG): **314.89 s, 159 smoke OK, 0 warnings, 107 host tests**; image sizes
   unchanged (full 626,608, H618 502,928, native 312,760, sh.elf 86,840).
+
+## I71: printf, set -- and positional lists (2026-12-31)
+
+- u printf conversions/flags/width/precision/escapes/format reuse with output
+  buffering.
+- shell set --/set ARG, $*/$@, tests via echoargs and set/shift.
+- CI (TCG): **324.09 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~114 s; full initrd 630,704, H618 507,024 (~17 KiB margin), native 312,760;
+  sh.elf 86,840, u.elf 33,352.

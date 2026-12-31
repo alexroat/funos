@@ -1036,6 +1036,444 @@ static int utility_uname(int argc, char **argv) {
     return write_all(1, line, (size_t)length) == 0 ? 0 : 1;
 }
 
+#define PRINTF_LEFT 1
+#define PRINTF_PLUS 2
+#define PRINTF_SPACE 4
+#define PRINTF_ALT 8
+#define PRINTF_ZERO 16
+
+static char printf_output[1024];
+static size_t printf_output_length;
+
+static int printf_flush(void) {
+    if (printf_output_length == 0) {
+        return 1;
+    }
+    int ok = write_all(1, printf_output, printf_output_length) == 0;
+    printf_output_length = 0;
+    return ok;
+}
+
+static int printf_write(const char *text, size_t length) {
+    while (length > 0) {
+        size_t space = sizeof(printf_output) - printf_output_length;
+        if (space == 0) {
+            if (!printf_flush()) {
+                return 0;
+            }
+            space = sizeof(printf_output);
+        }
+        size_t chunk = length < space ? length : space;
+        for (size_t index = 0; index < chunk; index++) {
+            printf_output[printf_output_length++] = text[index];
+        }
+        text += chunk;
+        length -= chunk;
+    }
+    return 1;
+}
+
+static int printf_pad(char character, int count) {
+    char buffer[32];
+    for (int index = 0; index < (int)sizeof(buffer); index++) {
+        buffer[index] = character;
+    }
+    while (count > 0) {
+        int chunk = count > (int)sizeof(buffer) ? (int)sizeof(buffer) : count;
+        if (!printf_write(buffer, (size_t)chunk)) {
+            return 0;
+        }
+        count -= chunk;
+    }
+    return 1;
+}
+
+static int printf_output_string(const char *text, size_t length, int flags,
+                                int width, int precision) {
+    if (precision >= 0 && length > (size_t)precision) {
+        length = (size_t)precision;
+    }
+    int padding = width > (int)length ? width - (int)length : 0;
+    if (!(flags & PRINTF_LEFT) && !printf_pad(' ', padding)) {
+        return 0;
+    }
+    if (!printf_write(text, length)) {
+        return 0;
+    }
+    if ((flags & PRINTF_LEFT) && !printf_pad(' ', padding)) {
+        return 0;
+    }
+    return 1;
+}
+
+static int printf_output_number(unsigned long value, int negative, int base,
+                                int uppercase, int flags, int width, int precision,
+                                int signed_conversion, int alternate) {
+    char digits[80];
+    int position = (int)sizeof(digits);
+    int zero = value == 0;
+    if (precision == 0 && zero) {
+        position = (int)sizeof(digits);
+    } else {
+        unsigned long remaining = value;
+        do {
+            int digit = (int)(remaining % (unsigned long)base);
+            digits[--position] = (char)(digit < 10 ? '0' + digit
+                                                   : (uppercase ? 'A' : 'a') + digit - 10);
+            remaining /= (unsigned long)base;
+        } while (remaining != 0);
+    }
+    int count = (int)sizeof(digits) - position;
+    int precision_zeros = precision > count ? precision - count : 0;
+    char prefix[4];
+    int prefix_length = 0;
+    if (signed_conversion) {
+        if (negative) {
+            prefix[prefix_length++] = '-';
+        } else if (flags & PRINTF_PLUS) {
+            prefix[prefix_length++] = '+';
+        } else if (flags & PRINTF_SPACE) {
+            prefix[prefix_length++] = ' ';
+        }
+    }
+    if (alternate && base == 16 && !zero) {
+        prefix[prefix_length++] = '0';
+        prefix[prefix_length++] = uppercase ? 'X' : 'x';
+    }
+    if (alternate && base == 8 && precision_zeros == 0 &&
+        (count == 0 || digits[position] != '0')) {
+        prefix[prefix_length++] = '0';
+    }
+    int total = prefix_length + precision_zeros + count;
+    int padding = width > total ? width - total : 0;
+    int zero_padding = (flags & PRINTF_ZERO) && !(flags & PRINTF_LEFT) &&
+                       precision < 0;
+    if (!(flags & PRINTF_LEFT) && !zero_padding && !printf_pad(' ', padding)) {
+        return 0;
+    }
+    if (prefix_length != 0 && !printf_write(prefix, (size_t)prefix_length)) {
+        return 0;
+    }
+    if (!(flags & PRINTF_LEFT) && zero_padding && !printf_pad('0', padding)) {
+        return 0;
+    }
+    if (precision_zeros != 0 && !printf_pad('0', precision_zeros)) {
+        return 0;
+    }
+    if (count != 0 && !printf_write(digits + position, (size_t)count)) {
+        return 0;
+    }
+    if ((flags & PRINTF_LEFT) && !printf_pad(' ', padding)) {
+        return 0;
+    }
+    return 1;
+}
+
+static int printf_escape(const char *text, size_t *index, char *bytes,
+                         size_t *byte_count, int *stop) {
+    size_t position = *index + 1;
+    char character = text[position];
+    if (character == 0) {
+        bytes[(*byte_count)++] = '\\';
+        *index = position;
+        return 1;
+    }
+    position++;
+    char result = character;
+    int have_result = 1;
+    if (character >= '0' && character <= '7') {
+        int value = character - '0';
+        int remaining = character == '0' ? 3 : 2;
+        while (remaining > 0 && text[position] >= '0' && text[position] <= '7') {
+            value = value * 8 + (text[position] - '0');
+            position++;
+            remaining--;
+        }
+        result = (char)value;
+    } else if (character == 'x') {
+        int value = 0;
+        int digits = 0;
+        while (digits < 2) {
+            char digit = text[position];
+            int number = -1;
+            if (digit >= '0' && digit <= '9') {
+                number = digit - '0';
+            } else if (digit >= 'a' && digit <= 'f') {
+                number = digit - 'a' + 10;
+            } else if (digit >= 'A' && digit <= 'F') {
+                number = digit - 'A' + 10;
+            }
+            if (number < 0) {
+                break;
+            }
+            value = value * 16 + number;
+            position++;
+            digits++;
+        }
+        if (digits == 0) {
+            result = 'x';
+        } else {
+            result = (char)value;
+        }
+    } else if (character == 'a') {
+        result = '\a';
+    } else if (character == 'b') {
+        result = '\b';
+    } else if (character == 'f') {
+        result = '\f';
+    } else if (character == 'n') {
+        result = '\n';
+    } else if (character == 'r') {
+        result = '\r';
+    } else if (character == 't') {
+        result = '\t';
+    } else if (character == 'v') {
+        result = '\v';
+    } else if (character == '\\') {
+        result = '\\';
+    } else if (character == 'c') {
+        *stop = 1;
+        have_result = 0;
+    }
+    if (have_result) {
+        bytes[(*byte_count)++] = result;
+    }
+    *index = position;
+    return 1;
+}
+
+static int printf_parse_number(const char *text, unsigned long *value,
+                               int *negative) {
+    const char *cursor = text;
+    while (*cursor == ' ' || *cursor == '\t') {
+        cursor++;
+    }
+    *negative = 0;
+    if (*cursor == '-') {
+        *negative = 1;
+        cursor++;
+    } else if (*cursor == '+') {
+        cursor++;
+    }
+    if (*cursor == '\'' || *cursor == '"') {
+        if (cursor[1] == 0) {
+            return 0;
+        }
+        *value = (unsigned char)cursor[1];
+        return 1;
+    }
+    int base = 10;
+    if (cursor[0] == '0' && (cursor[1] == 'x' || cursor[1] == 'X')) {
+        base = 16;
+        cursor += 2;
+    } else if (cursor[0] == '0' && cursor[1] >= '0' && cursor[1] <= '7') {
+        base = 8;
+        cursor++;
+    } else if (cursor[0] == '0' && cursor[1] == 0) {
+        *value = 0;
+        *negative = 0;
+        return 1;
+    }
+    unsigned long result = 0;
+    int digits = 0;
+    while (*cursor != 0) {
+        int digit = -1;
+        if (*cursor >= '0' && *cursor <= '9') {
+            digit = *cursor - '0';
+        } else if (*cursor >= 'a' && *cursor <= 'f') {
+            digit = *cursor - 'a' + 10;
+        } else if (*cursor >= 'A' && *cursor <= 'F') {
+            digit = *cursor - 'A' + 10;
+        }
+        if (digit < 0 || digit >= base) {
+            break;
+        }
+        result = result * (unsigned long)base + (unsigned long)digit;
+        digits++;
+        cursor++;
+    }
+    while (*cursor == ' ' || *cursor == '\t') {
+        cursor++;
+    }
+    if (digits == 0 || *cursor != 0) {
+        return 0;
+    }
+    *value = result;
+    return 1;
+}
+
+static int printf_format(const char *format, int *argument_index, int argc,
+                         char **argv, int *used_argument, int *stop) {
+    const char *cursor = format;
+    while (*cursor != 0 && !*stop) {
+        if (*cursor == '\\') {
+            size_t index = (size_t)(cursor - format);
+            char bytes[2];
+            size_t byte_count = 0;
+            printf_escape(format, &index, bytes, &byte_count, stop);
+            if (byte_count != 0 && !printf_write(bytes, byte_count)) {
+                return 0;
+            }
+            cursor = format + index;
+            continue;
+        }
+        if (*cursor != '%') {
+            if (!printf_write(cursor, 1)) {
+                return 0;
+            }
+            cursor++;
+            continue;
+        }
+        cursor++;
+        if (*cursor == '%') {
+            if (!printf_write("%", 1)) {
+                return 0;
+            }
+            cursor++;
+            continue;
+        }
+        int flags = 0;
+        while (*cursor == '-' || *cursor == '+' || *cursor == ' ' ||
+               *cursor == '#' || *cursor == '0') {
+            if (*cursor == '-') {
+                flags |= PRINTF_LEFT;
+            } else if (*cursor == '+') {
+                flags |= PRINTF_PLUS;
+            } else if (*cursor == ' ') {
+                flags |= PRINTF_SPACE;
+            } else if (*cursor == '#') {
+                flags |= PRINTF_ALT;
+            } else {
+                flags |= PRINTF_ZERO;
+            }
+            cursor++;
+        }
+        int width = 0;
+        while (*cursor >= '0' && *cursor <= '9') {
+            width = width * 10 + (*cursor - '0');
+            cursor++;
+        }
+        int precision = -1;
+        if (*cursor == '.') {
+            cursor++;
+            precision = 0;
+            while (*cursor >= '0' && *cursor <= '9') {
+                precision = precision * 10 + (*cursor - '0');
+                cursor++;
+            }
+        }
+        while (*cursor == 'l' || *cursor == 'h' || *cursor == 'z' ||
+               *cursor == 'j' || *cursor == 't' || *cursor == 'L') {
+            cursor++;
+        }
+        if (*cursor == 0) {
+            return 0;
+        }
+        char conversion = *cursor++;
+        const char *argument = "";
+        if (*argument_index < argc) {
+            argument = argv[(*argument_index)++];
+        } else if (conversion == 'd' || conversion == 'i' || conversion == 'u' ||
+                   conversion == 'o' || conversion == 'x' || conversion == 'X') {
+            argument = "0";
+        }
+        if (conversion == 's') {
+            if (!printf_output_string(argument, strlen(argument), flags, width,
+                                      precision)) {
+                return 0;
+            }
+        } else if (conversion == 'b') {
+            char decoded[512];
+            size_t decoded_length = 0;
+            size_t decode_index = 0;
+            while (argument[decode_index] != 0 && !*stop) {
+                if (argument[decode_index] == '\\') {
+                    char bytes[2];
+                    size_t byte_count = 0;
+                    size_t escape_index = decode_index;
+                    printf_escape(argument, &escape_index, bytes, &byte_count, stop);
+                    if (byte_count != 0) {
+                        if (decoded_length + 1 >= sizeof(decoded)) {
+                            return 0;
+                        }
+                        decoded[decoded_length++] = bytes[0];
+                    }
+                    decode_index = escape_index;
+                } else {
+                    if (decoded_length + 1 >= sizeof(decoded)) {
+                        return 0;
+                    }
+                    decoded[decoded_length++] = argument[decode_index++];
+                }
+            }
+            if (!printf_output_string(decoded, decoded_length, flags, width,
+                                      precision)) {
+                return 0;
+            }
+        } else if (conversion == 'c') {
+            char character = argument[0];
+            if (!printf_output_string(&character, 1, flags, width, precision)) {
+                return 0;
+            }
+        } else if (conversion == 'd' || conversion == 'i' || conversion == 'u' ||
+                   conversion == 'o' || conversion == 'x' || conversion == 'X') {
+            unsigned long number = 0;
+            int negative = 0;
+            if (!printf_parse_number(argument, &number, &negative)) {
+                print_text("capax-u: printf: invalid number\n");
+                return 0;
+            }
+            int base = 10;
+            int signed_conversion = conversion == 'd' || conversion == 'i';
+            int uppercase = conversion == 'X';
+            if (conversion == 'o') {
+                base = 8;
+            } else if (conversion == 'x' || conversion == 'X') {
+                base = 16;
+            }
+            unsigned long output_value = number;
+            if (!signed_conversion && negative) {
+                output_value = (unsigned long)(-(long)number);
+            }
+            if (!printf_output_number(output_value, negative && signed_conversion,
+                                      base, uppercase, flags, width, precision,
+                                      signed_conversion, flags & PRINTF_ALT)) {
+                return 0;
+            }
+        } else {
+            print_text("capax-u: printf: invalid conversion\n");
+            return 0;
+        }
+        *used_argument = 1;
+    }
+    return 1;
+}
+
+static int utility_printf(int argc, char **argv) {
+    if (argc < 3) {
+        print_text("capax-u: printf: format required\n");
+        return 1;
+    }
+    int argument_index = 3;
+    int ok = 1;
+    for (;;) {
+        int used_argument = 0;
+        int stop = 0;
+        if (!printf_format(argv[2], &argument_index, argc, argv, &used_argument,
+                           &stop)) {
+            ok = 0;
+            break;
+        }
+        if (stop || !used_argument || argument_index >= argc) {
+            break;
+        }
+    }
+    if (!printf_flush()) {
+        ok = 0;
+    }
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         print_text("capax-u: utility name required\n");
@@ -1044,6 +1482,9 @@ int main(int argc, char **argv) {
     const char *name = argv[1];
     if (strcmp(name, "echo") == 0) {
         return utility_echo(argc, argv);
+    }
+    if (strcmp(name, "printf") == 0) {
+        return utility_printf(argc, argv);
     }
     if (strcmp(name, "echoargs") == 0) {
         return utility_echoargs(argc, argv);
