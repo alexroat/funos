@@ -33,9 +33,10 @@ Already present before the full-image expansion:
 
 Added in the full QEMU userland image:
 
-- text: `cut`, `uniq`, `tee`, `od`, `rev`, `tac`, `fold`, `nl`, `paste`, `yes`;
+- text: `cut`, `uniq`, `tee`, `od`, `rev`, `tac`, `fold`, `nl`, `paste`, `yes`,
+  `sed` (BRE subset, `s///`, `p`, `d`, `q`, addresses/ranges, `-n`, `-e`);
 - files/processes: `find` (`-name`, `-type`), `xargs` (`-n`, runs `u`
-  utilities in child processes);
+  utilities in child processes), `date`, `expr`, `stat`, `kill`;
 - existing program test beyond the shell: a separately compiled C
   `portcheck` image (see [c-porting.md](c-porting.md)).
 
@@ -44,8 +45,10 @@ Added in the full QEMU userland image:
 This is intentionally a minimal BusyBox-like userland, not a Linux
 distribution:
 
-- no `sed`, `awk`, `vi`, `less`, `diff`, `tar`, `gzip`, `make`, `date`,
-  `expr`, `stat`, `kill`, `ps`, `curl`/`wget`, `chmod`, `ln`;
+- no `awk`, `vi`, `less`, `diff`, `tar`, `gzip`, `make`, `ps`, `curl`/`wget`,
+  `chmod`, `ln`;
+- `sed`/`date`/`expr`/`stat`/`kill` are intentionally limited subsets described
+  in ADR-0183;
 - no `/bin` tree of executable files and no filesystem ELF loader/`PATH`; tools
   are initrd images invoked by name (`u` multicall and `run` for other images);
 - no dynamic linker/shared libraries, and the libc/POSIX surface is the subset

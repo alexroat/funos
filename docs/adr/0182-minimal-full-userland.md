@@ -40,8 +40,10 @@ recorded in `docs/status.md` and `docs/metrics.md`.
 
 - These are Capax C implementations in the existing multicall image, not
   imported GNU/BusyBox sources.
-- Still missing common tools such as `sed`, `awk`, `vi`, `less`, `diff`, `tar`,
-  `gzip`, `make`, `date`, `expr`, `stat`, `kill`, `ps` and network clients.
+- At the time of this ADR, still missing common tools such as `sed`, `awk`,
+  `vi`, `less`, `diff`, `tar`, `gzip`, `make`, `date`, `expr`, `stat`, `kill`,
+  `ps` and network clients. ADR-0183 later adds a basic `sed`, plus `date`,
+  `expr`, `stat` and `kill`.
 - No `/bin` executable tree/filesystem exec, PATH, dynamic linker or other CPU
   C toolchains.
 - The H618 image intentionally remains lean until its image-size headroom is

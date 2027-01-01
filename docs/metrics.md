@@ -1969,3 +1969,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **314.92 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~124 s; full initrd 688,712, desktop 616,448, H618 523,408 (880-byte margin),
   u-full.elf 53,888, u.elf 37,448, sh.elf 99,128, portcheck.elf 25,160.
+
+## I79: basic sed and core utilities (2027-01-01)
+
+- sed BRE-like subset with s/p/d/q, addresses/ranges, -n/-e; date UTC formats;
+  integer expr; stat -c; signal kill; shell smoke coverage.
+- CI (TCG): **334.87 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~139 s; full initrd 705,096, desktop 632,832, H618 523,408 (880-byte margin),
+  u-full.elf 70,272.

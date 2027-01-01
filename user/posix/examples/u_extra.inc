@@ -1,4 +1,5 @@
 #include <sys/wait.h>
+#include <signal.h>
 
 #define CAPAX_CUT_LIMIT 1024
 
@@ -1444,6 +1445,1155 @@ static int utility_yes(int argc, char **argv) {
     }
 }
 
+#define SED_LINE_MAX 4096
+#define SED_MAX_COMMANDS 64
+
+struct sed_address {
+    int type;
+    long number;
+    const char *regex;
+};
+
+struct sed_command {
+    char type;
+    struct sed_address first;
+    struct sed_address second;
+    int has_second;
+    int negate;
+    int active;
+    const char *regex;
+    const char *replacement;
+    int global;
+    int print;
+};
+
+static const char *sed_atom_end(const char *pattern) {
+    if (*pattern == '\\') {
+        return pattern[1] != 0 ? pattern + 2 : pattern + 1;
+    }
+    if (*pattern == '[') {
+        const char *cursor = pattern + 1;
+        if (*cursor == '^' || *cursor == '!') {
+            cursor++;
+        }
+        if (*cursor == ']') {
+            cursor++;
+        }
+        while (*cursor != 0 && *cursor != ']') {
+            if (*cursor == '\\' && cursor[1] != 0) {
+                cursor += 2;
+            } else {
+                cursor++;
+            }
+        }
+        if (*cursor == ']') {
+            return cursor + 1;
+        }
+        return pattern + 1;
+    }
+    return pattern + 1;
+}
+
+static int sed_atom_matches(const char *atom, const char *atom_end,
+                            unsigned char value) {
+    if (atom[0] == '\\') {
+        return atom[1] != 0 && (unsigned char)atom[1] == value;
+    }
+    if (atom[0] == '.') {
+        return 1;
+    }
+    if (atom[0] == '[' && atom_end > atom + 1) {
+        const char *cursor = atom + 1;
+        const char *limit = atom_end - 1;
+        int negate = 0;
+        if (cursor < limit && (*cursor == '^' || *cursor == '!')) {
+            negate = 1;
+            cursor++;
+        }
+        int matched = 0;
+        while (cursor < limit) {
+            if (*cursor == ']' && cursor == atom + 1) {
+                if (value == ']') {
+                    matched = 1;
+                }
+                cursor++;
+                continue;
+            }
+            unsigned char low = (unsigned char)*cursor++;
+            unsigned char high = low;
+            if (cursor + 1 < limit && *cursor == '-' && cursor[1] != 0) {
+                high = (unsigned char)cursor[1];
+                cursor += 2;
+            }
+            if (value >= low && value <= high) {
+                matched = 1;
+            }
+        }
+        return negate ? !matched : matched;
+    }
+    return (unsigned char)atom[0] == value;
+}
+
+static int sed_match_here(const char *pattern, const char *text,
+                          const char **end) {
+    if (*pattern == 0) {
+        *end = text;
+        return 1;
+    }
+    if (pattern[0] == '$' && pattern[1] == 0) {
+        if (*text == 0) {
+            *end = text;
+            return 1;
+        }
+        return 0;
+    }
+    const char *atom_end = sed_atom_end(pattern);
+    if (atom_end == pattern) {
+        return 0;
+    }
+    if (*atom_end == '*') {
+        const char *rest = atom_end + 1;
+        const char *cursor = text;
+        for (;;) {
+            if (sed_match_here(rest, cursor, end)) {
+                return 1;
+            }
+            if (*cursor == 0 ||
+                !sed_atom_matches(pattern, atom_end, (unsigned char)*cursor)) {
+                return 0;
+            }
+            cursor++;
+        }
+    }
+    if (*text == 0 ||
+        !sed_atom_matches(pattern, atom_end, (unsigned char)*text)) {
+        return 0;
+    }
+    return sed_match_here(atom_end, text + 1, end);
+}
+
+static int sed_search(const char *pattern, const char *text,
+                      const char **match_start, const char **match_end) {
+    int anchored = pattern[0] == '^';
+    const char *regex = anchored ? pattern + 1 : pattern;
+    for (const char *start = text;; start++) {
+        const char *end = 0;
+        if (sed_match_here(regex, start, &end)) {
+            *match_start = start;
+            *match_end = end;
+            return 1;
+        }
+        if (anchored || *start == 0) {
+            return 0;
+        }
+    }
+}
+
+static int sed_append(char *output, int *length, int capacity,
+                      const char *text, size_t count) {
+    if (*length + (int)count >= capacity) {
+        return -1;
+    }
+    for (size_t index = 0; index < count; index++) {
+        output[(*length)++] = text[index];
+    }
+    return 0;
+}
+
+static int sed_append_replacement(char *output, int *length, int capacity,
+                                  const char *replacement, const char *match_start,
+                                  const char *match_end) {
+    for (size_t index = 0; replacement[index] != 0; index++) {
+        char byte = replacement[index];
+        if (byte == '&') {
+            if (sed_append(output, length, capacity, match_start,
+                           (size_t)(match_end - match_start)) != 0) {
+                return -1;
+            }
+        } else if (byte == '\\' && replacement[index + 1] != 0) {
+            index++;
+            if (sed_append(output, length, capacity, replacement + index, 1) != 0) {
+                return -1;
+            }
+        } else {
+            if (sed_append(output, length, capacity, &byte, 1) != 0) {
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int sed_substitute_line(const char *line, const char *regex,
+                               const char *replacement, int global,
+                               char *output, int capacity, int *changed) {
+    const char *cursor = line;
+    int length = 0;
+    *changed = 0;
+    for (;;) {
+        const char *match_start = 0;
+        const char *match_end = 0;
+        if (!sed_search(regex, cursor, &match_start, &match_end)) {
+            if (sed_append(output, &length, capacity, cursor, strlen(cursor)) != 0) {
+                return -1;
+            }
+            break;
+        }
+        if (sed_append(output, &length, capacity, cursor,
+                       (size_t)(match_start - cursor)) != 0 ||
+            sed_append_replacement(output, &length, capacity, replacement,
+                                   match_start, match_end) != 0) {
+            return -1;
+        }
+        *changed = 1;
+        if (match_end == match_start) {
+            if (*match_end == 0) {
+                cursor = match_end;
+                break;
+            }
+            if (sed_append(output, &length, capacity, match_end, 1) != 0) {
+                return -1;
+            }
+            cursor = match_end + 1;
+        } else {
+            cursor = match_end;
+        }
+        if (!global) {
+            if (sed_append(output, &length, capacity, cursor, strlen(cursor)) != 0) {
+                return -1;
+            }
+            break;
+        }
+        if (*cursor == 0) {
+            break;
+        }
+    }
+    if (length >= capacity) {
+        return -1;
+    }
+    output[length] = 0;
+    return 0;
+}
+
+static int sed_parse_address(char **cursor, struct sed_address *address) {
+    char *p = *cursor;
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+    if (*p == '$') {
+        address->type = 2;
+        address->number = 0;
+        address->regex = 0;
+        *cursor = p + 1;
+        return 1;
+    }
+    if (*p >= '0' && *p <= '9') {
+        long number = 0;
+        while (*p >= '0' && *p <= '9') {
+            number = number * 10 + (long)(*p - '0');
+            p++;
+        }
+        address->type = 1;
+        address->number = number;
+        address->regex = 0;
+        *cursor = p;
+        return 1;
+    }
+    if (*p == '/') {
+        p++;
+        char *start = p;
+        while (*p != 0) {
+            if (*p == '\\' && p[1] != 0) {
+                p += 2;
+                continue;
+            }
+            if (*p == '/') {
+                break;
+            }
+            p++;
+        }
+        if (*p != '/') {
+            return 0;
+        }
+        *p = 0;
+        address->type = 3;
+        address->number = 0;
+        address->regex = start;
+        *cursor = p + 1;
+        return 1;
+    }
+    address->type = 0;
+    address->number = 0;
+    address->regex = 0;
+    *cursor = p;
+    return 1;
+}
+
+static char *sed_take_field(char **cursor, char delimiter) {
+    char *start = *cursor;
+    char *p = start;
+    while (*p != 0) {
+        if (*p == '\\' && p[1] != 0) {
+            p += 2;
+            continue;
+        }
+        if (*p == delimiter) {
+            *p = 0;
+            *cursor = p + 1;
+            return start;
+        }
+        p++;
+    }
+    return 0;
+}
+
+static int sed_parse_script(char *script, struct sed_command *commands,
+                            int maximum, int *command_count) {
+    char *cursor = script;
+    int count = 0;
+    while (*cursor != 0) {
+        while (*cursor == ';' || *cursor == '\n' || *cursor == ' ' ||
+               *cursor == '\t') {
+            cursor++;
+        }
+        if (*cursor == 0) {
+            break;
+        }
+        if (*cursor == '#') {
+            while (*cursor != 0 && *cursor != '\n') {
+                cursor++;
+            }
+            continue;
+        }
+        if (count >= maximum) {
+            return 0;
+        }
+        struct sed_command *command = &commands[count];
+        command->type = 0;
+        command->first.type = 0;
+        command->first.number = 0;
+        command->first.regex = 0;
+        command->second.type = 0;
+        command->second.number = 0;
+        command->second.regex = 0;
+        command->has_second = 0;
+        command->negate = 0;
+        command->active = 0;
+        command->regex = 0;
+        command->replacement = 0;
+        command->global = 0;
+        command->print = 0;
+        if (!sed_parse_address(&cursor, &command->first)) {
+            return 0;
+        }
+        if (*cursor == ',') {
+            cursor++;
+            if (command->first.type == 0 ||
+                !sed_parse_address(&cursor, &command->second) ||
+                command->second.type == 0) {
+                return 0;
+            }
+            command->has_second = 1;
+        }
+        while (*cursor == ' ' || *cursor == '\t') {
+            cursor++;
+        }
+        if (*cursor == '!') {
+            command->negate = 1;
+            cursor++;
+            while (*cursor == ' ' || *cursor == '\t') {
+                cursor++;
+            }
+        }
+        if (*cursor == 0) {
+            return 0;
+        }
+        command->type = *cursor++;
+        if (command->type == 's') {
+            char delimiter = *cursor++;
+            if (delimiter == 0 || delimiter == '\\' || delimiter == '\n') {
+                return 0;
+            }
+            command->regex = sed_take_field(&cursor, delimiter);
+            if (command->regex == 0) {
+                return 0;
+            }
+            command->replacement = sed_take_field(&cursor, delimiter);
+            if (command->replacement == 0) {
+                return 0;
+            }
+            while (*cursor == 'g' || *cursor == 'p') {
+                if (*cursor == 'g') {
+                    command->global = 1;
+                } else {
+                    command->print = 1;
+                }
+                cursor++;
+            }
+        } else if (command->type != 'p' && command->type != 'd' &&
+                   command->type != 'q') {
+            return 0;
+        }
+        while (*cursor == ' ' || *cursor == '\t') {
+            cursor++;
+        }
+        if (*cursor != 0 && *cursor != ';' && *cursor != '\n') {
+            return 0;
+        }
+        count++;
+    }
+    *command_count = count;
+    return 1;
+}
+
+static int sed_add_bytes(char **data, size_t *length, size_t *capacity,
+                         const char *bytes, size_t count) {
+    if (*length + count > 512 * 1024) {
+        return -1;
+    }
+    if (*length + count > *capacity) {
+        size_t next = *capacity ? *capacity : 4096;
+        while (next < *length + count) {
+            next *= 2;
+        }
+        char *grown = (char *)realloc(*data, next);
+        if (grown == 0) {
+            return -1;
+        }
+        *data = grown;
+        *capacity = next;
+    }
+    for (size_t index = 0; index < count; index++) {
+        (*data)[(*length)++] = bytes[index];
+    }
+    return 0;
+}
+
+static int sed_read_stream(int fd, char **data, size_t *length,
+                           size_t *capacity) {
+    char buffer[256];
+    for (;;) {
+        ssize_t count = read(fd, buffer, sizeof(buffer));
+        if (count < 0) {
+            return -1;
+        }
+        if (count == 0) {
+            break;
+        }
+        if (sed_add_bytes(data, length, capacity, buffer, (size_t)count) != 0) {
+            return -1;
+        }
+    }
+    if (*length > 0 && (*data)[*length - 1] != '\n') {
+        if (sed_add_bytes(data, length, capacity, "\n", 1) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int sed_address_matches(const struct sed_address *address,
+                               const char *line, long number, long total) {
+    if (address->type == 0) {
+        return 1;
+    }
+    if (address->type == 1) {
+        return address->number == number;
+    }
+    if (address->type == 2) {
+        return number == total;
+    }
+    if (address->type == 3) {
+        const char *start = 0;
+        const char *end = 0;
+        return sed_search(address->regex, line, &start, &end);
+    }
+    return 0;
+}
+
+static int sed_command_selected(struct sed_command *command, const char *line,
+                                long number, long total) {
+    int selected = 0;
+    if (command->has_second) {
+        if (!command->active) {
+            if (sed_address_matches(&command->first, line, number, total)) {
+                selected = 1;
+                command->active = 1;
+                if (sed_address_matches(&command->second, line, number, total)) {
+                    command->active = 0;
+                }
+            }
+        } else {
+            selected = 1;
+            if (sed_address_matches(&command->second, line, number, total)) {
+                command->active = 0;
+            }
+        }
+    } else if (command->first.type == 0 ||
+               sed_address_matches(&command->first, line, number, total)) {
+        selected = 1;
+    }
+    return command->negate ? !selected : selected;
+}
+
+static int sed_write_line(const char *line) {
+    if (write_all(STDOUT_FILENO, line, strlen(line)) != 0 ||
+        write_all(STDOUT_FILENO, "\n", 1) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int sed_execute(char *data, size_t length, struct sed_command *commands,
+                       int command_count, int no_print) {
+    char **lines = 0;
+    size_t line_count = 0;
+    size_t line_capacity = 0;
+    char *start = data;
+    for (size_t index = 0; index < length; index++) {
+        if (data[index] == '\n') {
+            data[index] = 0;
+            if (line_count >= line_capacity) {
+                size_t next = line_capacity ? line_capacity * 2 : 64;
+                char **grown = (char **)realloc(lines, next * sizeof(*lines));
+                if (grown == 0) {
+                    return -1;
+                }
+                lines = grown;
+                line_capacity = next;
+            }
+            lines[line_count++] = start;
+            start = &data[index + 1];
+        }
+    }
+    if (start < data + length) {
+        if (line_count >= line_capacity) {
+            size_t next = line_capacity ? line_capacity * 2 : 64;
+            char **grown = (char **)realloc(lines, next * sizeof(*lines));
+            if (grown == 0) {
+                return -1;
+            }
+            lines = grown;
+            line_capacity = next;
+        }
+        lines[line_count++] = start;
+    }
+    long total = (long)line_count;
+    int result = 0;
+    for (long number = 1; number <= total; number++) {
+        char current[SED_LINE_MAX];
+        size_t input_length = strlen(lines[number - 1]);
+        if (input_length >= sizeof(current)) {
+            input_length = sizeof(current) - 1;
+        }
+        for (size_t index = 0; index < input_length; index++) {
+            current[index] = lines[number - 1][index];
+        }
+        current[input_length] = 0;
+        int deleted = 0;
+        int quit = 0;
+        for (int command_index = 0; command_index < command_count;
+             command_index++) {
+            struct sed_command *command = &commands[command_index];
+            if (!sed_command_selected(command, current, number, total)) {
+                continue;
+            }
+            if (command->type == 's') {
+                char replaced[SED_LINE_MAX];
+                int changed = 0;
+                if (sed_substitute_line(current, command->regex,
+                                        command->replacement, command->global,
+                                        replaced, (int)sizeof(replaced),
+                                        &changed) != 0) {
+                    result = -1;
+                    break;
+                }
+                for (size_t index = 0; replaced[index] != 0; index++) {
+                    if (index + 1 >= sizeof(current)) {
+                        result = -1;
+                        break;
+                    }
+                    current[index] = replaced[index];
+                    current[index + 1] = 0;
+                }
+                if (result != 0) {
+                    break;
+                }
+                if (command->print && sed_write_line(current) != 0) {
+                    result = -1;
+                    break;
+                }
+            } else if (command->type == 'p') {
+                if (sed_write_line(current) != 0) {
+                    result = -1;
+                    break;
+                }
+            } else if (command->type == 'd') {
+                deleted = 1;
+                break;
+            } else if (command->type == 'q') {
+                if (!no_print && sed_write_line(current) != 0) {
+                    result = -1;
+                    break;
+                }
+                quit = 1;
+                break;
+            }
+        }
+        if (result != 0 || quit) {
+            if (quit) {
+                break;
+            }
+            break;
+        }
+        if (!deleted && !no_print && sed_write_line(current) != 0) {
+            result = -1;
+            break;
+        }
+    }
+    free(lines);
+    return result;
+}
+
+static int utility_sed(int argc, char **argv) {
+    int no_print = 0;
+    int index = 2;
+    char *script_parts[16];
+    int script_count = 0;
+    while (index < argc && argv[index][0] == '-' && argv[index][1] != 0) {
+        if (strcmp(argv[index], "--") == 0) {
+            index++;
+            break;
+        }
+        if (strcmp(argv[index], "-n") == 0) {
+            no_print = 1;
+            index++;
+            continue;
+        }
+        if (strcmp(argv[index], "-e") == 0) {
+            if (index + 1 >= argc || script_count >= 16) {
+                print_text("capax-u: sed failed\n");
+                return 1;
+            }
+            script_parts[script_count++] = argv[index + 1];
+            index += 2;
+            continue;
+        }
+        if (strncmp(argv[index], "-e", 2) == 0 && argv[index][2] != 0) {
+            if (script_count >= 16) {
+                print_text("capax-u: sed failed\n");
+                return 1;
+            }
+            script_parts[script_count++] = argv[index] + 2;
+            index++;
+            continue;
+        }
+        print_text("capax-u: sed failed\n");
+        return 1;
+    }
+    if (script_count == 0) {
+        if (index >= argc) {
+            print_text("capax-u: sed failed\n");
+            return 1;
+        }
+        script_parts[script_count++] = argv[index++];
+    }
+    char *script = 0;
+    size_t script_length = 0;
+    size_t script_capacity = 0;
+    for (int part = 0; part < script_count; part++) {
+        if (sed_add_bytes(&script, &script_length, &script_capacity,
+                          script_parts[part], strlen(script_parts[part])) != 0 ||
+            (part + 1 < script_count &&
+             sed_add_bytes(&script, &script_length, &script_capacity, "\n", 1) != 0)) {
+            free(script);
+            print_text("capax-u: sed failed\n");
+            return 1;
+        }
+    }
+    if (script == 0) {
+        script = (char *)malloc(1);
+        if (script == 0) {
+            print_text("capax-u: sed failed\n");
+            return 1;
+        }
+    }
+    script[script_length] = 0;
+    struct sed_command commands[SED_MAX_COMMANDS];
+    int command_count = 0;
+    if (!sed_parse_script(script, commands, SED_MAX_COMMANDS, &command_count)) {
+        free(script);
+        print_text("capax-u: sed failed\n");
+        return 1;
+    }
+    char *data = 0;
+    size_t data_length = 0;
+    size_t data_capacity = 0;
+    if (index >= argc) {
+        if (sed_read_stream(STDIN_FILENO, &data, &data_length, &data_capacity) != 0) {
+            free(script);
+            free(data);
+            print_text("capax-u: sed failed\n");
+            return 1;
+        }
+    } else {
+        for (int file_index = index; file_index < argc; file_index++) {
+            int file = STDIN_FILENO;
+            if (strcmp(argv[file_index], "-") != 0) {
+                file = open(argv[file_index], O_RDONLY);
+                if (file < 0) {
+                    free(script);
+                    free(data);
+                    print_text("capax-u: sed failed\n");
+                    return 1;
+                }
+            }
+            if (sed_read_stream(file, &data, &data_length, &data_capacity) != 0) {
+                if (file != STDIN_FILENO) {
+                    close(file);
+                }
+                free(script);
+                free(data);
+                print_text("capax-u: sed failed\n");
+                return 1;
+            }
+            if (file != STDIN_FILENO) {
+                close(file);
+            }
+        }
+    }
+    int result = sed_execute(data, data_length, commands, command_count, no_print);
+    free(script);
+    free(data);
+    if (result != 0) {
+        print_text("capax-u: sed failed\n");
+        return 1;
+    }
+    return 0;
+}
+
+static void full_print_long(long value) {
+    char buffer[32];
+    int length = 0;
+    if (value < 0) {
+        buffer[length++] = '-';
+        unsigned long magnitude = (unsigned long)(-(value + 1)) + 1UL;
+        length = append_decimal(buffer, length, (int)sizeof(buffer), magnitude);
+    } else {
+        length = append_decimal(buffer, length, (int)sizeof(buffer), (unsigned long)value);
+    }
+    buffer[length] = 0;
+    write_all(STDOUT_FILENO, buffer, (size_t)length);
+}
+
+static void full_civil_from_days(long days, int *year, int *month, int *day) {
+    days += 719468;
+    long era = (days >= 0 ? days : days - 146096) / 146097;
+    unsigned long day_of_era = (unsigned long)(days - era * 146097);
+    unsigned long year_of_era = (day_of_era - day_of_era / 1460 +
+                                 day_of_era / 36524 - day_of_era / 146096) / 365;
+    long computed_year = (long)year_of_era + era * 400;
+    unsigned long day_of_year = day_of_era - (365 * year_of_era +
+                                              year_of_era / 4 - year_of_era / 100);
+    unsigned long month_part = (5 * day_of_year + 2) / 153;
+    unsigned long computed_day = day_of_year - (153 * month_part + 2) / 5 + 1;
+    unsigned long computed_month = month_part + (month_part < 10 ? 3 : (unsigned long)-9);
+    computed_year += computed_month <= 2;
+    *year = (int)computed_year;
+    *month = (int)computed_month;
+    *day = (int)computed_day;
+}
+
+static int utility_date(int argc, char **argv) {
+    int index = 2;
+    const char *format = 0;
+    while (index < argc && argv[index][0] == '-' && argv[index][1] != 0) {
+        if (strcmp(argv[index], "-u") == 0 || strcmp(argv[index], "-UTC") == 0) {
+            index++;
+            continue;
+        }
+        if (argv[index][0] == '+' && argv[index][1] != 0) {
+            format = argv[index] + 1;
+            index++;
+            continue;
+        }
+        print_text("capax-u: date failed\n");
+        return 1;
+    }
+    if (index < argc && argv[index][0] == '+' && argv[index][1] != 0) {
+        format = argv[index] + 1;
+        index++;
+    }
+    if (index != argc) {
+        print_text("capax-u: date failed\n");
+        return 1;
+    }
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now) != 0) {
+        print_text("capax-u: date failed\n");
+        return 1;
+    }
+    long seconds = (long)now.tv_sec;
+    long days = seconds / 86400;
+    long day_seconds = seconds % 86400;
+    if (day_seconds < 0) {
+        day_seconds += 86400;
+        days--;
+    }
+    int year = 1970;
+    int month = 1;
+    int day = 1;
+    full_civil_from_days(days, &year, &month, &day);
+    int hour = (int)(day_seconds / 3600);
+    int minute = (int)((day_seconds % 3600) / 60);
+    int second = (int)(day_seconds % 60);
+    char output[256];
+    int length = 0;
+    if (format == 0) {
+        length = append_decimal(output, length, (int)sizeof(output), (unsigned long)year);
+        length = append_text(output, length, (int)sizeof(output), "-");
+        if (month < 10) length = append_text(output, length, (int)sizeof(output), "0");
+        length = append_decimal(output, length, (int)sizeof(output), (unsigned long)month);
+        length = append_text(output, length, (int)sizeof(output), "-");
+        if (day < 10) length = append_text(output, length, (int)sizeof(output), "0");
+        length = append_decimal(output, length, (int)sizeof(output), (unsigned long)day);
+        length = append_text(output, length, (int)sizeof(output), " ");
+        if (hour < 10) length = append_text(output, length, (int)sizeof(output), "0");
+        length = append_decimal(output, length, (int)sizeof(output), (unsigned long)hour);
+        length = append_text(output, length, (int)sizeof(output), ":");
+        if (minute < 10) length = append_text(output, length, (int)sizeof(output), "0");
+        length = append_decimal(output, length, (int)sizeof(output), (unsigned long)minute);
+        length = append_text(output, length, (int)sizeof(output), ":");
+        if (second < 10) length = append_text(output, length, (int)sizeof(output), "0");
+        length = append_decimal(output, length, (int)sizeof(output), (unsigned long)second);
+        length = append_text(output, length, (int)sizeof(output), " UTC\n");
+    } else {
+        for (size_t cursor = 0; format[cursor] != 0; cursor++) {
+            if (format[cursor] != '%') {
+                length = append_text(output, length, (int)sizeof(output), (char[]){format[cursor], 0});
+                continue;
+            }
+            cursor++;
+            char spec = format[cursor];
+            if (spec == 0) break;
+            if (spec == '%') {
+                length = append_text(output, length, (int)sizeof(output), "%");
+            } else if (spec == 's') {
+                length = append_text(output, length, (int)sizeof(output), "");
+                char number[32];
+                int digits = append_decimal(number, 0, (int)sizeof(number),
+                                             (unsigned long)seconds);
+                number[digits] = 0;
+                length = append_text(output, length, (int)sizeof(output), number);
+            } else if (spec == 'Y' || spec == 'm' || spec == 'd' ||
+                       spec == 'H' || spec == 'M' || spec == 'S') {
+                int value = 0;
+                if (spec == 'Y') value = year;
+                else if (spec == 'm') value = month;
+                else if (spec == 'd') value = day;
+                else if (spec == 'H') value = hour;
+                else if (spec == 'M') value = minute;
+                else value = second;
+                if ((spec == 'm' || spec == 'd' || spec == 'H' ||
+                     spec == 'M' || spec == 'S') && value < 10) {
+                    length = append_text(output, length, (int)sizeof(output), "0");
+                }
+                length = append_decimal(output, length, (int)sizeof(output), (unsigned long)value);
+            } else {
+                length = append_text(output, length, (int)sizeof(output), "%");
+                length = append_text(output, length, (int)sizeof(output), (char[]){spec, 0});
+            }
+        }
+        length = append_text(output, length, (int)sizeof(output), "\n");
+    }
+    return write_all(STDOUT_FILENO, output, (size_t)length) == 0 ? 0 : 1;
+}
+
+struct full_expr {
+    char **tokens;
+    int count;
+    int index;
+    int failed;
+};
+
+static long full_expr_add(struct full_expr *parser);
+
+static long full_expr_primary(struct full_expr *parser) {
+    if (parser->index >= parser->count) {
+        parser->failed = 1;
+        return 0;
+    }
+    const char *token = parser->tokens[parser->index++];
+    if (strcmp(token, "(") == 0) {
+        long value = full_expr_add(parser);
+        if (parser->index >= parser->count ||
+            strcmp(parser->tokens[parser->index], ")") != 0) {
+            parser->failed = 1;
+            return 0;
+        }
+        parser->index++;
+        return value;
+    }
+    if (strcmp(token, "-") == 0) {
+        return -full_expr_primary(parser);
+    }
+    if (*token == 0) {
+        parser->failed = 1;
+        return 0;
+    }
+    long value = 0;
+    for (size_t index = 0; token[index] != 0; index++) {
+        if (token[index] < '0' || token[index] > '9') {
+            parser->failed = 1;
+            return 0;
+        }
+        value = value * 10 + (token[index] - '0');
+    }
+    return value;
+}
+
+static long full_expr_mul(struct full_expr *parser) {
+    long value = full_expr_primary(parser);
+    while (!parser->failed && parser->index < parser->count) {
+        const char *op = parser->tokens[parser->index];
+        if (strcmp(op, "*") != 0 && strcmp(op, "/") != 0 && strcmp(op, "%") != 0) {
+            break;
+        }
+        parser->index++;
+        long right = full_expr_primary(parser);
+        if (parser->failed) {
+            return 0;
+        }
+        if (op[0] == '*') value *= right;
+        else if (op[0] == '/') {
+            if (right == 0) {
+                parser->failed = 1;
+                return 0;
+            }
+            value /= right;
+        } else {
+            if (right == 0) {
+                parser->failed = 1;
+                return 0;
+            }
+            value %= right;
+        }
+    }
+    return value;
+}
+
+static long full_expr_add(struct full_expr *parser) {
+    long value = full_expr_mul(parser);
+    while (!parser->failed && parser->index < parser->count) {
+        const char *op = parser->tokens[parser->index];
+        if (strcmp(op, "+") != 0 && strcmp(op, "-") != 0) {
+            break;
+        }
+        parser->index++;
+        long right = full_expr_mul(parser);
+        if (parser->failed) {
+            return 0;
+        }
+        if (op[0] == '+') value += right;
+        else value -= right;
+    }
+    return value;
+}
+
+static long full_expr_compare(struct full_expr *parser) {
+    long value = full_expr_add(parser);
+    if (parser->failed || parser->index >= parser->count) {
+        return value;
+    }
+    const char *op = parser->tokens[parser->index];
+    if (strcmp(op, "=") != 0 && strcmp(op, "!=") != 0 &&
+        strcmp(op, "<") != 0 && strcmp(op, ">") != 0 &&
+        strcmp(op, "<=") != 0 && strcmp(op, ">=") != 0) {
+        return value;
+    }
+    parser->index++;
+    long right = full_expr_add(parser);
+    if (parser->failed) {
+        return 0;
+    }
+    if (strcmp(op, "=") == 0) return value == right;
+    if (strcmp(op, "!=") == 0) return value != right;
+    if (strcmp(op, "<") == 0) return value < right;
+    if (strcmp(op, ">") == 0) return value > right;
+    if (strcmp(op, "<=") == 0) return value <= right;
+    return value >= right;
+}
+
+static int utility_expr(int argc, char **argv) {
+    if (argc < 3) {
+        print_text("capax-u: expr failed\n");
+        return 2;
+    }
+    struct full_expr parser;
+    parser.tokens = argv + 2;
+    parser.count = argc - 2;
+    parser.index = 0;
+    parser.failed = 0;
+    long value = full_expr_compare(&parser);
+    if (parser.failed || parser.index != parser.count) {
+        print_text("capax-u: expr failed\n");
+        return 2;
+    }
+    full_print_long(value);
+    write_all(STDOUT_FILENO, "\n", 1);
+    return value == 0 ? 1 : 0;
+}
+
+static int utility_stat(int argc, char **argv) {
+    int index = 2;
+    const char *format = 0;
+    while (index < argc && argv[index][0] == '-' && argv[index][1] != 0) {
+        if (strcmp(argv[index], "--") == 0) {
+            index++;
+            break;
+        }
+        if (strcmp(argv[index], "-c") == 0 && index + 1 < argc) {
+            format = argv[index + 1];
+            index += 2;
+            continue;
+        }
+        if (strncmp(argv[index], "-c", 2) == 0 && argv[index][2] != 0) {
+            format = argv[index] + 2;
+            index++;
+            continue;
+        }
+        print_text("capax-u: stat failed\n");
+        return 1;
+    }
+    if (index + 1 != argc) {
+        print_text("capax-u: stat failed\n");
+        return 1;
+    }
+    const char *path = argv[index];
+    struct stat info;
+    if (stat(path, &info) != 0) {
+        print_text("capax-u: stat failed\n");
+        return 1;
+    }
+    char output[512];
+    int length = 0;
+    if (format != 0) {
+        for (size_t cursor = 0; format[cursor] != 0; cursor++) {
+            if (format[cursor] != '%') {
+                char byte[2] = {format[cursor], 0};
+                length = append_text(output, length, (int)sizeof(output), byte);
+                continue;
+            }
+            cursor++;
+            char spec = format[cursor];
+            if (spec == 0) break;
+            if (spec == 'n') {
+                length = append_text(output, length, (int)sizeof(output), path);
+            } else if (spec == 's') {
+                char number[32];
+                int digits = append_decimal(number, 0, (int)sizeof(number),
+                                             (unsigned long)info.st_size);
+                number[digits] = 0;
+                length = append_text(output, length, (int)sizeof(output), number);
+            } else if (spec == 'F') {
+                if ((info.st_mode & S_IFMT) == S_IFDIR) {
+                    length = append_text(output, length, (int)sizeof(output), "directory");
+                } else if ((info.st_mode & S_IFMT) == S_IFREG) {
+                    length = append_text(output, length, (int)sizeof(output), "regular file");
+                } else {
+                    length = append_text(output, length, (int)sizeof(output), "other");
+                }
+            } else if (spec == '%') {
+                length = append_text(output, length, (int)sizeof(output), "%");
+            } else {
+                char percent[2] = {'%', 0};
+                char unknown[2] = {spec, 0};
+                length = append_text(output, length, (int)sizeof(output), percent);
+                length = append_text(output, length, (int)sizeof(output), unknown);
+            }
+        }
+        length = append_text(output, length, (int)sizeof(output), "\n");
+    } else {
+        length = append_text(output, length, (int)sizeof(output), "  File: ");
+        length = append_text(output, length, (int)sizeof(output), path);
+        length = append_text(output, length, (int)sizeof(output), "\n  Size: ");
+        char number[32];
+        int digits = append_decimal(number, 0, (int)sizeof(number),
+                                     (unsigned long)info.st_size);
+        number[digits] = 0;
+        length = append_text(output, length, (int)sizeof(output), number);
+        length = append_text(output, length, (int)sizeof(output), "\n");
+    }
+    return write_all(STDOUT_FILENO, output, (size_t)length) == 0 ? 0 : 1;
+}
+
+static int full_signal_number(const char *name) {
+    if (name == 0 || *name == 0) {
+        return -1;
+    }
+    if (*name >= '0' && *name <= '9') {
+        int value = 0;
+        for (size_t index = 0; name[index] != 0; index++) {
+            if (name[index] < '0' || name[index] > '9') {
+                return -1;
+            }
+            value = value * 10 + (name[index] - '0');
+        }
+        return value;
+    }
+    if (strcmp(name, "HUP") == 0) return SIGHUP;
+    if (strcmp(name, "INT") == 0) return SIGINT;
+    if (strcmp(name, "QUIT") == 0) return SIGQUIT;
+    if (strcmp(name, "KILL") == 0) return SIGKILL;
+    if (strcmp(name, "TERM") == 0) return SIGTERM;
+    if (strcmp(name, "USR1") == 0) return SIGUSR1;
+    if (strcmp(name, "USR2") == 0) return SIGUSR2;
+    if (strcmp(name, "PIPE") == 0) return SIGPIPE;
+    if (strcmp(name, "ALRM") == 0) return SIGALRM;
+    if (strcmp(name, "CHLD") == 0) return SIGCHLD;
+    if (strcmp(name, "STOP") == 0) return SIGSTOP;
+    if (strcmp(name, "CONT") == 0) return SIGCONT;
+    return -1;
+}
+
+static int utility_kill(int argc, char **argv) {
+    int signal_number = SIGTERM;
+    int index = 2;
+    while (index < argc && argv[index][0] == '-' && argv[index][1] != 0) {
+        if (strcmp(argv[index], "--") == 0) {
+            index++;
+            break;
+        }
+        if (strcmp(argv[index], "-s") == 0 && index + 1 < argc) {
+            signal_number = full_signal_number(argv[index + 1]);
+            index += 2;
+        } else {
+            signal_number = full_signal_number(argv[index] + 1);
+            index++;
+        }
+        if (signal_number < 0) {
+            print_text("capax-u: kill failed\n");
+            return 1;
+        }
+    }
+    if (index >= argc) {
+        print_text("capax-u: kill failed\n");
+        return 1;
+    }
+    int result = 0;
+    for (; index < argc; index++) {
+        int pid = 0;
+        if (parse_decimal(argv[index], &pid) != 0 ||
+            kill((pid_t)pid, signal_number) != 0) {
+            result = 1;
+        }
+    }
+    if (result != 0) {
+        print_text("capax-u: kill failed\n");
+    }
+    return result;
+}
+
 static int utility_full(const char *name, int argc, char **argv) {
     if (strcmp(name, "cut") == 0) {
         return utility_cut(argc, argv);
@@ -1480,6 +2630,21 @@ static int utility_full(const char *name, int argc, char **argv) {
     }
     if (strcmp(name, "yes") == 0) {
         return utility_yes(argc, argv);
+    }
+    if (strcmp(name, "sed") == 0) {
+        return utility_sed(argc, argv);
+    }
+    if (strcmp(name, "date") == 0) {
+        return utility_date(argc, argv);
+    }
+    if (strcmp(name, "expr") == 0) {
+        return utility_expr(argc, argv);
+    }
+    if (strcmp(name, "stat") == 0) {
+        return utility_stat(argc, argv);
+    }
+    if (strcmp(name, "kill") == 0) {
+        return utility_kill(argc, argv);
     }
     return -1;
 }

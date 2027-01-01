@@ -16,8 +16,9 @@ shell function-call redirection, `eval` and restorable stdio (ADR-0171), and
 (ADR-0175), and shell `case`/pattern matching (ADR-0176), and the `tr` filter utility
 (ADR-0177), plus shell command substitution `$(...)`, per-stage pipeline
 redirections, native-terminal input echo and the reproducible Unix demo
-(ADRs 0178/0179/0180), plus the C portability harness and guide (ADR-0181) and
-the minimal full userland with common tools (ADR-0182).
+(ADRs 0178/0179/0180), plus the C portability harness and guide (ADR-0181), the
+minimal full userland with common tools (ADR-0182), and basic `sed` plus
+`date`/`expr`/`stat`/`kill` (ADR-0183).
 
 To see the Unix-like userland now, run `make unix-demo`: it boots the native
 desktop/terminal and drives the POSIX shell and utilities through a scripted

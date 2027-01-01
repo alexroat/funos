@@ -751,3 +751,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0180: native terminal local input echo.
 - ADR-0181: C portability harness and guide.
 - ADR-0182: minimal full userland image and common tools.
+- ADR-0183: basic `sed` and remaining core utilities.
