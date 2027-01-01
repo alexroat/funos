@@ -1953,3 +1953,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **328.70 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~128 s; full initrd 647,088, desktop 600,008, H618 523,408 (880-byte margin),
   native 312,760; sh.elf 99,128, u.elf 37,448, terminal.elf 16,736.
+
+## I77: C portability harness (2027-01-01)
+
+- Standalone capax-cc-compiled portcheck (env, files/dirs, signals,
+  fork+pipe+wait, pthreads) run through the shell smoke; C porting guide.
+- CI (TCG): **335.46 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~123 s; full initrd 672,272, H618 523,408 (880-byte margin), portcheck.elf
+  25,160; sh.elf 99,128, u.elf 37,448, terminal.elf 16,736.

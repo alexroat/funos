@@ -749,3 +749,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0178: shell command substitution `$(...)`.
 - ADR-0179: per-stage pipeline redirections.
 - ADR-0180: native terminal local input echo.
+- ADR-0181: C portability harness and guide.

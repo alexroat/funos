@@ -111,6 +111,7 @@ POSIX_NET_ELF := out/arm64/nettest.elf
 POSIX_TIMER_ELF := out/arm64/timertest.elf
 POSIX_PERF_ELF := out/arm64/perftest.elf
 POSIX_PERF_QUICK_ELF := out/arm64/perfquick.elf
+POSIX_PORTCHECK_ELF := out/arm64/portcheck.elf
 
 INIT_IMAGE_X86_64 := out/x86_64/init.elf
 CHILD_IMAGE_X86_64 := out/x86_64/child.elf
@@ -1336,7 +1337,11 @@ $(POSIX_HELLO_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/hello.c
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(POSIX_LAUNCHER_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_NET_ELF) $(POSIX_TIMER_ELF) $(POSIX_PERF_ELF) $(POSIX_PERF_QUICK_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
+$(POSIX_PORTCHECK_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/signal.h user/posix/include/string.h user/posix/include/pthread.h user/posix/include/stdio.h user/posix/include/stdlib.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/sys/stat.h user/posix/include/sys/wait.h user/posix/examples/portcheck.c targets/arm64-user-c.ld
+	@mkdir -p out/arm64
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/portcheck.c
+
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(POSIX_LAUNCHER_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_NET_ELF) $(POSIX_TIMER_ELF) $(POSIX_PERF_ELF) $(POSIX_PERF_QUICK_ELF) $(POSIX_PORTCHECK_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf poshell=$(ROOT)/out/arm64/poshell.elf \
@@ -1348,7 +1353,7 @@ $(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_
 	        input=$(ROOT)/out/arm64/input.elf terminal=$(ROOT)/out/arm64/terminal.elf \
 	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf \
 	        stdintest=$(ROOT)/out/arm64/stdintest.elf dirtest=$(ROOT)/out/arm64/dirtest.elf \
-	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf nettest=$(ROOT)/out/arm64/nettest.elf timertest=$(ROOT)/out/arm64/timertest.elf perftest=$(ROOT)/out/arm64/perftest.elf perfquick=$(ROOT)/out/arm64/perfquick.elf posix=$(ROOT)/out/arm64/posix.elf
+	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf nettest=$(ROOT)/out/arm64/nettest.elf timertest=$(ROOT)/out/arm64/timertest.elf perftest=$(ROOT)/out/arm64/perftest.elf perfquick=$(ROOT)/out/arm64/perfquick.elf portcheck=$(ROOT)/out/arm64/portcheck.elf posix=$(ROOT)/out/arm64/posix.elf
 
 $(INITRD_NATIVE_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) \
                            $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) \
