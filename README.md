@@ -16,13 +16,19 @@ shell function-call redirection, `eval` and restorable stdio (ADR-0171), and
 (ADR-0175), and shell `case`/pattern matching (ADR-0176), and the `tr` filter utility
 (ADR-0177), plus shell command substitution `$(...)`, per-stage pipeline
 redirections, native-terminal input echo and the reproducible Unix demo
-(ADRs 0178/0179/0180), plus the C portability harness and guide (ADR-0181).
+(ADRs 0178/0179/0180), plus the C portability harness and guide (ADR-0181) and
+the minimal full userland with common tools (ADR-0182).
 
 To see the Unix-like userland now, run `make unix-demo`: it boots the native
 desktop/terminal and drives the POSIX shell and utilities through a scripted
 session, then writes `out/arm64/unix-demo.png`. The session is documented in
 [docs/unix-demo.md](docs/unix-demo.md) and shown in
 [docs/unix-demo.png](docs/unix-demo.png).
+
+The QEMU full/desktop images ship the richer `u-full` userland with additional
+common tools (see [docs/minimal-userland.md](docs/minimal-userland.md)); run
+`make userland-demo` for the interactive version. The H618 512 KiB image keeps
+the lean utility image for now.
 
 The compiler is `tools/capax-cc` (clang front end, rust-lld, Capax crt0 and
 libc, static arm64). The shell smoke runs a separately compiled C program,

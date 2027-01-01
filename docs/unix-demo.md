@@ -40,6 +40,8 @@ capax-sh>
 This exercises file creation and redirection, a pipeline with per-stage
 redirection, `sort` and `tr`, command substitution, positional assignment,
 functions, a loop, `case` pattern matching, `uname`, and the filesystem. The
+QEMU image also has the fuller `u-full` tool set described in
+[minimal-userland.md](minimal-userland.md). The
 POSIX shell and utilities run as separate user processes over the POSIX
 personality; the native terminal service displays the session.
 

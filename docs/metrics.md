@@ -1961,3 +1961,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **335.46 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~123 s; full initrd 672,272, H618 523,408 (880-byte margin), portcheck.elf
   25,160; sh.elf 99,128, u.elf 37,448, terminal.elf 16,736.
+
+## I78: minimal full userland tools (2027-01-01)
+
+- u-full for QEMU full/desktop, lean u for H618; cut/uniq/tee/find/xargs/od/rev/
+  tac/fold/nl/paste/yes; shell smoke coverage and userland docs.
+- CI (TCG): **314.92 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~124 s; full initrd 688,712, desktop 616,448, H618 523,408 (880-byte margin),
+  u-full.elf 53,888, u.elf 37,448, sh.elf 99,128, portcheck.elf 25,160.

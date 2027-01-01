@@ -106,6 +106,7 @@ POSIX_STDIN_ELF := out/arm64/stdintest.elf
 POSIX_DIR_ELF := out/arm64/dirtest.elf
 POSIX_SHELL_ELF := out/arm64/sh.elf
 POSIX_UTIL_ELF := out/arm64/u.elf
+POSIX_UTIL_FULL_ELF := out/arm64/u-full.elf
 POSIX_SERVICE_IMAGE_ARM64 := out/arm64/posix.elf
 POSIX_NET_ELF := out/arm64/nettest.elf
 POSIX_TIMER_ELF := out/arm64/timertest.elf
@@ -142,7 +143,7 @@ RUST_LD := $(RUSTC_SYSROOT)/lib/rustlib/$(HOST_TRIPLE)/bin/rust-lld
 CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
-.PHONY: unix-demo posix-net-smoke posix-net-smoke-arm64 posix-tcp-server-smoke posix-tcp-server-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64 perf-hvf-check perf-hvf-check-arm64
+.PHONY: unix-demo userland-demo posix-net-smoke posix-net-smoke-arm64 posix-tcp-server-smoke posix-tcp-server-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64 perf-hvf-check perf-hvf-check-arm64
 .PHONY: m4b-fs-ext4-smoke m4b-fs-ext4-smoke-arm64 posix-file-ext4-smoke posix-file-ext4-smoke-arm64 posix-dir-ext4-smoke posix-dir-ext4-smoke-arm64
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
@@ -1152,6 +1153,8 @@ unix-demo: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64) tools/ppm_to_png
 	@$(PYTHON) tools/ppm_to_png.py out/arm64/unix-demo.ppm out/arm64/unix-demo.png
 	@echo "unix demo screenshot: out/arm64/unix-demo.png"
 
+userland-demo: desktop-demo
+
 desktop-demo: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@mkdir -p out/arm64
 	@$(FAT32) format --output $(ROOT)/out/arm64/desktop-demo.img --size-mb $(FAT32_SIZE_MB) --if-needed
@@ -1289,6 +1292,10 @@ $(POSIX_UTIL_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h 
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/u.c
 
+$(POSIX_UTIL_FULL_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/string.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/sys/stat.h user/posix/examples/u.c user/posix/examples/u_full.c user/posix/examples/u_extra.inc targets/arm64-user-c.ld
+	@mkdir -p out/arm64
+	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/u_full.c
+
 $(POSIX_SHELL_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unistd.h user/posix/include/fcntl.h user/posix/include/dirent.h user/posix/include/capax.h user/posix/include/string.h user/posix/include/signal.h user/posix/include/pthread.h user/posix/include/poll.h user/posix/include/sys/poll.h user/posix/include/sys/select.h user/posix/include/sys/time.h user/posix/include/stdlib.h user/posix/include/stdio.h user/posix/include/stdarg.h user/posix/include/errno.h user/posix/examples/sh.c targets/arm64-user-c.ld
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/sh.c
@@ -1341,7 +1348,7 @@ $(POSIX_PORTCHECK_ELF): tools/capax-cc user/posix/libc.c user/posix/include/unis
 	@mkdir -p out/arm64
 	@CAPAX_LD=$(RUST_LD) $(ROOT)/tools/capax-cc -o $@ user/posix/examples/portcheck.c
 
-$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(POSIX_LAUNCHER_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_NET_ELF) $(POSIX_TIMER_ELF) $(POSIX_PERF_ELF) $(POSIX_PERF_QUICK_ELF) $(POSIX_PORTCHECK_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
+$(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(POSIX_LAUNCHER_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_FULL_ELF) $(POSIX_NET_ELF) $(POSIX_TIMER_ELF) $(POSIX_PERF_ELF) $(POSIX_PERF_QUICK_ELF) $(POSIX_PORTCHECK_ELF) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd.img \
 	        init=$(ROOT)/out/arm64/init.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf poshell=$(ROOT)/out/arm64/poshell.elf \
@@ -1353,7 +1360,7 @@ $(INITRD_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_
 	        input=$(ROOT)/out/arm64/input.elf terminal=$(ROOT)/out/arm64/terminal.elf \
 	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf \
 	        stdintest=$(ROOT)/out/arm64/stdintest.elf dirtest=$(ROOT)/out/arm64/dirtest.elf \
-	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf nettest=$(ROOT)/out/arm64/nettest.elf timertest=$(ROOT)/out/arm64/timertest.elf perftest=$(ROOT)/out/arm64/perftest.elf perfquick=$(ROOT)/out/arm64/perfquick.elf portcheck=$(ROOT)/out/arm64/portcheck.elf posix=$(ROOT)/out/arm64/posix.elf
+	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u-full.elf nettest=$(ROOT)/out/arm64/nettest.elf timertest=$(ROOT)/out/arm64/timertest.elf perftest=$(ROOT)/out/arm64/perftest.elf perfquick=$(ROOT)/out/arm64/perfquick.elf portcheck=$(ROOT)/out/arm64/portcheck.elf posix=$(ROOT)/out/arm64/posix.elf
 
 $(INITRD_NATIVE_IMAGE_ARM64): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) \
                            $(SHELL_IMAGE_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) \
@@ -1398,7 +1405,7 @@ $(H618_INITRD): $(INIT_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) 
 	        terminal=$(ROOT)/out/arm64/terminal.elf hello=$(ROOT)/out/arm64/hello.elf \
 	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf posix=$(ROOT)/out/arm64/posix.elf
 
-$(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(POSIX_LAUNCHER_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(DESKTOP_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
+$(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) $(CONSOLE_IMAGE_ARM64) $(SHELL_IMAGE_ARM64) $(POSIX_LAUNCHER_ARM64) $(SHARED_IMAGE_ARM64) $(NOTIFIER_IMAGE_ARM64) $(DEVICE_MANAGER_IMAGE_ARM64) $(BLOCK_IMAGE_ARM64) $(FS_IMAGE_ARM64) $(NET_IMAGE_ARM64) $(AUDIO_IMAGE_ARM64) $(EXECSTRESS_IMAGE_ARM64) $(DISPLAY_IMAGE_ARM64) $(INPUT_IMAGE_ARM64) $(TERMINAL_IMAGE_ARM64) $(DESKTOP_IMAGE_ARM64) $(POSIX_HELLO_ELF) $(POSIX_CFILE_ELF) $(POSIX_STDIN_ELF) $(POSIX_DIR_ELF) $(POSIX_SHELL_ELF) $(POSIX_UTIL_FULL_ELF) $(POSIX_SERVICE_IMAGE_ARM64) tools/make_initrd.py
 	@$(PYTHON) tools/make_initrd.py --output $(ROOT)/out/arm64/initrd-desktop.img \
 	        init=$(ROOT)/out/arm64/init-desktop.elf child=$(ROOT)/out/arm64/child.elf \
 	        console=$(ROOT)/out/arm64/console.elf shell=$(ROOT)/out/arm64/shell.elf poshell=$(ROOT)/out/arm64/poshell.elf \
@@ -1410,7 +1417,7 @@ $(INITRD_DESKTOP_IMAGE_ARM64): $(INIT_DESKTOP_IMAGE_ARM64) $(CHILD_IMAGE_ARM64) 
 	        terminal=$(ROOT)/out/arm64/terminal.elf desktop=$(ROOT)/out/arm64/desktop.elf \
 	        hello=$(ROOT)/out/arm64/hello.elf cfiletest=$(ROOT)/out/arm64/cfiletest.elf \
 	        stdintest=$(ROOT)/out/arm64/stdintest.elf dirtest=$(ROOT)/out/arm64/dirtest.elf \
-	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u.elf posix=$(ROOT)/out/arm64/posix.elf
+	        sh=$(ROOT)/out/arm64/sh.elf u=$(ROOT)/out/arm64/u-full.elf posix=$(ROOT)/out/arm64/posix.elf
 
 initrd-desktop: initrd-desktop-image-arm64
 

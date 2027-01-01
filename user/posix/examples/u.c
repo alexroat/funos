@@ -1715,6 +1715,10 @@ static int utility_printf(int argc, char **argv) {
     return ok ? 0 : 1;
 }
 
+#ifdef CAPAX_UTIL_FULL
+#include "u_extra.inc"
+#endif
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         print_text("capax-u: utility name required\n");
@@ -1727,6 +1731,14 @@ int main(int argc, char **argv) {
     if (strcmp(name, "printf") == 0) {
         return utility_printf(argc, argv);
     }
+#ifdef CAPAX_UTIL_FULL
+    int full_result = utility_full(name, argc, argv);
+    if (full_result == -1) {
+        /* Continue to the unknown-utility path. */
+    } else {
+        return full_result;
+    }
+#endif
     if (strcmp(name, "tr") == 0) {
         return utility_tr(argc, argv);
     }
