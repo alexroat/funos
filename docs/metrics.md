@@ -1943,3 +1943,13 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **314.75 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~116 s; full initrd 642,992, H618 519,312 (4,976-byte margin), native 312,760;
   sh.elf 95,032, u.elf 37,448.
+
+## I76: command substitution, pipeline redirections and Unix demo (2027-01-01)
+
+- $(...) via fork/pipe/drain/wait with quoting/nesting/trim; per-stage pipeline
+  <, >, >>; native terminal input echo; make unix-demo + docs screenshot.
+- Tests: command substitution and pipeline-redirection markers; desktop/m4a
+  terminal smokes.
+- CI (TCG): **328.70 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~128 s; full initrd 647,088, desktop 600,008, H618 523,408 (880-byte margin),
+  native 312,760; sh.elf 99,128, u.elf 37,448, terminal.elf 16,736.

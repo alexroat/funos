@@ -14,7 +14,15 @@ shell function-call redirection, `eval` and restorable stdio (ADR-0171), and
 `$*`/`$@` positional lists (ADR-0173), and `NAME=value` assignments plus the
 `read` builtin (ADR-0174), plus heap-backed environment storage with ownership
 (ADR-0175), and shell `case`/pattern matching (ADR-0176), and the `tr` filter utility
-(ADR-0177).
+(ADR-0177), plus shell command substitution `$(...)`, per-stage pipeline
+redirections, native-terminal input echo and the reproducible Unix demo
+(ADRs 0178/0179/0180).
+
+To see the Unix-like userland now, run `make unix-demo`: it boots the native
+desktop/terminal and drives the POSIX shell and utilities through a scripted
+session, then writes `out/arm64/unix-demo.png`. The session is documented in
+[docs/unix-demo.md](docs/unix-demo.md) and shown in
+[docs/unix-demo.png](docs/unix-demo.png).
 
 The userland/UI direction is
 POSIX-first: the kernel remains minimal, system services stay in user space,

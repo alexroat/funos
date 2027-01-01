@@ -746,3 +746,6 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0175: heap-backed environment storage with ownership.
 - ADR-0176: shell `case` and pattern matching.
 - ADR-0177: `tr` base utility.
+- ADR-0178: shell command substitution `$(...)`.
+- ADR-0179: per-stage pipeline redirections.
+- ADR-0180: native terminal local input echo.

@@ -41,4 +41,5 @@ The full shell smoke passed with all `tr` markers. CI passed with **314.75 s,
 - Sets are limited to 511 expanded bytes.
 - Options must precede the set operands.
 - The shell compiles `u`, so adding utilities increases the H618 initrd size;
-  the current H618 base image has only a few KiB of margin under 512 KiB.
+  after ADR-0178/0179 the H618 base image has only an 880-byte margin under
+  512 KiB and needs a size reduction before further growth.

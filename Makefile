@@ -141,7 +141,7 @@ RUST_LD := $(RUSTC_SYSROOT)/lib/rustlib/$(HOST_TRIPLE)/bin/rust-lld
 CB_SOURCES := $(shell find vendor/compiler_builtins/src -type f 2>/dev/null)
 uc = $(shell printf '%s' '$1' | tr '[:lower:]' '[:upper:]')
 
-.PHONY: posix-net-smoke posix-net-smoke-arm64 posix-tcp-server-smoke posix-tcp-server-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64 perf-hvf-check perf-hvf-check-arm64
+.PHONY: unix-demo posix-net-smoke posix-net-smoke-arm64 posix-tcp-server-smoke posix-tcp-server-smoke-arm64 posix-timer-smoke posix-timer-smoke-arm64 native-smoke native-smoke-arm64 initrd-native-image-arm64 perf-harness-smoke perf-harness-smoke-arm64 perf-baseline perf-baseline-arm64 perf-hvf-check perf-hvf-check-arm64
 .PHONY: m4b-fs-ext4-smoke m4b-fs-ext4-smoke-arm64 posix-file-ext4-smoke posix-file-ext4-smoke-arm64 posix-dir-ext4-smoke posix-dir-ext4-smoke-arm64
 .PHONY: all build check-toolchain test-host runner-self-test clippy fmt fmt-check \
         smoke smoke-panic user-smoke user-fault-smoke sched-smoke task-smoke task-fault-smoke \
@@ -1135,6 +1135,21 @@ desktop-posix-smoke-arm64: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	        --expect "capax-terminal: out capax-sh> /" \
 	        --expect "capax-args: 3 echoargs one two" \
 	        --expect "capax: task exit code=0"
+
+unix-demo: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64) tools/ppm_to_png.py
+	@mkdir -p out/arm64
+	@rm -f out/arm64/unix-demo.img out/arm64/unix-demo.ppm out/arm64/unix-demo.png
+	@$(FAT32) format --output $(ROOT)/out/arm64/unix-demo.img --size-mb $(FAT32_SIZE_MB)
+	@$(PYTHON) tools/qemu.py --target arm64 --kernel out/arm64/capax-kernel-init-smoke \
+	        --smoke --visual --initrd out/arm64/initrd-desktop.img --block out/arm64/unix-demo.img \
+	        --timeout 90 --script tools/unix-demo.json \
+	        --expect "capax-init: display started" \
+	        --expect "capax-init: desktop started" \
+	        --expect "capax-terminal: out capax-sh: ready" \
+	        --qmp-screendump out/arm64/unix-demo.ppm \
+	        --expect-screen 640x480 > out/arm64/unix-demo.log
+	@$(PYTHON) tools/ppm_to_png.py out/arm64/unix-demo.ppm out/arm64/unix-demo.png
+	@echo "unix demo screenshot: out/arm64/unix-demo.png"
 
 desktop-demo: init-smoke-build-arm64 $(INITRD_DESKTOP_IMAGE_ARM64)
 	@mkdir -p out/arm64

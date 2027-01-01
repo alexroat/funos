@@ -1,0 +1,9 @@
+[
+  {"expect": "capax-terminal: out capax-sh: ready", "keys": "uname -a\n"},
+  {"expect": "Capax capax 0.1 1 arm64", "keys": "printf 'gamma\\nalpha\\nbeta\\n' > /names; sort /names | tr a-z A-Z > /upper; cat /upper\n"},
+  {"expect": "GAMMA", "keys": "echo \"host=$(uname -n) lines=$(wc -l < /names)\"\n"},
+  {"expect": "host=capax lines=3", "keys": "f() { echo hi-$1; }; for n in a b; do f $n; done\n"},
+  {"expect": "hi-b", "keys": "case \"$(printf x)\" in x) echo case-ok;; esac\n"},
+  {"expect": "case-ok", "keys": "ls\n"},
+  {"expect": "upper"}
+]

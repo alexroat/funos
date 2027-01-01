@@ -890,6 +890,41 @@ impl Terminal {
         let _ = rt::endpoint_send_blocking(damage, &message);
     }
 
+    fn echo_input(&mut self, byte: u8) {
+        self.snap_to_live();
+        match byte {
+            b'\n' => {
+                self.erase_cursor_bar();
+                self.cursor_x = 0;
+                self.cursor_y += 1;
+                if self.cursor_y >= ROWS {
+                    self.scroll();
+                }
+                self.draw_cursor_bar();
+            }
+            b'\r' => {
+                self.erase_cursor_bar();
+                self.cursor_x = 0;
+                self.draw_cursor_bar();
+            }
+            0x08 => {
+                self.erase_cursor_bar();
+                if self.cursor_x > 0 {
+                    self.cursor_x -= 1;
+                }
+                self.draw_cursor_bar();
+            }
+            0x20..=0x7e => {
+                self.erase_cursor_bar();
+                self.grid[self.cursor_y * COLS + self.cursor_x] = byte;
+                self.draw_cell_plain(self.cursor_x, self.cursor_y);
+                self.advance_cursor();
+                self.draw_cursor_bar();
+            }
+            _ => {}
+        }
+    }
+
     fn key(&mut self, code: u16, value: u32, shell_input: u32) {
         if value != 0 {
             if code == 104 {
@@ -910,6 +945,7 @@ impl Terminal {
         }
         self.snap_to_live();
         if let Some(byte) = key_to_ascii(code, self.shift) {
+            self.echo_input(byte);
             let _ = rt::endpoint_send_blocking(shell_input, &rt::input_message(byte));
         }
     }

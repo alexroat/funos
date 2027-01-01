@@ -47,6 +47,8 @@ static struct shell_function shell_functions[MAX_FUNCTIONS];
 static int shell_function_depth;
 static int shell_return_requested;
 static int shell_return_status;
+static int shell_substitution_depth;
+static int execute_text(const char *text);
 
 static int shell_has_function(const char *name) {
     for (int index = 0; index < MAX_FUNCTIONS; index++) {
@@ -451,11 +453,129 @@ static int shell_apply_temporary_assignments(char names[][MAX_ASSIGNMENT_NAME],
     return 1;
 }
 
+static int shell_capture_command(const char *command, char *output,
+                                 size_t *length, size_t capacity,
+                                 int protect_all) {
+    if (shell_substitution_depth >= 4) {
+        return 0;
+    }
+    int descriptors[2];
+    if (pipe(descriptors) != 0) {
+        return 0;
+    }
+    pid_t child = fork();
+    if (child < 0) {
+        close(descriptors[0]);
+        close(descriptors[1]);
+        return 0;
+    }
+    if (child == 0) {
+        close(descriptors[0]);
+        if (dup2(descriptors[1], STDOUT_FILENO) < 0) {
+            _exit(126);
+        }
+        close(descriptors[1]);
+        shell_substitution_depth++;
+        int status = execute_text(command);
+        _exit(status & 0xff);
+    }
+    close(descriptors[1]);
+    char buffer[1024];
+    size_t captured = 0;
+    for (;;) {
+        char chunk[128];
+        ssize_t count = read(descriptors[0], chunk, sizeof(chunk));
+        if (count < 0) {
+            close(descriptors[0]);
+            waitpid(child, 0, 0);
+            return 0;
+        }
+        if (count == 0) {
+            break;
+        }
+        for (ssize_t index = 0; index < count; index++) {
+            if (captured < sizeof(buffer)) {
+                buffer[captured++] = chunk[index];
+            }
+        }
+    }
+    close(descriptors[0]);
+    waitpid(child, 0, 0);
+    while (captured > 0 &&
+           (buffer[captured - 1] == '\n' || buffer[captured - 1] == '\r')) {
+        captured--;
+    }
+    for (size_t index = 0; index < captured; index++) {
+        unsigned char byte = (unsigned char)buffer[index];
+        if (byte == 0) {
+            break;
+        }
+        if (!protect_all && byte == '\n') {
+            byte = ' ';
+        }
+        if (!shell_append_protected(output, length, capacity, byte, protect_all)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int shell_expand_variable(const char *input, size_t *position, char *output,
                                  size_t *length, size_t capacity, int protect_all) {
     size_t next = *position + 1;
     char name[96];
     size_t name_length = 0;
+    if (input[next] == '(') {
+        char command[512];
+        size_t command_length = 0;
+        size_t cursor = next + 1;
+        int depth = 1;
+        int quote = 0;
+        while (input[cursor] != 0) {
+            char character = input[cursor];
+            int advance = 1;
+            if (quote == 1) {
+                if (character == '\'') {
+                    quote = 0;
+                }
+            } else if (quote == 2) {
+                if (character == '\\' && input[cursor + 1] != 0) {
+                    advance = 2;
+                } else if (character == '"') {
+                    quote = 0;
+                }
+            } else {
+                if (character == '\'') {
+                    quote = 1;
+                } else if (character == '"') {
+                    quote = 2;
+                } else if (character == '\\' && input[cursor + 1] != 0) {
+                    advance = 2;
+                } else if (character == '(') {
+                    depth++;
+                } else if (character == ')') {
+                    depth--;
+                    if (depth == 0) {
+                        break;
+                    }
+                }
+            }
+            for (int index = 0; index < advance; index++) {
+                if (command_length + 1 >= sizeof(command) ||
+                    input[cursor + index] == 0) {
+                    return 0;
+                }
+                command[command_length++] = input[cursor + index];
+            }
+            cursor += (size_t)advance;
+        }
+        if (input[cursor] != ')' || quote != 0 || command_length == 0) {
+            return 0;
+        }
+        command[command_length] = 0;
+        *position = cursor + 1;
+        return shell_capture_command(command, output, length, capacity, protect_all);
+    }
     if (input[next] == '?') {
         if (!shell_append_decimal(shell_last_status, output, length, capacity, protect_all)) {
             return 0;
@@ -748,7 +868,9 @@ static int build_utility_stream(char *segment, char *stream, size_t *length) {
 #define MAX_COMMAND_SEGMENTS 32
 
 static pid_t spawn_pipeline_child(char *stream, size_t length, int stage,
-                                  int stages, int fds[MAX_PIPELINE_STAGES - 1][2]) {
+                                  int stages, int fds[MAX_PIPELINE_STAGES - 1][2],
+                                  const char *redirect, int append,
+                                  const char *input) {
     pid_t child = fork();
     if (child == 0) {
         char *argv[8];
@@ -770,6 +892,27 @@ static pid_t spawn_pipeline_child(char *stream, size_t length, int stage,
         }
         if (stage < stages - 1 && dup2(fds[stage][1], STDOUT_FILENO) < 0) {
             _exit(13);
+        }
+        if (input != 0) {
+            int descriptor = open(input, O_RDONLY);
+            if (descriptor < 0) {
+                _exit(15);
+            }
+            if (dup2(descriptor, STDIN_FILENO) < 0) {
+                _exit(16);
+            }
+            close(descriptor);
+        }
+        if (redirect != 0) {
+            int flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
+            int descriptor = open(redirect, flags);
+            if (descriptor < 0) {
+                _exit(17);
+            }
+            if (dup2(descriptor, STDOUT_FILENO) < 0) {
+                _exit(18);
+            }
+            close(descriptor);
         }
         execv("u", argv);
         _exit(14);
@@ -799,11 +942,48 @@ static int run_pipeline(char *line) {
         command_error("pipeline");
         return -1;
     }
+    char *redirects[MAX_PIPELINE_STAGES];
+    char *inputs[MAX_PIPELINE_STAGES];
+    int appends[MAX_PIPELINE_STAGES];
     for (int i = 0; i < stages; i++) {
+        redirects[i] = 0;
+        inputs[i] = 0;
+        appends[i] = 0;
         char *start = shell_skip_separators(segments[i]);
         shell_trim_trailing_separators(start);
         segments[i] = start;
-        if (*start == 0) {
+        char *redirection = shell_find_unescaped(start, '>');
+        if (redirection != 0) {
+            int append = redirection[1] == '>';
+            *redirection = 0;
+            if (append) {
+                redirection[1] = 0;
+            }
+            char *path = shell_skip_separators(redirection + (append ? 2 : 1));
+            shell_trim_trailing_separators(path);
+            if (*path == 0) {
+                command_error("pipeline");
+                return -1;
+            }
+            shell_decode_in_place(path);
+            redirects[i] = path;
+            appends[i] = append;
+        }
+        char *input_marker = shell_find_unescaped(start, '<');
+        if (input_marker != 0) {
+            *input_marker = 0;
+            char *path = shell_skip_separators(input_marker + 1);
+            shell_trim_trailing_separators(path);
+            if (*path == 0) {
+                command_error("pipeline");
+                return -1;
+            }
+            shell_decode_in_place(path);
+            inputs[i] = path;
+        }
+        segments[i] = shell_skip_separators(start);
+        shell_trim_trailing_separators(segments[i]);
+        if (*segments[i] == 0) {
             command_error("pipeline");
             return -1;
         }
@@ -831,7 +1011,8 @@ static int run_pipeline(char *line) {
     pid_t children[MAX_PIPELINE_STAGES];
     int started = 0;
     for (int i = 0; i < stages; i++) {
-        children[i] = spawn_pipeline_child(streams[i], lengths[i], i, stages, fds);
+        children[i] = spawn_pipeline_child(streams[i], lengths[i], i, stages, fds,
+                                           redirects[i], appends[i], inputs[i]);
         if (children[i] < 0) {
             break;
         }
@@ -2804,7 +2985,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest envstress pthreadtest eval set read return shift break continue exit; utilities: echo printf tr pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [elif CMD; then CMD;]... [else CMD;] fi, case WORD in PATTERN) CMD;; ... esac, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return, call redirection; set -- and $*/$@\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest envstress pthreadtest eval set read return shift break continue exit; utilities: echo printf tr pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...] with per-stage < > >> redirection; control: if CMD; then CMD; [elif CMD; then CMD;]... [else CMD;] fi, case WORD in PATTERN) CMD;; ... esac, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return, call redirection; set --, $*/$@ and $(command) substitution\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;
