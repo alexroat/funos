@@ -1036,6 +1036,247 @@ static int utility_uname(int argc, char **argv) {
     return write_all(1, line, (size_t)length) == 0 ? 0 : 1;
 }
 
+static int tr_read_character(const char **text, unsigned char *value) {
+    const char *cursor = *text;
+    if (*cursor == 0) {
+        return -1;
+    }
+    if (*cursor != '\\') {
+        *value = (unsigned char)*cursor++;
+        *text = cursor;
+        return 0;
+    }
+    cursor++;
+    if (*cursor == 0) {
+        return -1;
+    }
+    char character = *cursor++;
+    switch (character) {
+        case 'a':
+            *value = 7;
+            break;
+        case 'b':
+            *value = 8;
+            break;
+        case 'f':
+            *value = 12;
+            break;
+        case 'n':
+            *value = 10;
+            break;
+        case 'r':
+            *value = 13;
+            break;
+        case 't':
+            *value = 9;
+            break;
+        case 'v':
+            *value = 11;
+            break;
+        case '\\':
+            *value = '\\';
+            break;
+        case 'x': {
+            int digits = 0;
+            unsigned int number = 0;
+            while (digits < 2) {
+                int digit = -1;
+                if (*cursor >= '0' && *cursor <= '9') {
+                    digit = *cursor - '0';
+                } else if (*cursor >= 'a' && *cursor <= 'f') {
+                    digit = *cursor - 'a' + 10;
+                } else if (*cursor >= 'A' && *cursor <= 'F') {
+                    digit = *cursor - 'A' + 10;
+                }
+                if (digit < 0) {
+                    break;
+                }
+                number = number * 16 + (unsigned int)digit;
+                cursor++;
+                digits++;
+            }
+            if (digits == 0) {
+                return -1;
+            }
+            *value = (unsigned char)number;
+            break;
+        }
+        default:
+            if (character >= '0' && character <= '7') {
+                unsigned int number = (unsigned int)(character - '0');
+                int more = 2;
+                while (more > 0 && *cursor >= '0' && *cursor <= '7') {
+                    number = number * 8 + (unsigned int)(*cursor - '0');
+                    cursor++;
+                    more--;
+                }
+                *value = (unsigned char)number;
+            } else {
+                *value = (unsigned char)character;
+            }
+            break;
+    }
+    *text = cursor;
+    return 0;
+}
+
+static int tr_parse_set(const char *text, unsigned char *set, int capacity,
+                        int *count) {
+    const char *cursor = text;
+    int used = 0;
+    while (*cursor != 0) {
+        unsigned char first = 0;
+        if (tr_read_character(&cursor, &first) != 0) {
+            return -1;
+        }
+        if (*cursor == '-' && cursor[1] != 0) {
+            cursor++;
+            unsigned char last = 0;
+            if (tr_read_character(&cursor, &last) != 0 || first > last) {
+                return -1;
+            }
+            for (int value = first; value <= last; value++) {
+                if (used + 1 >= capacity) {
+                    return -1;
+                }
+                set[used++] = (unsigned char)value;
+            }
+        } else {
+            if (used + 1 >= capacity) {
+                return -1;
+            }
+            set[used++] = first;
+        }
+    }
+    *count = used;
+    return 0;
+}
+
+static int utility_tr(int argc, char **argv) {
+    int delete_mode = 0;
+    int squeeze_mode = 0;
+    int index = 2;
+    while (index < argc && argv[index][0] == '-' && argv[index][1] != 0) {
+        if (strcmp(argv[index], "--") == 0) {
+            index++;
+            break;
+        }
+        for (size_t letter = 1; argv[index][letter] != 0; letter++) {
+            if (argv[index][letter] == 'd') {
+                delete_mode = 1;
+            } else if (argv[index][letter] == 's') {
+                squeeze_mode = 1;
+            } else {
+                print_text("capax-u: tr failed\n");
+                return 1;
+            }
+        }
+        index++;
+    }
+    const char *sets[2] = {0, 0};
+    int set_count = 0;
+    while (index < argc) {
+        if (set_count >= 2) {
+            print_text("capax-u: tr failed\n");
+            return 1;
+        }
+        sets[set_count++] = argv[index++];
+    }
+    if (set_count < 1 ||
+        (set_count == 1 && !delete_mode && !squeeze_mode) ||
+        (delete_mode && set_count == 2 && !squeeze_mode)) {
+        print_text("capax-u: tr failed\n");
+        return 1;
+    }
+    unsigned char first[512];
+    unsigned char second[512];
+    int first_count = 0;
+    int second_count = 0;
+    if (tr_parse_set(sets[0], first, (int)sizeof(first), &first_count) != 0 ||
+        (set_count == 2 &&
+         tr_parse_set(sets[1], second, (int)sizeof(second), &second_count) != 0)) {
+        print_text("capax-u: tr failed\n");
+        return 1;
+    }
+    int translate = !delete_mode && set_count == 2;
+    if (translate && second_count == 0) {
+        print_text("capax-u: tr failed\n");
+        return 1;
+    }
+    unsigned char delete_set[256];
+    unsigned char squeeze_set[256];
+    unsigned char mapping[256];
+    for (int value = 0; value < 256; value++) {
+        delete_set[value] = 0;
+        squeeze_set[value] = 0;
+        mapping[value] = (unsigned char)value;
+    }
+    for (int value = 0; value < first_count; value++) {
+        if (delete_mode) {
+            delete_set[first[value]] = 1;
+        }
+        if (translate) {
+            int mapped = value < second_count ? value : second_count - 1;
+            mapping[first[value]] = second[mapped];
+        }
+    }
+    if (squeeze_mode) {
+        if (set_count == 2) {
+            for (int value = 0; value < second_count; value++) {
+                squeeze_set[second[value]] = 1;
+            }
+        } else {
+            for (int value = 0; value < first_count; value++) {
+                squeeze_set[first[value]] = 1;
+            }
+        }
+    }
+    unsigned char input[256];
+    unsigned char output[256];
+    size_t output_length = 0;
+    int have_last = 0;
+    unsigned char last = 0;
+    for (;;) {
+        ssize_t count = read(STDIN_FILENO, input, sizeof(input));
+        if (count < 0) {
+            print_text("capax-u: tr failed\n");
+            return 1;
+        }
+        if (count == 0) {
+            break;
+        }
+        for (ssize_t cursor = 0; cursor < count; cursor++) {
+            unsigned char byte = input[cursor];
+            if (delete_mode && delete_set[byte]) {
+                continue;
+            }
+            if (translate) {
+                byte = mapping[byte];
+            }
+            if (squeeze_mode && squeeze_set[byte] && have_last && byte == last) {
+                continue;
+            }
+            output[output_length++] = byte;
+            last = byte;
+            have_last = 1;
+            if (output_length == sizeof(output)) {
+                if (write_all(STDOUT_FILENO, (const char *)output,
+                              output_length) != 0) {
+                    print_text("capax-u: tr failed\n");
+                    return 1;
+                }
+                output_length = 0;
+            }
+        }
+    }
+    if (output_length != 0 &&
+        write_all(STDOUT_FILENO, (const char *)output, output_length) != 0) {
+        print_text("capax-u: tr failed\n");
+        return 1;
+    }
+    return 0;
+}
+
 #define PRINTF_LEFT 1
 #define PRINTF_PLUS 2
 #define PRINTF_SPACE 4
@@ -1485,6 +1726,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(name, "printf") == 0) {
         return utility_printf(argc, argv);
+    }
+    if (strcmp(name, "tr") == 0) {
+        return utility_tr(argc, argv);
     }
     if (strcmp(name, "echoargs") == 0) {
         return utility_echoargs(argc, argv);

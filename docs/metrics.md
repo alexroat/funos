@@ -1935,3 +1935,11 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **301.32 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~111 s; full initrd 638,896, H618 515,216 (~9 KiB margin), native 312,760;
   sh.elf 95,032, u.elf 33,352.
+
+## I75: tr base utility (2027-01-01)
+
+- tr translation/getopt -d/-s/--, set ranges/escapes, squeeze/delete, stdin
+  stream buffers, shell pipeline tests.
+- CI (TCG): **314.75 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~116 s; full initrd 642,992, H618 519,312 (4,976-byte margin), native 312,760;
+  sh.elf 95,032, u.elf 37,448.
