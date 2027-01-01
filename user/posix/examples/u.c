@@ -1817,6 +1817,12 @@ int main(int argc, char **argv) {
     if (strcmp(name, "false") == 0) {
         return 1;
     }
+#ifdef CAPAX_UTIL_FULL
+    int file_result = utility_fs_exec(name, argc, argv);
+    if (file_result >= 0) {
+        return file_result;
+    }
+#endif
     print_text("capax-u: unknown utility: ");
     print_text(name);
     print_text("\n");

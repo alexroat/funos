@@ -61,6 +61,9 @@ pub const SYSCALL_ANON_MAP: u32 = 0x3a;
 pub const SYSCALL_ANON_UNMAP: u32 = 0x3b;
 /// Change read/write protection of mapped anonymous pages.
 pub const SYSCALL_ANON_PROTECT: u32 = 0x3c;
+/// Replace the current image with an ELF image held in a user buffer.
+/// Arguments: image pointer, image length, optional argv endpoint handle.
+pub const SYSCALL_EXEC_IMAGE: u32 = 0x3d;
 pub const SYSCALL_WAIT: u32 = 0x16;
 pub const SYSCALL_CONSOLE_READ: u32 = 0x17;
 pub const SYSCALL_EXEC: u32 = 0x18;
@@ -123,6 +126,7 @@ mod tests {
             SYSCALL_WAIT,
             SYSCALL_CONSOLE_READ,
             SYSCALL_EXEC,
+            SYSCALL_EXEC_IMAGE,
             SYSCALL_SHARED_CREATE,
             SYSCALL_SHARED_MAP,
             SYSCALL_ENDPOINT_SEND_CAP,

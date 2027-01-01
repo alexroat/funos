@@ -59,9 +59,13 @@ the shell's `run` builtin:
 run foo arg1 arg2
 ```
 
-`run` spawns an initrd image by name; there is not yet a filesystem `exec` or
-`PATH` lookup. POSIX `execv` also uses initrd image names rather than arbitrary
-on-disk ELF files.
+`run` spawns an initrd image by name. When the QEMU full/desktop `u-full`
+image is in use, commands with a path or a bare name also resolve to ELF files
+on the FAT32/ext4 filesystem (explicit path, or `$PATH` with `/bin` default).
+For example, `/bin/fshello one two` and `fshello only` execute standalone
+static ELFs up to 128 KiB. POSIX `execv` still uses initrd image names; there is
+no dynamic loader, shebang or direct script execution. A rootfs image can be
+built with `make rootfs-image-arm64` (currently 8.3 names).
 
 ## What can be ported
 
@@ -76,11 +80,14 @@ utility image are substantial existing examples.
 - **Toolchain targets:** the C toolchain is arm64 only; x86_32, x86_64 and
   arm32 do not yet have a C/POSIX toolchain.
 - **Linking:** no dynamic linker/shared libraries; no `dlopen`, constructors,
-  `atexit`, or full ELF loading from the filesystem.
+  `atexit`; static filesystem ELF execution is limited to 128 KiB and is exposed
+  through `u-full`, not a direct `execve` of arbitrary files from every program.
 - **libc:** no `qsort`, `getopt`, `isatty`, `scanf`, locale, floating-point
   `printf`, full stdio, `termios`/`ioctl`, or a complete errno/POSIX surface.
 - **Processes:** `fork` is arm64-only; no process groups/sessions, credentials,
-  job control, `execve` environment vectors or filesystem `exec`.
+  job control, `execve` environment vectors, direct shell `exec file` or
+  signal-disposition reset for filesystem exec. Filesystem ELF execution works
+  through `u-full` and `/bin` (ADR-0184).
 - **Threads/signals:** basic pthreads without cancellation/attributes;
   signal support is a foundation rather than full POSIX realtime/process
   semantics.

@@ -1,5 +1,6 @@
 #include <sys/wait.h>
 #include <signal.h>
+#include <capax.h>
 
 #define CAPAX_CUT_LIMIT 1024
 
@@ -2592,6 +2593,173 @@ static int utility_kill(int argc, char **argv) {
         print_text("capax-u: kill failed\n");
     }
     return result;
+}
+
+#define FULL_EXEC_IMAGE_LIMIT (128 * 1024)
+#define FULL_EXEC_ARGV_LIMIT (7 * 52)
+
+static long full_syscall3(unsigned long number, unsigned long arg0,
+                          unsigned long arg1, unsigned long arg2) {
+    register unsigned long x8 __asm__("x8") = number;
+    register unsigned long x0 __asm__("x0") = arg0;
+    register unsigned long x1 __asm__("x1") = arg1;
+    register unsigned long x2 __asm__("x2") = arg2;
+    __asm__ volatile("svc #0"
+                     : "+r"(x0)
+                     : "r"(x8), "r"(x1), "r"(x2)
+                     : "memory");
+    return (long)x0;
+}
+
+static int full_exec_add_arg(char *stream, size_t *length, size_t capacity,
+                             const char *argument) {
+    size_t count = strlen(argument);
+    if (*length + count + 1 > capacity) {
+        return 0;
+    }
+    for (size_t index = 0; index < count; index++) {
+        stream[*length + index] = argument[index];
+    }
+    *length += count;
+    stream[(*length)++] = 0;
+    return 1;
+}
+
+/* Attempt to replace the current image with one filesystem ELF. Returns -1
+ * when the path cannot be opened, 2 after a visible read/exec failure, and
+ * never returns when the kernel accepts the image. */
+static int full_exec_attempt(const char *path, const char *argv0, int argc,
+                             char **argv) {
+    int file = open(path, O_RDONLY);
+    if (file < 0) {
+        return -1;
+    }
+    struct stat info;
+    if (fstat(file, &info) != 0 || info.st_size <= 0 ||
+        (unsigned long)info.st_size > FULL_EXEC_IMAGE_LIMIT) {
+        close(file);
+        print_text("capax-u: exec image too large or unreadable\n");
+        return 2;
+    }
+    size_t size = (size_t)info.st_size;
+    unsigned char *image_buffer = (unsigned char *)malloc(size);
+    if (image_buffer == 0) {
+        close(file);
+        print_text("capax-u: exec memory\n");
+        return 2;
+    }
+    size_t loaded = 0;
+    while (loaded < size) {
+        ssize_t got = read(file, image_buffer + loaded, size - loaded);
+        if (got <= 0) {
+            break;
+        }
+        loaded += (size_t)got;
+    }
+    close(file);
+    if (loaded != size || size < 4 || image_buffer[0] != 0x7f ||
+        image_buffer[1] != 'E' || image_buffer[2] != 'L' ||
+        image_buffer[3] != 'F') {
+        free(image_buffer);
+        print_text("capax-u: exec invalid ELF image\n");
+        return 2;
+    }
+    char stream[FULL_EXEC_ARGV_LIMIT];
+    size_t stream_length = 0;
+    if (!full_exec_add_arg(stream, &stream_length, sizeof(stream), argv0)) {
+        free(image_buffer);
+        print_text("capax-u: exec argv too long\n");
+        return 2;
+    }
+    for (int index = 2; index < argc; index++) {
+        if (!full_exec_add_arg(stream, &stream_length, sizeof(stream), argv[index])) {
+            free(image_buffer);
+            print_text("capax-u: exec argv too long\n");
+            return 2;
+        }
+    }
+    long argv_handle = capax_setup_argv(stream, (unsigned long)stream_length);
+    if (argv_handle < 0) {
+        free(image_buffer);
+        print_text("capax-u: exec argv failed\n");
+        return 2;
+    }
+    long result = full_syscall3(0x3d, (unsigned long)image_buffer,
+                                (unsigned long)size, (unsigned long)argv_handle);
+    capax_release(argv_handle);
+    free(image_buffer);
+    if (result < 0) {
+        print_text("capax-u: exec syscall failed\n");
+        return 2;
+    }
+    return 2;
+}
+
+static int full_exec_build_path(char *output, size_t capacity,
+                                const char *directory, size_t directory_length,
+                                const char *name) {
+    size_t name_length = strlen(name);
+    if (directory_length == 0) {
+        if (name_length + 1 > capacity) {
+            return 0;
+        }
+        for (size_t index = 0; index < name_length; index++) {
+            output[index] = name[index];
+        }
+        output[name_length] = 0;
+        return 1;
+    }
+    if (directory_length + 1 + name_length + 1 > capacity) {
+        return 0;
+    }
+    for (size_t index = 0; index < directory_length; index++) {
+        output[index] = directory[index];
+    }
+    output[directory_length] = '/';
+    for (size_t index = 0; index < name_length; index++) {
+        output[directory_length + 1 + index] = name[index];
+    }
+    output[directory_length + 1 + name_length] = 0;
+    return 1;
+}
+
+static int utility_fs_exec(const char *name, int argc, char **argv) {
+    for (const char *cursor = name; *cursor != 0; cursor++) {
+        if (*cursor == '/') {
+            int result = full_exec_attempt(name, name, argc, argv);
+            if (result == -1) {
+                print_text("capax-u: exec not found: ");
+                print_text(name);
+                print_text("\n");
+                return 127;
+            }
+            return result;
+        }
+    }
+    const char *search = getenv("PATH");
+    if (search == 0 || *search == 0) {
+        search = "/bin";
+    }
+    const char *cursor = search;
+    for (;;) {
+        const char *end = cursor;
+        while (*end != 0 && *end != ':') {
+            end++;
+        }
+        char candidate[256];
+        if (full_exec_build_path(candidate, sizeof(candidate), cursor,
+                                 (size_t)(end - cursor), name)) {
+            int result = full_exec_attempt(candidate, name, argc, argv);
+            if (result == 2) {
+                return 2;
+            }
+        }
+        if (*end == 0) {
+            break;
+        }
+        cursor = end + 1;
+    }
+    return -1;
 }
 
 static int utility_full(const char *name, int argc, char **argv) {

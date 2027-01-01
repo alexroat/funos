@@ -1,0 +1,54 @@
+[
+  {
+    "expect": "capax-shell: ready",
+    "send": "run sh\r"
+  },
+  {
+    "expect": "capax-sh: ready\ncapax-sh> ",
+    "send": "/bin/fshello one two\r"
+  },
+  {
+    "expect": "capax-fs-exec: hello",
+    "send": "echo $?\r"
+  },
+  {
+    "expect": "7",
+    "send": "fshello only\r"
+  },
+  {
+    "expect": "capax-fs-exec: arg=only",
+    "send": "echo $?\r"
+  },
+  {
+    "expect": "0",
+    "send": "ls /bin\r"
+  },
+  {
+    "expect": "FSHELLO",
+    "send": "/bin/sh -c \"echo from-bin-sh\"\r"
+  },
+  {
+    "expect": "from-bin-sh",
+    "send": "echo sh-status=$?\r"
+  },
+  {
+    "expect": "sh-status=0",
+    "send": "/bin/hello\r"
+  },
+  {
+    "expect": "capax-hello: hello from C",
+    "send": "cd /bin\r"
+  },
+  {
+    "expect": "capax-sh> ",
+    "send": "fshello bar\r"
+  },
+  {
+    "expect": "capax-fs-exec: arg=bar",
+    "send": "cd /\r"
+  },
+  {
+    "expect": "capax-sh> ",
+    "send": "exit\r"
+  }
+]

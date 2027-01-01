@@ -11,9 +11,9 @@ use core::arch::asm;
 use capax_abi::Error;
 #[allow(unused_imports)]
 use capax_abi::{
-    SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXIT, SYSCALL_FORK, SYSCALL_THREAD_EXIT,
-    SYSCALL_UPCALL_RETURN, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE, USER_SPACE_BASE_64,
-    USER_SPACE_END_64, USER_STACK_PAGES_64, USER_STACK_TOP_64,
+    SYSCALL_ERROR, SYSCALL_EXEC, SYSCALL_EXEC_IMAGE, SYSCALL_EXIT, SYSCALL_FORK,
+    SYSCALL_THREAD_EXIT, SYSCALL_UPCALL_RETURN, SYSCALL_WRITE, USER_CODE_64, USER_PAGE_SIZE,
+    USER_SPACE_BASE_64, USER_SPACE_END_64, USER_STACK_PAGES_64, USER_STACK_TOP_64,
 };
 #[cfg(feature = "task-smoke")]
 use capax_kernel_core::elf::{parse_elf64, ElfImage, PF_W, PF_X};
@@ -224,6 +224,100 @@ fn arm64_exec(frame_slice: &mut [u64], frame: *mut u64) -> *mut u64 {
     if let Some(process) = crate::sched::current_process() {
         crate::process::detach_mapped_buffers(process);
         crate::process::reset_anonymous_pages(process);
+        crate::upcall::reset(process);
+    }
+    if old_root != 0 {
+        crate::arch::destroy_user_address_space(old_root);
+    }
+    frame
+}
+
+/// Maximum ELF image accepted by SYSCALL_EXEC_IMAGE. The buffer lives in BSS
+/// (not in the kernel file) and is guarded by a single atomic busy flag; a
+/// concurrent exec receives Error::Busy instead of racing the copy/load.
+#[cfg(feature = "task-smoke")]
+const EXEC_IMAGE_LIMIT: usize = 128 * 1024;
+#[cfg(feature = "task-smoke")]
+static EXEC_IMAGE_BUSY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "task-smoke")]
+static mut EXEC_IMAGE_BUFFER: [u8; EXEC_IMAGE_LIMIT] = [0; EXEC_IMAGE_LIMIT];
+
+/// Replace the current image with an ELF image supplied by the caller's user
+/// memory. Capability access is preserved exactly as for SYSCALL_EXEC; the
+/// optional argv endpoint is delivered in x0 to the new image.
+#[cfg(feature = "task-smoke")]
+fn arm64_exec_image(frame_slice: &mut [u64], frame: *mut u64) -> *mut u64 {
+    let pointer = frame_slice[0];
+    let length = frame_slice[1] as usize;
+    let argv_handle = frame_slice[2];
+    if length == 0 || length > EXEC_IMAGE_LIMIT {
+        frame_slice[0] = Error::InvalidArgument.as_wire() as u64;
+        return frame;
+    }
+    if EXEC_IMAGE_BUSY
+        .compare_exchange(
+            false,
+            true,
+            core::sync::atomic::Ordering::AcqRel,
+            core::sync::atomic::Ordering::Acquire,
+        )
+        .is_err()
+    {
+        frame_slice[0] = Error::Busy.as_wire() as u64;
+        return frame;
+    }
+    // SAFETY: the busy flag gives one writer; load_user_image copies the
+    // bytes into fresh pages before the flag is released.
+    let loaded = unsafe {
+        let buffer = core::slice::from_raw_parts_mut(
+            core::ptr::addr_of_mut!(EXEC_IMAGE_BUFFER) as *mut u8,
+            length,
+        );
+        if crate::arch::copy_from_user_current(pointer, buffer) {
+            load_user_image(buffer)
+                .map(Ok)
+                .unwrap_or(Err(Error::InvalidArgument))
+        } else {
+            Err(Error::InvalidAddress)
+        }
+    };
+    EXEC_IMAGE_BUSY.store(false, core::sync::atomic::Ordering::Release);
+    let (root, entry) = match loaded {
+        Ok(image) => image,
+        Err(error) => {
+            frame_slice[0] = error.as_wire() as u64;
+            return frame;
+        }
+    };
+    let old_root = match crate::sched::current_address_space() {
+        Some(root) => root,
+        None => {
+            crate::arch::destroy_user_address_space(root);
+            frame_slice[0] = Error::Internal.as_wire() as u64;
+            return frame;
+        }
+    };
+    if !crate::sched::set_current_address_space(root) {
+        crate::arch::destroy_user_address_space(root);
+        frame_slice[0] = Error::Internal.as_wire() as u64;
+        return frame;
+    }
+    if !super::sched::sched_reset_user_context(
+        frame as usize,
+        entry,
+        USER_STACK_TOP_64,
+        argv_handle,
+    ) {
+        let _ = crate::sched::set_current_address_space(old_root);
+        crate::arch::destroy_user_address_space(root);
+        frame_slice[0] = Error::Internal.as_wire() as u64;
+        return frame;
+    }
+    super::mmu::switch_root(root as u64);
+    if let Some(process) = crate::sched::current_process() {
+        crate::process::detach_mapped_buffers(process);
+        crate::process::reset_anonymous_pages(process);
+        crate::upcall::reset(process);
     }
     if old_root != 0 {
         crate::arch::destroy_user_address_space(old_root);
@@ -281,6 +375,17 @@ pub extern "C" fn arm64_sync_dispatch(frame: *mut u64) -> *mut u64 {
                 #[cfg(feature = "task-smoke")]
                 {
                     return arm64_exec(frame_slice, frame);
+                }
+                #[cfg(not(feature = "task-smoke"))]
+                {
+                    frame_slice[0] = SYSCALL_ERROR;
+                    frame
+                }
+            }
+            SYSCALL_EXEC_IMAGE => {
+                #[cfg(feature = "task-smoke")]
+                {
+                    return arm64_exec_image(frame_slice, frame);
                 }
                 #[cfg(not(feature = "task-smoke"))]
                 {

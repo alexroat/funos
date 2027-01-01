@@ -1977,3 +1977,13 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **334.87 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~139 s; full initrd 705,096, desktop 632,832, H618 523,408 (880-byte margin),
   u-full.elf 70,272.
+
+## I80: filesystem ELF execution and /bin (2027-01-01)
+
+- arm64 SYSCALL_EXEC_IMAGE (0x3d, 128 KiB BSS staging, argv endpoint, upcall
+  reset on exec), u-full path/PATH fallback, static rootfs /bin/fshello,
+  /bin/hello, /bin/sh, FAT32 writer, posix-fs-exec-smoke, userland-demo rootfs
+  and fs-exec-demo screenshot.
+- CI (TCG): **337.17 s, 160 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~137 s; full initrd 709,192, desktop 636,928, H618 523,408 (880-byte margin);
+  u-full.elf 74,368, fshello.elf 8,768, rootfs.img 64 MiB.

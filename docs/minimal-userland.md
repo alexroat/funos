@@ -8,13 +8,42 @@ services/processes. The QEMU full and desktop initrds use `u-full.elf` as the
 ## Boot it
 
 - `make userland-demo` — interactive desktop/terminal running the POSIX shell
-  with the full utility image (same as `desktop-demo`).
-- `make unix-demo` — scripted session driven through QMP, producing
+  on a rootfs with `/bin/fshello`, `/bin/hello` and `/bin/sh`.
+- `make fs-exec-demo` — scripted terminal session that executes those `/bin`
+  ELFs, producing `out/arm64/fs-exec-demo.png`:
+  ![fs-exec demo](fs-exec-demo.png)
+- `make unix-demo` — scripted shell/tool session driven through QMP, producing
   `out/arm64/unix-demo.png` (see [unix-demo.md](unix-demo.md)).
 - `make posix-shell-smoke-arm64` — CI shell smoke, including the new tools.
+- `make posix-fs-exec-smoke-arm64` — CI filesystem ELF execution, argv,
+  PATH lookup, `/bin/sh -c` and `/bin/hello`.
 
 The initial terminal cwd is `/` on the FAT32 data disk. Type commands directly
 at `capax-sh>`; `help` shows the shell builtins and static utility list.
+
+## Filesystem execution
+
+QEMU full/desktop initrds use `u-full`, whose fallback executes static ELF files
+from the mounted filesystem. A command with a slash is used as a path; a bare
+name searches `$PATH` (default `/bin`). The rootfs image contains:
+
+- `/bin/fshello` — test UI program with argv and exit status;
+- `/bin/hello` — the existing C hello program;
+- `/bin/sh` — the full POSIX shell ELF.
+
+Examples:
+
+```sh
+/bin/fshello one two
+fshello only
+/bin/sh -c 'echo from-bin-sh'
+ls /bin
+```
+
+The kernel adopts the new image in the same process via `SYSCALL_EXEC_IMAGE`;
+shell redirection, pipelines and wait status therefore continue to work. The
+writer currently accepts 8.3 names and the loader accepts static ELF up to
+128 KiB (ADR-0184).
 
 ## Tools
 
@@ -49,20 +78,24 @@ distribution:
   `chmod`, `ln`;
 - `sed`/`date`/`expr`/`stat`/`kill` are intentionally limited subsets described
   in ADR-0183;
-- no `/bin` tree of executable files and no filesystem ELF loader/`PATH`; tools
-  are initrd images invoked by name (`u` multicall and `run` for other images);
+- `/bin` execution is available through `u-full` for static ELF files up to
+  128 KiB; `execv` still uses initrd names, and there is no shebang, dynamic
+  linker/shared libraries, executable permissions, symlinks or rootfs LFN
+  writer;
 - no dynamic linker/shared libraries, and the libc/POSIX surface is the subset
   described in [posix-conformance.md](posix-conformance.md);
 - no POSIX terminal/display stack: the terminal/desktop are native services.
 
-Common tools can be added incrementally as C utilities to `u-full`; a real
-GNU-style port would need a fuller libc and filesystem executable loading.
-Porting guidance is in [c-porting.md](c-porting.md).
+Common tools can be added incrementally as C utilities to `u-full`; the `/bin`
+loader now makes standalone static C programs practical as well. A real
+GNU-style port still needs a fuller libc and dynamic loading. Porting guidance
+is in [c-porting.md](c-porting.md).
 
 ## H618 constraint
 
 The 512 KiB H618 base initrd keeps the lean `u.elf` because it has only an
 880-byte margin. The QEMU full/desktop images use `u-full.elf` without that
-limit. Adding these tools to H618 requires first reducing the H618 image (for
+limit; filesystem ELF execution and `/bin` are currently QEMU full/desktop
+features. Adding them to H618 requires first reducing the H618 image (for
 example a production shell without test-only builtins and/or a smaller service
 set).

@@ -1,0 +1,8 @@
+[
+  {"expect": "capax-terminal: out capax-sh: ready", "keys": "/bin/fshello one two\n"},
+  {"expect": "capax-fs-exec: arg=one", "keys": "/bin/sh -c 'echo from-bin-sh'\n"},
+  {"expect": "from-bin-sh", "keys": "/bin/hello\n"},
+  {"expect": "capax-hello: hello from C", "keys": "ls /bin\n"},
+  {"expect": "FSHELLO", "keys": "echo fs-demo-done\n"},
+  {"expect": "fs-demo-done"}
+]
