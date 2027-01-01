@@ -202,7 +202,9 @@ static int shell_syntax_character(unsigned char character) {
 }
 
 static int shell_special_character(unsigned char character) {
-    return shell_syntax_character(character) || character == ' ' || character == '\t';
+    return shell_syntax_character(character) || character == ' ' ||
+           character == '\t' || character == '*' || character == '?' ||
+           character == '[';
 }
 
 static char *shell_skip_separators(char *text) {
@@ -2802,7 +2804,7 @@ static int expand_environment(const char *input, char *output, size_t capacity) 
 }
 
 static const char shell_help[] =
-    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest envstress pthreadtest eval set read return shift break continue exit; utilities: echo printf pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [elif CMD; then CMD;]... [else CMD;] fi, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return, call redirection; set -- and $*/$@\n";
+    "capax-sh builtins: help cd source . export unset run save mkdir shmemtest forktest exectest upcalltest signaltest killtest redirtest pipetest threadtest polltest sigpipetest execsigtest consoletest consoleinputtest devtest tcpserver sigchldtest duptest seektest malloctest stdiotest stdio2test stringtest mmaptest brktest errortest nonblocktest putenvtest envstress pthreadtest eval set read return shift break continue exit; utilities: echo printf pwd ls cat wc head tail grep cp touch mkdir rmdir rm mv seq sleep basename dirname env printenv test [ sort uname echoargs true false; redirection: run <image> > <path>, <utility> >> <path>, cat < <path>; pipeline: <utility> | <utility> [| ...]; control: if CMD; then CMD; [elif CMD; then CMD;]... [else CMD;] fi, case WORD in PATTERN) CMD;; ... esac, while CMD; do CMD; done; for NAME in WORDS; do CMD; done; until CMD; do CMD; done; break/continue; functions: NAME() { CMD; } with positional args, return, call redirection; set -- and $*/$@\n";
 
 static int execute_line(char *line) {
     shell_redirect_append = 0;
@@ -3151,6 +3153,12 @@ static int shell_control_kind(const char *segment) {
     if (shell_segment_keyword(segment, "until", &rest)) {
         return 6;
     }
+    if (shell_segment_keyword(segment, "case", &rest)) {
+        return 7;
+    }
+    if (shell_segment_keyword(segment, "esac", &rest) && rest[0] == 0) {
+        return 8;
+    }
     return 0;
 }
 
@@ -3377,6 +3385,403 @@ static int shell_scan_for(char **segments, int count, int index,
     return 0;
 }
 
+static int shell_case_header_value(const char *segment, char *value,
+                                   size_t value_capacity, char *inline_rest,
+                                   size_t inline_capacity) {
+    const char *rest = 0;
+    if (!shell_segment_keyword(segment, "case", &rest)) {
+        return 0;
+    }
+    char copy[1024];
+    size_t length = strlen(rest);
+    if (length >= sizeof(copy)) {
+        return 0;
+    }
+    memcpy(copy, rest, length + 1);
+    char *cursor = copy;
+    while (*cursor == ' ' || *cursor == '\t') {
+        cursor++;
+    }
+    if (*cursor == 0) {
+        return 0;
+    }
+    char *word = cursor;
+    int quote = 0;
+    while (*cursor != 0) {
+        char character = *cursor;
+        if (quote == 1) {
+            if (character == '\'') {
+                quote = 0;
+            }
+            cursor++;
+            continue;
+        }
+        if (quote == 2) {
+            if (character == '\\' && cursor[1] != 0) {
+                cursor += 2;
+                continue;
+            }
+            if (character == '"') {
+                quote = 0;
+            }
+            cursor++;
+            continue;
+        }
+        if (character == '\'') {
+            quote = 1;
+            cursor++;
+            continue;
+        }
+        if (character == '"') {
+            quote = 2;
+            cursor++;
+            continue;
+        }
+        if (character == '\\' && cursor[1] != 0) {
+            cursor += 2;
+            continue;
+        }
+        if (character == ' ' || character == '\t') {
+            break;
+        }
+        cursor++;
+    }
+    if (quote != 0 || cursor == word) {
+        return 0;
+    }
+    if (*cursor != 0) {
+        *cursor = 0;
+        cursor++;
+    }
+    while (*cursor == ' ' || *cursor == '\t') {
+        cursor++;
+    }
+    if (strncmp(cursor, "in", 2) != 0) {
+        return 0;
+    }
+    if (cursor[2] != 0 && cursor[2] != ' ' && cursor[2] != '\t') {
+        return 0;
+    }
+    cursor += 2;
+    while (*cursor == ' ' || *cursor == '\t') {
+        cursor++;
+    }
+    size_t inline_length = strlen(cursor);
+    if (inline_length >= inline_capacity) {
+        return 0;
+    }
+    memcpy(inline_rest, cursor, inline_length + 1);
+    char expanded[1024];
+    if (!expand_environment(word, expanded, sizeof(expanded)) ||
+        !shell_decode_word(expanded, value, value_capacity)) {
+        return 0;
+    }
+    return 1;
+}
+
+static char *shell_case_find_unquoted(char *text, char target) {
+    int quote = 0;
+    char *cursor = text;
+    while (*cursor != 0) {
+        char character = *cursor;
+        if (quote == 1) {
+            if (character == '\'') {
+                quote = 0;
+            }
+            cursor++;
+            continue;
+        }
+        if (quote == 2) {
+            if (character == '\\' && cursor[1] != 0) {
+                cursor += 2;
+                continue;
+            }
+            if (character == '"') {
+                quote = 0;
+            }
+            cursor++;
+            continue;
+        }
+        if (character == '\'') {
+            quote = 1;
+            cursor++;
+            continue;
+        }
+        if (character == '"') {
+            quote = 2;
+            cursor++;
+            continue;
+        }
+        if (character == '\\' && cursor[1] != 0) {
+            cursor += 2;
+            continue;
+        }
+        if (character == target) {
+            return cursor;
+        }
+        cursor++;
+    }
+    return 0;
+}
+
+static int shell_case_split_pattern(char *text, char **pattern, char **command) {
+    char *close = shell_case_find_unquoted(text, ')');
+    if (close == 0) {
+        return 0;
+    }
+    *close = 0;
+    char *end = text + strlen(text);
+    while (end > text && (end[-1] == ' ' || end[-1] == '\t')) {
+        end--;
+        *end = 0;
+    }
+    *pattern = text;
+    *command = shell_skip_separators(close + 1);
+    return 1;
+}
+
+static int shell_case_pattern_match(const char *pattern, const char *text) {
+    while (*pattern != 0) {
+        if (*pattern == SHELL_EMPTY) {
+            pattern++;
+            continue;
+        }
+        if (*pattern == SHELL_ESCAPE) {
+            pattern++;
+            if (*pattern == 0) {
+                return *text == 0;
+            }
+            if (*text != *pattern) {
+                return 0;
+            }
+            pattern++;
+            text++;
+            continue;
+        }
+        if (*pattern == '*') {
+            while (*pattern == '*') {
+                pattern++;
+            }
+            if (*pattern == 0) {
+                return 1;
+            }
+            for (;;) {
+                if (shell_case_pattern_match(pattern, text)) {
+                    return 1;
+                }
+                if (*text == 0) {
+                    return 0;
+                }
+                text++;
+            }
+        }
+        if (*pattern == '?') {
+            if (*text == 0) {
+                return 0;
+            }
+            pattern++;
+            text++;
+            continue;
+        }
+        if (*pattern == '[') {
+            const char *class_cursor = pattern + 1;
+            int negate = 0;
+            if (*class_cursor == '!' || *class_cursor == '^') {
+                negate = 1;
+                class_cursor++;
+            }
+            int matched = 0;
+            int first = 1;
+            const char *class_end = 0;
+            while (*class_cursor != 0) {
+                if (*class_cursor == ']' && !first) {
+                    class_end = class_cursor + 1;
+                    break;
+                }
+                first = 0;
+                unsigned char low = (unsigned char)*class_cursor++;
+                unsigned char high = low;
+                if (*class_cursor == '-' && class_cursor[1] != 0 &&
+                    class_cursor[1] != ']') {
+                    high = (unsigned char)class_cursor[1];
+                    class_cursor += 2;
+                }
+                if (*text != 0) {
+                    unsigned char current = (unsigned char)*text;
+                    if (current >= low && current <= high) {
+                        matched = 1;
+                    }
+                }
+            }
+            if (class_end != 0) {
+                if (*text == 0) {
+                    return 0;
+                }
+                if ((matched != 0) == (negate != 0)) {
+                    return 0;
+                }
+                pattern = class_end;
+                text++;
+                continue;
+            }
+        }
+        if (*pattern != *text) {
+            return 0;
+        }
+        pattern++;
+        text++;
+    }
+    return *text == 0;
+}
+
+static int shell_case_pattern_list_matches(const char *patterns,
+                                           const char *text) {
+    char copy[1024];
+    size_t length = strlen(patterns);
+    if (length >= sizeof(copy)) {
+        return -1;
+    }
+    memcpy(copy, patterns, length + 1);
+    char *start = copy;
+    for (;;) {
+        char *separator = shell_case_find_unquoted(start, '|');
+        if (separator != 0) {
+            *separator = 0;
+        }
+        while (*start == ' ' || *start == '\t') {
+            start++;
+        }
+        char *end = start + strlen(start);
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) {
+            end--;
+            *end = 0;
+        }
+        char expanded[1024];
+        if (!expand_environment(start, expanded, sizeof(expanded))) {
+            return -1;
+        }
+        if (shell_case_pattern_match(expanded, text)) {
+            return 1;
+        }
+        if (separator == 0) {
+            return 0;
+        }
+        start = separator + 1;
+    }
+}
+
+static int shell_scan_case(char **segments, int count, int index,
+                           int *esac_index) {
+    char value[512];
+    char inline_rest[1024];
+    if (!shell_case_header_value(segments[index], value, sizeof(value),
+                                 inline_rest, sizeof(inline_rest))) {
+        return 0;
+    }
+    char stack[MAX_COMMAND_SEGMENTS];
+    int depth = 0;
+    for (int cursor = index + 1; cursor < count; cursor++) {
+        int kind = shell_control_kind(segments[cursor]);
+        if (kind == 7) {
+            if (depth >= MAX_COMMAND_SEGMENTS) {
+                return 0;
+            }
+            stack[depth++] = 'c';
+            continue;
+        }
+        if (kind == 8) {
+            if (depth == 0) {
+                *esac_index = cursor;
+                return 1;
+            }
+            if (stack[depth - 1] != 'c') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (kind == 1 || kind == 2 || kind == 5 || kind == 6) {
+            if (depth >= MAX_COMMAND_SEGMENTS) {
+                return 0;
+            }
+            stack[depth++] = kind == 1 ? 'i' : ((kind == 2 || kind == 6) ? 'w' : 'f');
+            continue;
+        }
+        if (kind == 3) {
+            if (depth == 0 || stack[depth - 1] != 'i') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (kind == 4) {
+            if (depth == 0 ||
+                (stack[depth - 1] != 'w' && stack[depth - 1] != 'f')) {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+    }
+    return 0;
+}
+
+static int shell_case_branch_end(char **segments, unsigned char *operators,
+                                 int esac_index, int pattern_index,
+                                 int body_start, int *terminator) {
+    if (operators[pattern_index] == ':') {
+        *terminator = pattern_index;
+        return 1;
+    }
+    char stack[MAX_COMMAND_SEGMENTS];
+    int depth = 0;
+    for (int cursor = body_start; cursor < esac_index; cursor++) {
+        int kind = shell_control_kind(segments[cursor]);
+        if (kind == 7) {
+            if (depth >= MAX_COMMAND_SEGMENTS) {
+                return 0;
+            }
+            stack[depth++] = 'c';
+            continue;
+        }
+        if (kind == 8) {
+            if (depth == 0 || stack[depth - 1] != 'c') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (kind == 1 || kind == 2 || kind == 5 || kind == 6) {
+            if (depth >= MAX_COMMAND_SEGMENTS) {
+                return 0;
+            }
+            stack[depth++] = kind == 1 ? 'i' : ((kind == 2 || kind == 6) ? 'w' : 'f');
+            continue;
+        }
+        if (kind == 3) {
+            if (depth == 0 || stack[depth - 1] != 'i') {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (kind == 4) {
+            if (depth == 0 ||
+                (stack[depth - 1] != 'w' && stack[depth - 1] != 'f')) {
+                return 0;
+            }
+            depth--;
+            continue;
+        }
+        if (depth == 0 && operators[cursor] == ':') {
+            *terminator = cursor;
+            return 1;
+        }
+    }
+    *terminator = esac_index - 1;
+    return 1;
+}
+
 static int shell_execute_if(char **segments, unsigned char *operators, int count,
                             int index, int *next);
 static int shell_execute_while(char **segments, unsigned char *operators, int count,
@@ -3385,6 +3790,8 @@ static int shell_execute_for(char **segments, unsigned char *operators, int coun
                              int index, int *next);
 static int shell_execute_until(char **segments, unsigned char *operators, int count,
                                int index, int *next);
+static int shell_execute_case(char **segments, unsigned char *operators, int count,
+                              int index, int *next);
 
 static int shell_scan_while(char **segments, int count, int index,
                             int *do_index, int *done_index) {
@@ -3440,7 +3847,7 @@ static int shell_execute_range(char **segments, unsigned char *operators,
             shell_return_requested) {
             break;
         }
-        int should_run = index == start || previous == ';' ||
+        int should_run = index == start || previous == ';' || previous == ':' ||
                          (previous == '&' && current == 0) ||
                          (previous == '|' && current != 0);
         char function_name[MAX_FUNCTION_NAME];
@@ -3464,7 +3871,9 @@ static int shell_execute_range(char **segments, unsigned char *operators,
                      shell_segment_keyword(segments[index], "for", &rest);
         int is_until = !is_if && !is_while && !is_for &&
                        shell_segment_keyword(segments[index], "until", &rest);
-        if (is_if || is_while || is_for || is_until) {
+        int is_case = !is_if && !is_while && !is_for && !is_until &&
+                      shell_segment_keyword(segments[index], "case", &rest);
+        if (is_if || is_while || is_for || is_until || is_case) {
             if (should_run) {
                 if (is_if) {
                     current = shell_execute_if(segments, operators, end, index, &next);
@@ -3472,14 +3881,17 @@ static int shell_execute_range(char **segments, unsigned char *operators,
                     current = shell_execute_while(segments, operators, end, index, &next);
                 } else if (is_for) {
                     current = shell_execute_for(segments, operators, end, index, &next);
-                } else {
+                } else if (is_until) {
                     current = shell_execute_until(segments, operators, end, index, &next);
+                } else {
+                    current = shell_execute_case(segments, operators, end, index, &next);
                 }
             } else {
                 struct shell_if_info if_info;
                 int fi_index = 0;
                 int do_index = 0;
                 int done_index = 0;
+                int esac_index = 0;
                 int ok = 0;
                 if (is_if) {
                     ok = shell_scan_if(segments, end, index, &if_info);
@@ -3488,14 +3900,16 @@ static int shell_execute_range(char **segments, unsigned char *operators,
                     }
                 } else if (is_while || is_until) {
                     ok = shell_scan_while(segments, end, index, &do_index, &done_index);
+                } else if (is_case) {
+                    ok = shell_scan_case(segments, end, index, &esac_index);
                 } else {
                     ok = shell_scan_for(segments, end, index, &do_index, &done_index);
                 }
                 if (!ok) {
-                    command_error(is_if ? "if" : (is_while ? "while" : (is_for ? "for" : "until")));
+                    command_error(is_if ? "if" : (is_while ? "while" : (is_for ? "for" : (is_until ? "until" : "case"))));
                     next = end;
                 } else {
-                    next = (is_if ? fi_index : done_index) + 1;
+                    next = (is_if ? fi_index : (is_case ? esac_index : done_index)) + 1;
                 }
             }
         } else if (should_run && segments[index][0] != 0) {
@@ -3514,6 +3928,89 @@ static int shell_execute_range(char **segments, unsigned char *operators,
     }
     *status = current;
     return current;
+}
+
+static int shell_execute_case(char **segments, unsigned char *operators, int count,
+                              int index, int *next) {
+    char value[512];
+    char inline_rest[1024];
+    int esac_index = 0;
+    if (!shell_case_header_value(segments[index], value, sizeof(value),
+                                 inline_rest, sizeof(inline_rest)) ||
+        !shell_scan_case(segments, count, index, &esac_index)) {
+        command_error("case");
+        *next = count;
+        shell_last_status = 1;
+        return 1;
+    }
+    int status = 0;
+    int matched = 0;
+    int cursor = index + 1;
+    int inline_pending = inline_rest[0] != 0;
+    while (!matched) {
+        int pattern_index = 0;
+        int body_start = 0;
+        int terminator = 0;
+        char *pattern_text = 0;
+        char *command_text = 0;
+        if (inline_pending) {
+            inline_pending = 0;
+            pattern_index = index;
+            body_start = index + 1;
+            if (!shell_case_split_pattern(inline_rest, &pattern_text, &command_text) ||
+                !shell_case_branch_end(segments, operators, esac_index, pattern_index,
+                                       body_start, &terminator)) {
+                command_error("case");
+                *next = esac_index + 1;
+                shell_last_status = 1;
+                return 1;
+            }
+        } else {
+            while (cursor < esac_index && segments[cursor][0] == 0) {
+                cursor++;
+            }
+            if (cursor >= esac_index) {
+                break;
+            }
+            if (shell_segment_keyword(segments[cursor], "esac", 0)) {
+                break;
+            }
+            pattern_index = cursor;
+            body_start = cursor + 1;
+            if (!shell_case_split_pattern(segments[cursor], &pattern_text, &command_text) ||
+                !shell_case_branch_end(segments, operators, esac_index, pattern_index,
+                                       body_start, &terminator)) {
+                command_error("case");
+                *next = esac_index + 1;
+                shell_last_status = 1;
+                return 1;
+            }
+        }
+        int branch_matches = shell_case_pattern_list_matches(pattern_text, value);
+        if (branch_matches < 0) {
+            command_error("case");
+            *next = esac_index + 1;
+            shell_last_status = 1;
+            return 1;
+        }
+        cursor = terminator + 1;
+        if (branch_matches) {
+            matched = 1;
+            if (command_text[0] != 0) {
+                status = shell_execute_simple(command_text);
+                if (shell_exit_requested || shell_break_requested ||
+                    shell_continue_requested || shell_return_requested) {
+                    break;
+                }
+            }
+            shell_execute_range(segments, operators, body_start, terminator + 1,
+                                &status);
+            break;
+        }
+    }
+    *next = esac_index + 1;
+    shell_last_status = status & 0xff;
+    return shell_last_status;
 }
 
 static int shell_execute_if(char **segments, unsigned char *operators, int count,
@@ -3814,6 +4311,17 @@ static int shell_skip_control(char **segments, int count, int index,
         (void)operators;
         return 0;
     }
+    if (shell_segment_keyword(segments[index], "case", &rest)) {
+        int esac_index = 0;
+        if (!shell_scan_case(segments, count, index, &esac_index)) {
+            command_error("case");
+            *next = count;
+            return 1;
+        }
+        *next = esac_index + 1;
+        (void)operators;
+        return 0;
+    }
     *next = index + 1;
     return 0;
 }
@@ -3922,6 +4430,19 @@ static int shell_split_raw(char *text, char **segments, unsigned char *operators
             if (*cursor == '\n') {
                 cursor++;
             }
+            start = cursor;
+            at_word_start = 1;
+            continue;
+        }
+        if (character == ';' && cursor[1] == ';') {
+            if (output >= MAX_COMMAND_SEGMENTS) {
+                return 0;
+            }
+            *cursor = 0;
+            segments[output] = start;
+            operators[output] = ':';
+            output++;
+            cursor += 2;
             start = cursor;
             at_word_start = 1;
             continue;
@@ -4185,6 +4706,10 @@ static int shell_control_depth(const char *text) {
             } else if (delimiter && length == 2 && strncmp(start, "fi", 2) == 0) {
                 depth--;
             } else if (delimiter && length == 4 && strncmp(start, "done", 4) == 0) {
+                depth--;
+            } else if (delimiter && length == 4 && strncmp(start, "case", 4) == 0) {
+                depth++;
+            } else if (delimiter && length == 4 && strncmp(start, "esac", 4) == 0) {
                 depth--;
             }
             at_command_start = 0;

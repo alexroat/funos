@@ -1925,3 +1925,13 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **365.30 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~124 s; image sizes unchanged (full 634,800, H618 511,120, native 312,760,
   sh.elf 90,936, u.elf 33,352).
+
+## I74: shell case and pattern matching (2027-01-01)
+
+- case/in/;;/esac, wildcard/bracket/alternation/default patterns, quoted glob
+  protection, nested cases, multi-line and same-line branches.
+- Tests cover statuses, quoted patterns/spaces, variable patterns, case-in-if,
+  branch-body-if and nested case.
+- CI (TCG): **301.32 s, 159 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~111 s; full initrd 638,896, H618 515,216 (~9 KiB margin), native 312,760;
+  sh.elf 95,032, u.elf 33,352.
