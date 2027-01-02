@@ -65,7 +65,10 @@ on the FAT32/ext4 filesystem (explicit path, or `$PATH` with `/bin` default).
 For example, `/bin/fshello one two` and `fshello only` execute standalone
 static ELFs up to 128 KiB. POSIX `execv` still uses initrd image names; there is
 no dynamic loader, shebang or direct script execution. A rootfs image can be
-built with `make rootfs-image-arm64` (currently 8.3 names).
+built with `make rootfs-image-arm64`, including `/Applications/*.app` bundles
+with `Contents/Info.capax` and `Contents/MacOS/<executable>`; the FAT32 writer
+now supports long-name entries. See [capax-apps.md](capax-apps.md) for the
+bundle format and `apps`/`open` commands.
 
 ## What can be ported
 

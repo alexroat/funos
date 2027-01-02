@@ -1,0 +1,6 @@
+name=Notes
+version=1.0
+executable=notes
+icon=N
+description=Notes and text viewer
+types=txt;md

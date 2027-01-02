@@ -2628,8 +2628,8 @@ static int full_exec_add_arg(char *stream, size_t *length, size_t capacity,
 /* Attempt to replace the current image with one filesystem ELF. Returns -1
  * when the path cannot be opened, 2 after a visible read/exec failure, and
  * never returns when the kernel accepts the image. */
-static int full_exec_attempt(const char *path, const char *argv0, int argc,
-                             char **argv) {
+static int full_exec_image_args(const char *path, const char *argv0,
+                                char **args, int arg_count) {
     int file = open(path, O_RDONLY);
     if (file < 0) {
         return -1;
@@ -2671,8 +2671,8 @@ static int full_exec_attempt(const char *path, const char *argv0, int argc,
         print_text("capax-u: exec argv too long\n");
         return 2;
     }
-    for (int index = 2; index < argc; index++) {
-        if (!full_exec_add_arg(stream, &stream_length, sizeof(stream), argv[index])) {
+    for (int index = 0; index < arg_count; index++) {
+        if (!full_exec_add_arg(stream, &stream_length, sizeof(stream), args[index])) {
             free(image_buffer);
             print_text("capax-u: exec argv too long\n");
             return 2;
@@ -2693,6 +2693,11 @@ static int full_exec_attempt(const char *path, const char *argv0, int argc,
         return 2;
     }
     return 2;
+}
+
+static int full_exec_attempt(const char *path, const char *argv0, int argc,
+                             char **argv) {
+    return full_exec_image_args(path, argv0, argv + 2, argc - 2);
 }
 
 static int full_exec_build_path(char *output, size_t capacity,
@@ -2762,6 +2767,421 @@ static int utility_fs_exec(const char *name, int argc, char **argv) {
     return -1;
 }
 
+#define FULL_APP_MAX 8
+#define FULL_APP_NAME 32
+#define FULL_APP_VERSION 16
+#define FULL_APP_EXECUTABLE 32
+#define FULL_APP_ICON 8
+#define FULL_APP_TYPES 96
+#define FULL_APP_DESCRIPTION 96
+#define FULL_APP_BUNDLE 160
+
+struct full_app {
+    char name[FULL_APP_NAME];
+    char version[FULL_APP_VERSION];
+    char executable[FULL_APP_EXECUTABLE];
+    char icon[FULL_APP_ICON];
+    char types[FULL_APP_TYPES];
+    char description[FULL_APP_DESCRIPTION];
+    char bundle[FULL_APP_BUNDLE];
+};
+
+static char full_lower(char value) {
+    return value >= 'A' && value <= 'Z' ? (char)(value + ('a' - 'A')) : value;
+}
+
+static void full_copy_text(char *destination, size_t capacity, const char *source) {
+    if (capacity == 0) {
+        return;
+    }
+    size_t index = 0;
+    while (source[index] != 0 && index + 1 < capacity) {
+        destination[index] = source[index];
+        index++;
+    }
+    destination[index] = 0;
+}
+
+static int full_join3(char *output, size_t capacity, const char *left,
+                      const char *middle, const char *right) {
+    size_t a = strlen(left);
+    size_t b = strlen(middle);
+    size_t c = strlen(right);
+    if (a + b + c + 1 > capacity) {
+        return 0;
+    }
+    for (size_t index = 0; index < a; index++) {
+        output[index] = left[index];
+    }
+    for (size_t index = 0; index < b; index++) {
+        output[a + index] = middle[index];
+    }
+    for (size_t index = 0; index < c; index++) {
+        output[a + b + index] = right[index];
+    }
+    output[a + b + c] = 0;
+    return 1;
+}
+
+static int full_ends_with_ci(const char *text, const char *suffix) {
+    size_t text_length = strlen(text);
+    size_t suffix_length = strlen(suffix);
+    if (suffix_length > text_length) {
+        return 0;
+    }
+    for (size_t index = 0; index < suffix_length; index++) {
+        if (full_lower(text[text_length - suffix_length + index]) !=
+            full_lower(suffix[index])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int full_file_exists(const char *path) {
+    struct stat info;
+    return stat(path, &info) == 0;
+}
+
+static int full_is_directory(const char *path) {
+    struct stat info;
+    return stat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR;
+}
+
+static int full_read_file_text(const char *path, char *buffer, size_t capacity) {
+    if (capacity == 0) {
+        return -1;
+    }
+    int file = open(path, O_RDONLY);
+    if (file < 0) {
+        return -1;
+    }
+    struct stat info;
+    if (fstat(file, &info) != 0 || info.st_size < 0 ||
+        (unsigned long)info.st_size >= capacity) {
+        close(file);
+        return -1;
+    }
+    size_t expected = (size_t)info.st_size;
+    size_t loaded = 0;
+    while (loaded < expected) {
+        ssize_t got = read(file, buffer + loaded, expected - loaded);
+        if (got <= 0) {
+            break;
+        }
+        loaded += (size_t)got;
+    }
+    close(file);
+    if (loaded != expected) {
+        return -1;
+    }
+    buffer[expected] = 0;
+    return 0;
+}
+
+static char *full_trim(char *text) {
+    while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') {
+        text++;
+    }
+    size_t length = strlen(text);
+    while (length > 0 &&
+           (text[length - 1] == ' ' || text[length - 1] == '\t' ||
+            text[length - 1] == '\r' || text[length - 1] == '\n')) {
+        text[--length] = 0;
+    }
+    return text;
+}
+
+static void full_default_app_name(const char *bundle, char *name, size_t capacity) {
+    const char *start = bundle;
+    for (const char *cursor = bundle; *cursor != 0; cursor++) {
+        if (*cursor == '/') {
+            start = cursor + 1;
+        }
+    }
+    char temporary[128];
+    full_copy_text(temporary, sizeof(temporary), start);
+    size_t length = strlen(temporary);
+    if (length > 4 && full_ends_with_ci(temporary, ".app")) {
+        temporary[length - 4] = 0;
+    }
+    full_copy_text(name, capacity, temporary);
+}
+
+static int full_app_parse(const char *bundle, struct full_app *app) {
+    memset(app, 0, sizeof(*app));
+    full_copy_text(app->bundle, sizeof(app->bundle), bundle);
+    full_default_app_name(bundle, app->name, sizeof(app->name));
+    char manifest_path[256];
+    if (!full_join3(manifest_path, sizeof(manifest_path), bundle,
+                    "/Contents/", "Info.capax")) {
+        return 0;
+    }
+    char manifest[2048];
+    if (full_read_file_text(manifest_path, manifest, sizeof(manifest)) != 0) {
+        return 0;
+    }
+    char *cursor = manifest;
+    while (*cursor != 0) {
+        char *line = cursor;
+        char *newline = strchr(cursor, '\n');
+        if (newline != 0) {
+            *newline = 0;
+            cursor = newline + 1;
+        } else {
+            cursor = line + strlen(line);
+        }
+        char *separator = strchr(line, '=');
+        if (separator == 0) {
+            continue;
+        }
+        *separator = 0;
+        char *key = full_trim(line);
+        char *value = full_trim(separator + 1);
+        if (strcmp(key, "name") == 0) {
+            full_copy_text(app->name, sizeof(app->name), value);
+        } else if (strcmp(key, "version") == 0) {
+            full_copy_text(app->version, sizeof(app->version), value);
+        } else if (strcmp(key, "executable") == 0) {
+            full_copy_text(app->executable, sizeof(app->executable), value);
+        } else if (strcmp(key, "icon") == 0) {
+            full_copy_text(app->icon, sizeof(app->icon), value);
+        } else if (strcmp(key, "types") == 0) {
+            full_copy_text(app->types, sizeof(app->types), value);
+        } else if (strcmp(key, "description") == 0) {
+            full_copy_text(app->description, sizeof(app->description), value);
+        }
+    }
+    if (app->executable[0] == 0) {
+        return 0;
+    }
+    if (app->name[0] == 0) {
+        full_default_app_name(bundle, app->name, sizeof(app->name));
+    }
+    if (app->icon[0] == 0) {
+        app->icon[0] = app->name[0] != 0 ? app->name[0] : '?';
+        app->icon[1] = 0;
+    }
+    return 1;
+}
+
+static int full_app_compare(const struct full_app *left, const struct full_app *right) {
+    const char *a = left->name;
+    const char *b = right->name;
+    while (*a != 0 && *b != 0) {
+        char ca = full_lower(*a);
+        char cb = full_lower(*b);
+        if (ca != cb) {
+            return (int)(unsigned char)ca - (int)(unsigned char)cb;
+        }
+        a++;
+        b++;
+    }
+    return (int)(unsigned char)full_lower(*a) - (int)(unsigned char)full_lower(*b);
+}
+
+static int full_collect_apps(struct full_app *apps, int maximum) {
+    DIR *directory = opendir("/Applications");
+    if (directory == 0) {
+        return 0;
+    }
+    int count = 0;
+    for (;;) {
+        struct dirent *entry = readdir(directory);
+        if (entry == 0) {
+            break;
+        }
+        if (!full_ends_with_ci(entry->d_name, ".app")) {
+            continue;
+        }
+        char bundle[FULL_APP_BUNDLE];
+        if (!full_join3(bundle, sizeof(bundle), "/Applications", "/", entry->d_name)) {
+            continue;
+        }
+        if (count >= maximum) {
+            continue;
+        }
+        if (full_app_parse(bundle, &apps[count])) {
+            count++;
+        }
+    }
+    closedir(directory);
+    for (int index = 1; index < count; index++) {
+        int position = index;
+        while (position > 0 &&
+               full_app_compare(&apps[position - 1], &apps[position]) > 0) {
+            struct full_app temporary = apps[position - 1];
+            apps[position - 1] = apps[position];
+            apps[position] = temporary;
+            position--;
+        }
+    }
+    return count;
+}
+
+static int full_app_executable_path(const struct full_app *app, char *output,
+                                    size_t capacity) {
+    return full_join3(output, capacity, app->bundle, "/Contents/MacOS/",
+                      app->executable);
+}
+
+static int full_app_accepts_extension(const char *types, const char *extension) {
+    const char *cursor = types;
+    while (*cursor != 0) {
+        while (*cursor == ' ' || *cursor == '\t' || *cursor == ';' || *cursor == ',') {
+            cursor++;
+        }
+        const char *start = cursor;
+        while (*cursor != 0 && *cursor != ';' && *cursor != ',') {
+            cursor++;
+        }
+        const char *end = cursor;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) {
+            end--;
+        }
+        size_t length = (size_t)(end - start);
+        if (length == strlen(extension)) {
+            int same = 1;
+            for (size_t index = 0; index < length; index++) {
+                if (full_lower(start[index]) != full_lower(extension[index])) {
+                    same = 0;
+                    break;
+                }
+            }
+            if (same) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int full_file_extension(const char *path, char *extension, size_t capacity) {
+    const char *last_slash = strrchr(path, '/');
+    const char *dot = strrchr(path, '.');
+    if (dot == 0 || (last_slash != 0 && dot < last_slash) || dot[1] == 0) {
+        extension[0] = 0;
+        return 0;
+    }
+    size_t length = strlen(dot + 1);
+    if (length + 1 > capacity) {
+        return 0;
+    }
+    for (size_t index = 0; index < length; index++) {
+        extension[index] = full_lower(dot[1 + index]);
+    }
+    extension[length] = 0;
+    return 1;
+}
+
+static int utility_apps(int argc, char **argv) {
+    int catalog = argc >= 3 && strcmp(argv[2], "--catalog") == 0;
+    struct full_app apps[FULL_APP_MAX];
+    int count = full_collect_apps(apps, FULL_APP_MAX);
+    if (catalog) {
+        print_text("@BEGIN\n");
+        for (int index = 0; index < count; index++) {
+            if (strchr(apps[index].name, '|') != 0 ||
+                strchr(apps[index].bundle, '|') != 0) {
+                continue;
+            }
+            print_text("@APP|");
+            print_text(apps[index].name);
+            print_text("|");
+            print_text(apps[index].bundle);
+            print_text("|");
+            print_text(apps[index].icon);
+            print_text("\n");
+        }
+        print_text("@END\n");
+        return 0;
+    }
+    if (count == 0) {
+        print_text("No applications installed\n");
+        return 0;
+    }
+    print_text("Applications:\n");
+    for (int index = 0; index < count; index++) {
+        print_text("  ");
+        print_text(apps[index].name);
+        if (apps[index].version[0] != 0) {
+            print_text(" ");
+            print_text(apps[index].version);
+        }
+        if (apps[index].description[0] != 0) {
+            print_text(" - ");
+            print_text(apps[index].description);
+        }
+        print_text("\n");
+    }
+    return 0;
+}
+
+static int utility_open(int argc, char **argv) {
+    if (argc < 3) {
+        print_text("usage: open APPBUNDLE [ARGS...] | open FILE\n");
+        return 2;
+    }
+    const char *target = argv[2];
+    struct full_app app;
+    char *child_args[16];
+    int child_count = 0;
+    int bundle = full_ends_with_ci(target, ".app");
+    if (bundle) {
+        if (!full_app_parse(target, &app)) {
+            print_text("capax-u: open: invalid app bundle\n");
+            return 2;
+        }
+        for (int index = 3; index < argc && child_count < 16; index++) {
+            child_args[child_count++] = argv[index];
+        }
+    } else {
+        struct stat info;
+        if (stat(target, &info) != 0 || (info.st_mode & S_IFMT) == S_IFDIR) {
+            print_text("capax-u: open: file not found\n");
+            return 2;
+        }
+        char extension[16];
+        if (!full_file_extension(target, extension, sizeof(extension))) {
+            print_text("capax-u: open: file has no handler extension\n");
+            return 2;
+        }
+        struct full_app apps[FULL_APP_MAX];
+        int count = full_collect_apps(apps, FULL_APP_MAX);
+        int found = 0;
+        for (int index = 0; index < count; index++) {
+            if (full_app_accepts_extension(apps[index].types, extension)) {
+                app = apps[index];
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            print_text("capax-u: open: no application for this file type\n");
+            return 2;
+        }
+        child_args[child_count++] = (char *)target;
+        for (int index = 3; index < argc && child_count < 16; index++) {
+            child_args[child_count++] = argv[index];
+        }
+    }
+    setenv("CAPAX_APP", app.bundle, 1);
+    setenv("CAPAX_APP_NAME", app.name, 1);
+    setenv("CAPAX_APP_VERSION", app.version, 1);
+    char executable_path[256];
+    if (!full_app_executable_path(&app, executable_path, sizeof(executable_path))) {
+        print_text("capax-u: open: executable path too long\n");
+        return 2;
+    }
+    int result = full_exec_image_args(executable_path, executable_path,
+                                      child_args, child_count);
+    if (result == -1) {
+        print_text("capax-u: open: application executable not found\n");
+        return 2;
+    }
+    return result;
+}
+
 static int utility_full(const char *name, int argc, char **argv) {
     if (strcmp(name, "cut") == 0) {
         return utility_cut(argc, argv);
@@ -2813,6 +3233,12 @@ static int utility_full(const char *name, int argc, char **argv) {
     }
     if (strcmp(name, "kill") == 0) {
         return utility_kill(argc, argv);
+    }
+    if (strcmp(name, "apps") == 0) {
+        return utility_apps(argc, argv);
+    }
+    if (strcmp(name, "open") == 0) {
+        return utility_open(argc, argv);
     }
     return -1;
 }

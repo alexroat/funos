@@ -1,0 +1,5 @@
+name=About
+version=1.0
+executable=about
+icon=A
+description=System information

@@ -64,9 +64,9 @@ CI passed with **337.17 s, 160 smoke OK, 0 warnings and 107 host tests**.
   signal dispositions; `u` has no caught dispositions, and the kernel now
   resets the stale generic upcall vector. Extending this to arbitrary callers
   needs the POSIX reset before the image swap.
-- The rootfs writer accepts 8.3 names only and does not maintain FSInfo; the
-  fabricated FAT chain/BPB is sufficient for the Capax reader and standard host
-  readers. Long names, symlinks, executable permissions and a `/bin` toolchain
-  install are not implemented.
+- The rootfs writer initially accepted 8.3 names only; ADR-0185 adds LFN
+  entries for bundle paths and manifests. It still does not maintain FSInfo.
+  Symlinks, executable permissions and a general `/bin` toolchain install are
+  not implemented.
 - H618 keeps the lean 512 KiB image: the new rootfs/demo and filesystem-gated
   fallback are QEMU full/desktop features until H618 headroom is addressed.

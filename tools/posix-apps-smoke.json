@@ -1,0 +1,73 @@
+[
+  {
+    "expect": "capax-shell: ready",
+    "send": "run sh\r"
+  },
+  {
+    "expect": "capax-sh: ready\ncapax-sh> ",
+    "send": "apps\r"
+  },
+  {
+    "expect": "Applications:",
+    "send": "apps --catalog\r"
+  },
+  {
+    "expect": "@APP|About",
+    "send": "open /Applications/About.app\r"
+  },
+  {
+    "expect": "Capax About"
+  },
+  {
+    "expect": "capax-sh> ",
+    "send": "mkdir -p /Applications/Hello.app/Contents/MacOS; cp /bin/hello /Applications/Hello.app/Contents/MacOS/hello\r"
+  },
+  {
+    "expect": "capax-sh> ",
+    "send": "printf 'name=Hello\\nversion=1.0\\nexecutable=hello\\n' > /Applications/Hello.app/Contents/Info.capax\r"
+  },
+  {
+    "expect": "capax-sh> ",
+    "send": "printf 'icon=H\\ndescription=Runtime app\\n' >> /Applications/Hello.app/Contents/Info.capax\r"
+  },
+  {
+    "expect": "capax-sh> ",
+    "send": "apps\r"
+  },
+  {
+    "expect": "Hello 1.0",
+    "send": "open /Applications/Hello.app\r"
+  },
+  {
+    "expect": "capax-hello: hello from C",
+    "send": "save /hello.txt world\r"
+  },
+  {
+    "expect": "saved",
+    "send": "open /hello.txt\r"
+  },
+  {
+    "expect": "world",
+    "send": "open /Applications/Notes.app\r"
+  },
+  {
+    "expect": "Note: ",
+    "send": "hello note\r"
+  },
+  {
+    "expect": "Saved to /Users/Shared/Notes.txt",
+    "send": "open /Applications/Calc.app\r"
+  },
+  {
+    "expect": "calc> ",
+    "send": "2 + 3 * 4\r"
+  },
+  {
+    "expect": "14",
+    "send": "quit\r"
+  },
+  {
+    "expect": "capax-sh> ",
+    "send": "exit\r"
+  }
+]

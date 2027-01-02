@@ -37,7 +37,7 @@ def convert(source, destination):
     maximum = int(maximum_token)
     if width <= 0 or height <= 0 or maximum != 255:
         raise ValueError("unsupported PPM geometry or depth")
-    while index < len(data) and data[index] in b" \t\r\n":
+    if index < len(data) and data[index] in b" \t\r\n":
         index += 1
     pixels = data[index:]
     if len(pixels) < width * height * 3:

@@ -8,15 +8,22 @@ services/processes. The QEMU full and desktop initrds use `u-full.elf` as the
 ## Boot it
 
 - `make userland-demo` — interactive desktop/terminal running the POSIX shell
-  on a rootfs with `/bin/fshello`, `/bin/hello` and `/bin/sh`.
+  on a writable rootfs with `/bin` and `/Applications`; the disk persists
+  between runs as `out/arm64/userland-demo.img` (`make userland-demo-reset`
+  reinitializes it from `rootfs.img`).
 - `make fs-exec-demo` — scripted terminal session that executes those `/bin`
   ELFs, producing `out/arm64/fs-exec-demo.png`:
   ![fs-exec demo](fs-exec-demo.png)
+- `make apps-demo` — Launchpad and app-launch screenshots:
+  ![Launchpad](launchpad.png)
+  ![About from Launchpad](apps-launch.png)
 - `make unix-demo` — scripted shell/tool session driven through QMP, producing
   `out/arm64/unix-demo.png` (see [unix-demo.md](unix-demo.md)).
 - `make posix-shell-smoke-arm64` — CI shell smoke, including the new tools.
 - `make posix-fs-exec-smoke-arm64` — CI filesystem ELF execution, argv,
-  PATH lookup, `/bin/sh -c` and `/bin/hello`.
+  PATH lookup, `/bin/sh -c` and `/bin/hello`;
+- `make posix-apps-smoke-arm64` and `make desktop-apps-smoke-arm64` — CLI and
+  desktop Launchpad application tests.
 
 The initial terminal cwd is `/` on the FAT32 data disk. Type commands directly
 at `capax-sh>`; `help` shows the shell builtins and static utility list.
@@ -44,6 +51,24 @@ The kernel adopts the new image in the same process via `SYSCALL_EXEC_IMAGE`;
 shell redirection, pipelines and wait status therefore continue to work. The
 writer currently accepts 8.3 names and the loader accepts static ELF up to
 128 KiB (ADR-0184).
+
+## Capax Apps
+
+Bundles live under `/Applications` as `.app` directories with
+`Contents/Info.capax` and `Contents/MacOS/<executable>` (see
+[capax-apps.md](capax-apps.md)). The rootfs ships About, Calculator and Notes.
+The desktop **Apps** icon opens a Launchpad discovered at runtime through
+`apps --catalog`, with Refresh and clickable tiles; `open` handles bundles and
+file-type associations.
+
+```sh
+apps
+open /Applications/About.app
+open /hello.txt
+```
+
+The FAT32 writer now emits long-name entries, so bundle directories and
+`Info.capax` are real long names rather than 8.3 aliases.
 
 ## Tools
 
@@ -78,10 +103,11 @@ distribution:
   `chmod`, `ln`;
 - `sed`/`date`/`expr`/`stat`/`kill` are intentionally limited subsets described
   in ADR-0183;
-- `/bin` execution is available through `u-full` for static ELF files up to
-  128 KiB; `execv` still uses initrd names, and there is no shebang, dynamic
-  linker/shared libraries, executable permissions, symlinks or rootfs LFN
-  writer;
+- `/bin` and `/Applications` execution uses `u-full` for static ELF files up
+  to 128 KiB; `execv` still uses initrd names, and there is no shebang, dynamic
+  linker/shared libraries or executable permissions;
+- apps run in the terminal window; there is no separate native window per
+  bundle, code signing, sandbox/entitlements or update service;
 - no dynamic linker/shared libraries, and the libc/POSIX surface is the subset
   described in [posix-conformance.md](posix-conformance.md);
 - no POSIX terminal/display stack: the terminal/desktop are native services.

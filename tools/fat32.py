@@ -9,12 +9,14 @@ current kernel service supports LFN names up to 255 bytes.
 Usage:
   tools/fat32.py format --output out/arm64/disk.img --size-mb 64
   tools/fat32.py write IMAGE PATH --from LOCAL
+  tools/fat32.py mkdir IMAGE PATH
   tools/fat32.py verify IMAGE PATH --contains TEXT
   tools/fat32.py read IMAGE PATH
   tools/fat32.py ls IMAGE [PATH]
 
-The writer currently accepts 8.3 names (case-insensitive) and creates parent
-directories as needed; it does not create long-name entries.
+The writer creates parent directories as needed and emits LFN entries when a
+name does not fit 8.3; short names retain their historical uppercase short
+entries so existing images keep the same on-disk layout.
 """
 import argparse
 import struct
@@ -270,7 +272,7 @@ class Volume:
 
 
 class Fat32Writer:
-    """Small FAT32 writer for 8.3-name rootfs images (stdlib only)."""
+    """Small FAT32 writer for rootfs images (stdlib only, 8.3 + LFN)."""
 
     def __init__(self, path):
         self.handle = open(path, "r+b")
@@ -361,20 +363,68 @@ class Fat32Writer:
             self.write_cluster(cluster, chunk)
 
     @staticmethod
-    def short_name(name):
-        if not name or name in (".", ".."):
-            raise ValueError("invalid 8.3 name: %r" % name)
+    def is_short_name(name):
         upper = name.upper()
-        if any(ord(char) < 0x20 or ord(char) > 0x7e for char in upper):
-            raise ValueError("non-ASCII 8.3 name: %r" % name)
+        if not name or name in (".", "..") or any(ord(char) < 0x20 or ord(char) > 0x7e for char in upper):
+            return False
         if upper.count(".") > 1:
-            raise ValueError("unsupported long name: %r" % name)
+            return False
         base, _, ext = upper.partition(".")
-        if not base or len(base) > 8 or len(ext) > 3:
+        return bool(base) and len(base) <= 8 and len(ext) <= 3 and not any(char in base + ext for char in '"/\\:*?<>| ')
+
+    @staticmethod
+    def short_name(name):
+        if not Fat32Writer.is_short_name(name):
             raise ValueError("name does not fit 8.3: %r" % name)
-        if any(char in base + ext for char in '"/\\:*?<>| '):
-            raise ValueError("invalid character in 8.3 name: %r" % name)
+        upper = name.upper()
+        base, _, ext = upper.partition(".")
         return (base.ljust(8) + ext.ljust(3)).encode("ascii")
+
+    @staticmethod
+    def lfn_checksum(short):
+        total = 0
+        for byte in short:
+            total = (((total & 1) << 7) + (total >> 1) + byte) & 0xFF
+        return total
+
+    @classmethod
+    def lfn_entries(cls, name, short):
+        encoded = [ord(char) for char in name] + [0]
+        entries = []
+        pieces = [encoded[index:index + 13] for index in range(0, len(encoded), 13)]
+        for piece_index in range(len(pieces) - 1, -1, -1):
+            piece = pieces[piece_index]
+            entry = bytearray(32)
+            entry[0] = (piece_index + 1) | (0x40 if piece_index == len(pieces) - 1 else 0)
+            entry[11] = 0x0F
+            entry[13] = cls.lfn_checksum(short)
+            chars = piece[:13]
+            while len(chars) < 13:
+                chars.append(0xFFFF)
+            for char_index, value in enumerate(chars):
+                if char_index < 5:
+                    offset = 1 + char_index * 2
+                elif char_index < 11:
+                    offset = 14 + (char_index - 5) * 2
+                else:
+                    offset = 28 + (char_index - 11) * 2
+                struct.pack_into("<H", entry, offset, value)
+            entries.append(bytes(entry))
+        return entries
+
+    def unique_short(self, directory, name):
+        if self.is_short_name(name):
+            return self.short_name(name), []
+        upper = name.upper()
+        base, _, ext = upper.partition(".")
+        clean_base = "".join(char for char in base if char.isalnum() or char in "_~!#$%&'()-@^") or "APP"
+        clean_ext = "".join(char for char in ext if char.isalnum() or char in "_~!#$%&'()-@^")[:3]
+        for suffix in range(1, 10):
+            alias_base = (clean_base[:6].ljust(6) + "~" + str(suffix))[:8]
+            short = (alias_base.ljust(8) + clean_ext.ljust(3)).encode("ascii")
+            if self.find_entry(directory, short) is None:
+                return short, self.lfn_entries(name, short)
+        raise ValueError("too many long-name collisions: %r" % name)
 
     @staticmethod
     def make_entry(short, attr, first_cluster, size):
@@ -402,46 +452,120 @@ class Fat32Writer:
                     return bool(entry[11] & 0x10), first, u32(entry, 28)
         return None
 
-    def add_entry(self, directory, entry_bytes):
+    def find_name(self, directory, name):
+        lfn_parts = {}
+        for cluster in self.cluster_chain(directory):
+            data = self.read_cluster(cluster)
+            for offset in range(0, len(data), 32):
+                raw = data[offset:offset + 32]
+                if raw[0] == 0:
+                    return None
+                if raw[0] == 0xE5:
+                    lfn_parts.clear()
+                    continue
+                attrs = raw[11]
+                if attrs == 0x0F:
+                    order = raw[0] & 0x3F
+                    if order:
+                        lfn_parts[order] = Volume.lfn_piece(raw)
+                    continue
+                if attrs & 0x08:
+                    lfn_parts.clear()
+                    continue
+                short = bytes(raw[0:11])
+                base = short[:8].rstrip(b" ").decode("ascii", "replace")
+                ext = short[8:11].rstrip(b" ").decode("ascii", "replace")
+                entry_name = base + (("." + ext) if ext else "")
+                if lfn_parts:
+                    long_name = "".join(lfn_parts[key] for key in sorted(lfn_parts))
+                    long_name = long_name.split("\x00", 1)[0].rstrip("\uffff")
+                    if long_name:
+                        entry_name = long_name
+                    lfn_parts.clear()
+                if entry_name.lower() == name.lower():
+                    first = (u16(raw, 20) << 16) | u16(raw, 26)
+                    return bool(attrs & 0x10), first, u32(raw, 28)
+        return None
+
+    def add_entries(self, directory, entries):
+        if not entries:
+            return
         chain = list(self.cluster_chain(directory))
+        need = len(entries)
         for cluster in chain:
             data = bytearray(self.read_cluster(cluster))
             for offset in range(0, len(data), 32):
-                if data[offset] in (0, 0xE5):
-                    data[offset:offset + 32] = entry_bytes
+                end = offset + need * 32
+                if end > len(data):
+                    break
+                if all(data[offset + slot * 32] in (0, 0xE5) for slot in range(need)):
+                    for index, entry in enumerate(entries):
+                        start = offset + index * 32
+                        data[start:start + 32] = entry
                     self.write_cluster(cluster, data)
                     return
+        slots_per_cluster = self.cluster_size // 32
+        if need > slots_per_cluster:
+            raise ValueError("too many directory entries for one cluster")
         new_cluster = self.allocate_chain(1)[0]
         self.write_fat_entry(chain[-1], new_cluster)
-        self.write_cluster(new_cluster, entry_bytes)
+        data = bytearray(self.cluster_size)
+        for index, entry in enumerate(entries):
+            data[index * 32:(index + 1) * 32] = entry
+        self.write_cluster(new_cluster, data)
 
     def mkdir(self, parent, name):
-        short = self.short_name(name)
-        found = self.find_entry(parent, short)
+        found = self.find_name(parent, name)
         if found is not None:
             is_dir, first, _ = found
             if not is_dir:
                 raise ValueError("path component is a file: %s" % name)
             return first
+        short, lfn = self.unique_short(parent, name)
         cluster = self.allocate_chain(1)[0]
         data = bytearray(self.cluster_size)
         data[0:32] = self.make_entry(b".          ", 0x10, cluster, 0)
         parent_for_dotdot = 0 if parent == self.root_cluster else parent
         data[32:64] = self.make_entry(b"..         ", 0x10, parent_for_dotdot, 0)
         self.write_cluster(cluster, data)
-        self.add_entry(parent, self.make_entry(short, 0x10, cluster, 0))
+        self.add_entries(parent, lfn + [self.make_entry(short, 0x10, cluster, 0)])
         return cluster
 
     def write_file(self, parent, name, data):
-        short = self.short_name(name)
-        if self.find_entry(parent, short) is not None:
+        for suffix in range(1, 100):
+            if self.is_short_name(name):
+                short = self.short_name(name)
+                lfn = []
+            else:
+                upper = name.upper()
+                base, _, ext = upper.partition(".")
+                clean_base = "".join(char for char in base if char.isalnum() or char in "_~!#$%&'()-@^") or "APP"
+                clean_ext = "".join(char for char in ext if char.isalnum() or char in "_~!#$%&'()-@^")[:3]
+                alias_base = (clean_base[:6].ljust(6) + "~" + str(suffix))[:8]
+                short = (alias_base.ljust(8) + clean_ext.ljust(3)).encode("ascii")
+                lfn = self.lfn_entries(name, short)
+            if self.find_entry(parent, short) is None:
+                break
+            lfn = []
+        else:
+            raise ValueError("too many long-name collisions: %r" % name)
+        if self.find_name(parent, name) is not None:
             raise ValueError("file already exists: %s" % name)
         count = (len(data) + self.cluster_size - 1) // self.cluster_size
         chain = self.allocate_chain(count) if count else []
         if chain:
             self.write_chain(chain, data)
         first = chain[0] if chain else 0
-        self.add_entry(parent, self.make_entry(short, 0x20, first, len(data)))
+        self.add_entries(parent, lfn + [self.make_entry(short, 0x20, first, len(data))])
+
+    def mkdir_path(self, path):
+        parts = [part for part in path.strip("/").split("/") if part]
+        if not parts or any(part in (".", "..") for part in parts):
+            raise ValueError("invalid rootfs path: %r" % path)
+        directory = self.root_cluster
+        for part in parts:
+            directory = self.mkdir(directory, part)
+        return directory
 
     def write_path(self, path, data):
         parts = [part for part in path.strip("/").split("/") if part]
@@ -464,6 +588,9 @@ def main():
     write.add_argument("image")
     write.add_argument("path")
     write.add_argument("--from", dest="source", required=True)
+    mkdir = sub.add_parser("mkdir")
+    mkdir.add_argument("image")
+    mkdir.add_argument("path")
     verify = sub.add_parser("verify")
     verify.add_argument("image")
     verify.add_argument("path")
@@ -497,6 +624,15 @@ def main():
         finally:
             writer.close()
         print("capax-fat32: wrote %s (%d bytes)" % (args.path, len(data)))
+        return 0
+
+    if args.command == "mkdir":
+        writer = Fat32Writer(args.image)
+        try:
+            writer.mkdir_path(args.path)
+        finally:
+            writer.close()
+        print("capax-fat32: mkdir %s" % args.path)
         return 0
 
     volume = Volume(args.image)

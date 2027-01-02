@@ -1,0 +1,128 @@
+[
+  {
+    "expect": "capax-terminal: out capax-sh: ready",
+    "qmp": {
+      "execute": "input-send-event",
+      "arguments": {
+        "events": [
+          {
+            "type": "rel",
+            "data": {
+              "axis": "x",
+              "value": -356
+            }
+          },
+          {
+            "type": "rel",
+            "data": {
+              "axis": "y",
+              "value": 95
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": true,
+              "button": "left"
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": false,
+              "button": "left"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "expect": "capax-terminal: launchpad open"
+  },
+  {
+    "expect": "capax-terminal: catalog apps=3",
+    "qmp": {
+      "execute": "input-send-event",
+      "arguments": {
+        "events": [
+          {
+            "type": "rel",
+            "data": {
+              "axis": "x",
+              "value": 534
+            }
+          },
+          {
+            "type": "rel",
+            "data": {
+              "axis": "y",
+              "value": -369
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": true,
+              "button": "left"
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": false,
+              "button": "left"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "expect": "capax-terminal: launchpad refresh"
+  },
+  {
+    "expect": "capax-terminal: catalog apps=3",
+    "qmp": {
+      "execute": "input-send-event",
+      "arguments": {
+        "events": [
+          {
+            "type": "rel",
+            "data": {
+              "axis": "x",
+              "value": -448
+            }
+          },
+          {
+            "type": "rel",
+            "data": {
+              "axis": "y",
+              "value": 126
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": true,
+              "button": "left"
+            }
+          },
+          {
+            "type": "btn",
+            "data": {
+              "down": false,
+              "button": "left"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "expect": "capax-terminal: launchpad launch About"
+  },
+  {
+    "expect": "Bundle: /Applications/ABOUT.APP"
+  }
+]

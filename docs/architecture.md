@@ -753,3 +753,4 @@ missing markers. Metrics and baselines are tracked in `docs/metrics.md`.
 - ADR-0182: minimal full userland image and common tools.
 - ADR-0183: basic `sed` and remaining core utilities.
 - ADR-0184: filesystem ELF execution and `/bin`.
+- ADR-0185: Capax Apps bundles and Launchpad.

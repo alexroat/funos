@@ -210,6 +210,64 @@ fn key_to_ascii(code: u16, shift: bool) -> Option<u8> {
     }
 }
 
+#[cfg(feature = "desktop")]
+#[derive(Clone, Copy)]
+struct CatalogApp {
+    name: [u8; 32],
+    name_len: usize,
+    path: [u8; 160],
+    path_len: usize,
+    glyph: u8,
+}
+
+#[cfg(feature = "desktop")]
+const EMPTY_CATALOG_APP: CatalogApp = CatalogApp {
+    name: [0; 32],
+    name_len: 0,
+    path: [0; 160],
+    path_len: 0,
+    glyph: b'?',
+};
+
+#[cfg(feature = "desktop")]
+const MAX_CATALOG_APPS: usize = 6;
+#[cfg(feature = "desktop")]
+const LAUNCHPAD_X: u32 = 55;
+#[cfg(feature = "desktop")]
+const LAUNCHPAD_Y: u32 = 92;
+#[cfg(feature = "desktop")]
+const LAUNCHPAD_TILE_W: u32 = 150;
+#[cfg(feature = "desktop")]
+const LAUNCHPAD_TILE_H: u32 = 120;
+#[cfg(feature = "desktop")]
+const LAUNCHPAD_STRIDE_X: u32 = 180;
+#[cfg(feature = "desktop")]
+const LAUNCHPAD_STRIDE_Y: u32 = 145;
+
+#[cfg(feature = "desktop")]
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    let mut index = 0usize;
+    while index + needle.len() <= haystack.len() {
+        let mut same = true;
+        let mut offset = 0usize;
+        while offset < needle.len() {
+            if haystack[index + offset] != needle[offset] {
+                same = false;
+                break;
+            }
+            offset += 1;
+        }
+        if same {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
 struct Terminal {
     surface: u64,
     width: u32,
@@ -240,6 +298,26 @@ struct Terminal {
     pointer_hidden: bool,
     #[cfg(feature = "desktop")]
     pointer_under: [u32; 256],
+    #[cfg(feature = "desktop")]
+    catalog_capture: bool,
+    #[cfg(feature = "desktop")]
+    catalog_phase: u8,
+    #[cfg(feature = "desktop")]
+    catalog_line: [u8; 256],
+    #[cfg(feature = "desktop")]
+    catalog_line_len: usize,
+    #[cfg(feature = "desktop")]
+    catalog_post: [u8; 32],
+    #[cfg(feature = "desktop")]
+    catalog_post_len: usize,
+    #[cfg(feature = "desktop")]
+    catalog_apps: [CatalogApp; MAX_CATALOG_APPS],
+    #[cfg(feature = "desktop")]
+    catalog_app_count: usize,
+    #[cfg(feature = "desktop")]
+    catalog_loaded: bool,
+    #[cfg(feature = "desktop")]
+    launchpad_visible: bool,
 }
 
 impl Terminal {
@@ -277,6 +355,26 @@ impl Terminal {
             pointer_hidden: true,
             #[cfg(feature = "desktop")]
             pointer_under: [0; 256],
+            #[cfg(feature = "desktop")]
+            catalog_capture: false,
+            #[cfg(feature = "desktop")]
+            catalog_phase: 0,
+            #[cfg(feature = "desktop")]
+            catalog_line: [0; 256],
+            #[cfg(feature = "desktop")]
+            catalog_line_len: 0,
+            #[cfg(feature = "desktop")]
+            catalog_post: [0; 32],
+            #[cfg(feature = "desktop")]
+            catalog_post_len: 0,
+            #[cfg(feature = "desktop")]
+            catalog_apps: [EMPTY_CATALOG_APP; MAX_CATALOG_APPS],
+            #[cfg(feature = "desktop")]
+            catalog_app_count: 0,
+            #[cfg(feature = "desktop")]
+            catalog_loaded: false,
+            #[cfg(feature = "desktop")]
+            launchpad_visible: false,
         }
     }
 
@@ -451,6 +549,322 @@ impl Terminal {
     }
 
     #[cfg(feature = "desktop")]
+    fn draw_glyph_scaled(&mut self, x: u32, y: u32, character: u8, scale: u32, color: u32) {
+        let glyph = &font8x16::FONT8X16[glyph_index(character)];
+        let mut row = 0usize;
+        while row < 16 {
+            let bits = glyph[row];
+            let mut column = 0usize;
+            while column < 8 {
+                if bits & (1u8 << column) != 0 {
+                    let mut dy = 0u32;
+                    while dy < scale {
+                        let mut dx = 0u32;
+                        while dx < scale {
+                            let px = x + (column as u32) * scale + dx;
+                            let py = y + (row as u32) * scale + dy;
+                            if px < self.width && py < self.height {
+                                self.write_pixel(px, py, color);
+                            }
+                            dx += 1;
+                        }
+                        dy += 1;
+                    }
+                }
+                column += 1;
+            }
+            row += 1;
+        }
+        self.mark_rect(x, y, 8 * scale, 16 * scale);
+    }
+
+    #[cfg(feature = "desktop")]
+    fn launchpad_app_at(&self, x: i32, y: i32) -> Option<usize> {
+        if self.catalog_app_count == 0 || self.catalog_capture {
+            return None;
+        }
+        let mut index = 0usize;
+        while index < self.catalog_app_count {
+            let column = (index % 3) as u32;
+            let row = (index / 3) as u32;
+            let left = (LAUNCHPAD_X + column * LAUNCHPAD_STRIDE_X) as i32;
+            let top = (LAUNCHPAD_Y + row * LAUNCHPAD_STRIDE_Y) as i32;
+            if self.in_rect(
+                x,
+                y,
+                left,
+                top,
+                LAUNCHPAD_TILE_W as i32,
+                LAUNCHPAD_TILE_H as i32,
+            ) {
+                return Some(index);
+            }
+            index += 1;
+        }
+        None
+    }
+
+    #[cfg(feature = "desktop")]
+    fn draw_launchpad(&mut self) {
+        self.fill_rect(0, 0, self.width, self.height, 0xFF0B1118);
+        let mut y = 0u32;
+        while y < 52 {
+            let level = 10 + (y * 14) / 52;
+            let color = 0xFF00_0000 | (level << 16) | ((level + 6) << 8) | (level + 18);
+            self.fill_rect(0, y, self.width, 1, color);
+            y += 1;
+        }
+        self.fill_rect(0, 52, self.width, 1, 0xFF3B_A7FF);
+        self.draw_text(24, 18, b"Applications", 0xFFE6_EDF3);
+        self.draw_text(430, 18, b"Capax Apps", 0xFF3B_A7FF);
+        self.fill_rect(532, 10, 92, 32, 0xFF2B4A6B);
+        self.fill_rect(533, 11, 90, 30, 0xFF132235);
+        self.draw_text(548, 18, b"Refresh", 0xFFE6_EDF3);
+        if self.catalog_capture && self.catalog_app_count == 0 {
+            self.draw_text(230, 190, b"Loading applications...", 0xFF9F_B2C8);
+        } else if self.catalog_app_count == 0 {
+            self.draw_text(190, 176, b"No applications installed", 0xFFE6_EDF3);
+            self.draw_text(138, 204, b"Add bundles under /Applications", 0xFF8A_98A8);
+        } else {
+            let mut index = 0usize;
+            while index < self.catalog_app_count {
+                let column = (index % 3) as u32;
+                let row = (index / 3) as u32;
+                let x = LAUNCHPAD_X + column * LAUNCHPAD_STRIDE_X;
+                let y = LAUNCHPAD_Y + row * LAUNCHPAD_STRIDE_Y;
+                self.fill_rect(x, y, LAUNCHPAD_TILE_W, LAUNCHPAD_TILE_H, 0xFF2B4A6B);
+                self.fill_rect(
+                    x + 1,
+                    y + 1,
+                    LAUNCHPAD_TILE_W - 2,
+                    LAUNCHPAD_TILE_H - 2,
+                    0xFF132235,
+                );
+                self.fill_rect(x + 47, y + 12, 56, 56, 0xFF1E4F7A);
+                self.fill_rect(x + 48, y + 13, 54, 54, 0xFF16436B);
+                let app = self.catalog_apps[index];
+                let glyph = if app.glyph >= 0x20 && app.glyph <= 0x7e {
+                    app.glyph
+                } else {
+                    b'?'
+                };
+                self.draw_glyph_scaled(x + 63, y + 16, glyph, 3, 0xFFFF_FFFF);
+                let name_len = if app.name_len > 16 { 16 } else { app.name_len };
+                if name_len > 0 {
+                    let text_width = (name_len as u32) * 8;
+                    let text_x = x + (LAUNCHPAD_TILE_W - text_width) / 2;
+                    self.draw_text(text_x, y + 80, &app.name[..name_len], 0xFFE6_EDF3);
+                }
+                index += 1;
+            }
+        }
+        self.draw_text(24, 448, b"Click an app; click outside or Esc to close", 0xFF8A_98A8);
+    }
+
+    #[cfg(feature = "desktop")]
+    fn open_launchpad(&mut self, shell_input: u32) {
+        let start_query = !self.catalog_loaded && !self.catalog_capture;
+        if start_query {
+            self.catalog_capture = true;
+            self.catalog_phase = 0;
+            self.catalog_line_len = 0;
+            self.catalog_post_len = 0;
+            self.catalog_app_count = 0;
+        }
+        self.launchpad_visible = true;
+        self.window_visible = false;
+        self.pointer_hide();
+        self.draw_desktop();
+        self.pointer_show();
+        send_bytes(b"capax-terminal: launchpad open\n");
+        if start_query {
+            self.send_command(shell_input, b"apps --catalog\n");
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    fn close_launchpad(&mut self) {
+        if !self.launchpad_visible {
+            return;
+        }
+        self.launchpad_visible = false;
+        self.window_visible = true;
+        self.pointer_hide();
+        self.draw_desktop();
+        self.render_screen();
+        self.pointer_show();
+    }
+
+    #[cfg(feature = "desktop")]
+    fn refresh_launchpad(&mut self, shell_input: u32) {
+        if self.catalog_capture {
+            return;
+        }
+        self.catalog_loaded = false;
+        self.catalog_capture = true;
+        self.catalog_phase = 0;
+        self.catalog_line_len = 0;
+        self.catalog_post_len = 0;
+        self.catalog_app_count = 0;
+        self.pointer_hide();
+        self.draw_desktop();
+        self.pointer_show();
+        send_bytes(b"capax-terminal: launchpad refresh\n");
+        self.send_command(shell_input, b"apps --catalog\n");
+    }
+
+    #[cfg(feature = "desktop")]
+    fn launch_catalog_app(&mut self, index: usize, shell_input: u32) {
+        if index >= self.catalog_app_count {
+            return;
+        }
+        let app = self.catalog_apps[index];
+        if app.path_len == 0 || app.path_len > 240 {
+            return;
+        }
+        let mut command = [0u8; 256];
+        let prefix = b"open ";
+        command[..prefix.len()].copy_from_slice(prefix);
+        command[prefix.len()..prefix.len() + app.path_len]
+            .copy_from_slice(&app.path[..app.path_len]);
+        let end = prefix.len() + app.path_len;
+        command[end] = b'\n';
+        let length = end + 1;
+        self.close_launchpad();
+        send_bytes(b"capax-terminal: launchpad launch ");
+        send_bytes(&app.name[..app.name_len]);
+        send_bytes(b"\n");
+        self.pointer_hide();
+        let mut position = 0usize;
+        while position < length {
+            let byte = command[position];
+            self.echo_input(byte);
+            let _ = rt::endpoint_send_blocking(shell_input, &rt::input_message(byte));
+            position += 1;
+        }
+        self.pointer_show();
+    }
+
+    #[cfg(feature = "desktop")]
+    fn launchpad_key(&mut self, code: u16, value: u32, shell_input: u32) {
+        if value == 0 {
+            return;
+        }
+        if code == 1 {
+            self.close_launchpad();
+            return;
+        }
+        if code >= 2 && code <= 7 {
+            let index = (code - 2) as usize;
+            if index < self.catalog_app_count {
+                self.launch_catalog_app(index, shell_input);
+            }
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    fn catalog_add_line(&mut self, line: &[u8]) {
+        if line.len() < 5 || &line[..5] != b"@APP|" {
+            return;
+        }
+        let mut fields = line[5..].split(|byte| *byte == b'|');
+        let name = match fields.next() {
+            Some(value) => value,
+            None => return,
+        };
+        let path = match fields.next() {
+            Some(value) => value,
+            None => return,
+        };
+        let glyph = fields.next().unwrap_or(b"");
+        if name.is_empty() || path.is_empty() || self.catalog_app_count >= MAX_CATALOG_APPS {
+            return;
+        }
+        let mut app = EMPTY_CATALOG_APP;
+        app.name_len = if name.len() > 31 { 31 } else { name.len() };
+        app.name[..app.name_len].copy_from_slice(&name[..app.name_len]);
+        app.path_len = if path.len() > 159 { 159 } else { path.len() };
+        app.path[..app.path_len].copy_from_slice(&path[..app.path_len]);
+        app.glyph = if glyph.is_empty() {
+            app.name[0]
+        } else {
+            glyph[0]
+        };
+        self.catalog_apps[self.catalog_app_count] = app;
+        self.catalog_app_count += 1;
+    }
+
+    #[cfg(feature = "desktop")]
+    fn catalog_finish(&mut self) {
+        self.catalog_capture = false;
+        self.catalog_phase = 0;
+        self.catalog_line_len = 0;
+        self.catalog_post_len = 0;
+        self.catalog_loaded = true;
+        send_bytes(b"capax-terminal: catalog apps=");
+        print_u32(self.catalog_app_count as u32);
+        send_bytes(b"\n");
+        if self.launchpad_visible {
+            self.draw_desktop();
+        }
+    }
+
+    #[cfg(feature = "desktop")]
+    fn catalog_byte(&mut self, byte: u8) {
+        if self.catalog_phase == 2 {
+            if self.catalog_post_len < self.catalog_post.len() {
+                self.catalog_post[self.catalog_post_len] = byte;
+                self.catalog_post_len += 1;
+            } else {
+                let mut index = 1usize;
+                while index < self.catalog_post.len() {
+                    self.catalog_post[index - 1] = self.catalog_post[index];
+                    index += 1;
+                }
+                self.catalog_post[self.catalog_post.len() - 1] = byte;
+            }
+            if self.catalog_post[..self.catalog_post_len].ends_with(b"capax-sh> ")
+                || self.catalog_post[..self.catalog_post_len].ends_with(b"capax> ")
+            {
+                self.catalog_finish();
+            }
+            return;
+        }
+        if byte == b'\n' {
+            let mut length = self.catalog_line_len;
+            if length > 0 && self.catalog_line[length - 1] == b'\r' {
+                length -= 1;
+            }
+            let mut line = [0u8; 256];
+            line[..length].copy_from_slice(&self.catalog_line[..length]);
+            self.catalog_line_len = 0;
+            if self.catalog_phase == 0 {
+                if line[..length].ends_with(b"@BEGIN") {
+                    self.catalog_phase = 1;
+                } else if line[..length].starts_with(b"capax-u:")
+                    || contains_bytes(&line[..length], b"unknown utility")
+                    || contains_bytes(&line[..length], b"unknown command")
+                    || contains_bytes(&line[..length], b"not found")
+                {
+                    self.catalog_phase = 2;
+                    self.catalog_post_len = 0;
+                    self.catalog_app_count = 0;
+                }
+            } else if self.catalog_phase == 1 {
+                if line[..length] == *b"@END" {
+                    self.catalog_phase = 2;
+                    self.catalog_post_len = 0;
+                } else if line[..length].starts_with(b"@APP|") {
+                    self.catalog_add_line(&line[..length]);
+                }
+            }
+        } else if self.catalog_line_len < self.catalog_line.len() {
+            self.catalog_line[self.catalog_line_len] = byte;
+            self.catalog_line_len += 1;
+        }
+    }
+
+    #[cfg(feature = "desktop")]
     fn draw_desktop(&mut self) {
         // Wallpaper: dark vertical gradient, deep blue at the top.
         let mut y = 0u32;
@@ -509,6 +923,29 @@ impl Terminal {
         self.draw_text(icon_x + 13, 302, b"P", accent);
         self.draw_text(10, 330, b"POSIX", text);
 
+        // Applications launcher: a small 3x3 app grid, like a Launchpad.
+        self.fill_rect(icon_x, 368, icon_w, 32, border);
+        let mut grid_row = 0u32;
+        while grid_row < 3 {
+            let mut grid_col = 0u32;
+            while grid_col < 3 {
+                self.fill_rect(
+                    21 + grid_col * 11,
+                    373 + grid_row * 8,
+                    7,
+                    5,
+                    accent,
+                );
+                grid_col += 1;
+            }
+            grid_row += 1;
+        }
+        self.draw_text(10, 410, b"Apps", text);
+
+        if self.launchpad_visible {
+            self.draw_launchpad();
+            return;
+        }
         if self.window_visible {
             // Terminal window shadow, frame, title bar and black interior.
             self.fill_rect(94, 42, 528, 348, 0xFF05_070A);
@@ -653,6 +1090,16 @@ impl Terminal {
         }
         let x = self.pointer_x;
         let y = self.pointer_y;
+        if self.launchpad_visible {
+            if self.in_rect(x, y, 532, 10, 92, 32) {
+                self.refresh_launchpad(shell_input);
+            } else if let Some(index) = self.launchpad_app_at(x, y) {
+                self.launch_catalog_app(index, shell_input);
+            } else {
+                self.close_launchpad();
+            }
+            return;
+        }
         if self.window_visible
             && (self.in_rect(x, y, 596, 44, 10, 10) || self.in_rect(x, y, 580, 44, 10, 10))
         {
@@ -675,6 +1122,9 @@ impl Terminal {
         if self.in_rect(x, y, 8, 288, 72, 64) {
             self.show_window();
             self.send_command(shell_input, b"run sh\n");
+        }
+        if self.in_rect(x, y, 8, 360, 72, 70) {
+            self.open_launchpad(shell_input);
         }
     }
 
@@ -1073,6 +1523,12 @@ pub extern "C" fn _start() -> ! {
             let count = rt::output_bytes(&message, &mut buffer);
             let mut index = 0usize;
             while index < count {
+                #[cfg(feature = "desktop")]
+                if terminal.catalog_capture {
+                    terminal.catalog_byte(buffer[index]);
+                    index += 1;
+                    continue;
+                }
                 terminal.output_byte(buffer[index]);
                 index += 1;
             }
@@ -1093,7 +1549,11 @@ pub extern "C" fn _start() -> ! {
                         terminal.pointer_click(code, value, shell_input);
                         terminal.commit(damage);
                     } else if kind == 1 {
-                        if terminal.window_visible {
+                        if terminal.launchpad_visible {
+                            terminal.pointer_hide();
+                            terminal.launchpad_key(code, value, shell_input);
+                            terminal.pointer_show();
+                        } else if terminal.window_visible {
                             terminal.pointer_hide();
                             terminal.key(code, value, shell_input);
                             terminal.pointer_show();

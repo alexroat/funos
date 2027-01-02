@@ -1,0 +1,5 @@
+name=Calculator
+version=1.0
+executable=calc
+icon=+
+description=Integer calculator

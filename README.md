@@ -18,8 +18,8 @@ shell function-call redirection, `eval` and restorable stdio (ADR-0171), and
 redirections, native-terminal input echo and the reproducible Unix demo
 (ADRs 0178/0179/0180), plus the C portability harness and guide (ADR-0181), the
 minimal full userland with common tools (ADR-0182), and basic `sed` plus
-`date`/`expr`/`stat`/`kill` (ADR-0183), and filesystem ELF execution with a
-`/bin` rootfs (ADR-0184).
+`date`/`expr`/`stat`/`kill` (ADR-0183), filesystem ELF execution with a `/bin`
+rootfs (ADR-0184), and Capax Apps bundles plus a Launchpad (ADR-0185).
 
 To see the Unix-like userland now, run `make unix-demo`: it boots the native
 desktop/terminal and drives the POSIX shell and utilities through a scripted
@@ -28,10 +28,13 @@ session, then writes `out/arm64/unix-demo.png`. The session is documented in
 [docs/unix-demo.png](docs/unix-demo.png).
 
 The QEMU full/desktop images ship the richer `u-full` userland with additional
-common tools and filesystem ELF execution from `/bin` (see
-[docs/minimal-userland.md](docs/minimal-userland.md)); run `make userland-demo`
-for the interactive version or `make fs-exec-demo` for a scripted screenshot.
-The H618 512 KiB image keeps the lean utility image for now.
+common tools, filesystem ELF execution from `/bin`, and **Capax Apps**: `.app`
+bundles under `/Applications`, `apps`/`open`, file-type handlers and a
+desktop Launchpad (see [docs/capax-apps.md](docs/capax-apps.md)). Run
+`make userland-demo` for the persistent interactive version,
+`make apps-demo` for Launchpad screenshots, or `make fs-exec-demo` for
+filesystem execution. The
+H618 512 KiB image keeps the lean utility image for now.
 
 The compiler is `tools/capax-cc` (clang front end, rust-lld, Capax crt0 and
 libc, static arm64). The shell smoke runs a separately compiled C program,

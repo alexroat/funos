@@ -1987,3 +1987,13 @@ Observed markers (QEMU/TCG, one vCPU):
 - CI (TCG): **337.17 s, 160 smoke OK, 0 warnings, 107 host tests**; shell smoke
   ~137 s; full initrd 709,192, desktop 636,928, H618 523,408 (880-byte margin);
   u-full.elf 74,368, fshello.elf 8,768, rootfs.img 64 MiB.
+
+## I81: Capax Apps and Launchpad (2027-01-02)
+
+- `.app` bundles with `Contents/Info.capax` and `Contents/MacOS`, `/Applications`,
+  `apps`/`open`, file associations, runtime installation, dynamic desktop
+  Launchpad with Refresh, About/Calculator/Notes apps and LFN FAT32 writer.
+- CI (TCG): **335.51 s, 162 smoke OK, 0 warnings, 107 host tests**; shell smoke
+  ~134 s; full initrd 717,384, desktop 653,312, H618 523,408 (880-byte margin);
+  u-full.elf 82,560, about/calc/notes ELFs 8,776/12,864/12,864, desktop.elf
+  24,928, rootfs.img 64 MiB.
